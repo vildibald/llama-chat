@@ -1,0 +1,31 @@
+//! What the handlers share.
+
+use anyhow::Result;
+use tokio::sync::Mutex;
+
+use crate::{config::Config, crypto::Keys, db::Db, llama_lb::LlamaLb, oidc::Provider};
+
+pub struct App {
+    pub db: Db,
+    pub keys: Keys,
+    pub llama_lb: LlamaLb,
+    /// Unset: users log in with their password of llama-lb.
+    pub oidc: Option<Provider>,
+    pub session_secs: i64,
+    /// Held while the API key of a user is looked up or made, so that two logins at the same time
+    /// do not make two.
+    pub provisioning: Mutex<()>,
+}
+
+impl App {
+    pub fn new(config: &Config, db: Db) -> Result<Self> {
+        Ok(Self {
+            db,
+            keys: Keys::derive(&config.security.secret)?,
+            llama_lb: LlamaLb::new(&config.llama_lb.url)?,
+            oidc: Provider::from_config(config)?,
+            session_secs: i64::from(config.security.session_hours) * 3600,
+            provisioning: Mutex::default(),
+        })
+    }
+}

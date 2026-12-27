@@ -6,12 +6,18 @@ In every text value, `${VAR}` is replaced with an environment variable, which mu
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `server.listen` | `0.0.0.0:8090` | Address and port |
+| `server.listen` | `0.0.0.0:8070` | Address and port |
+| `server.public_url` | none | Address in the browser, without a path. Needed for `oidc` |
 | `server.log_format` | `json` | `json` or `pretty`. The variable `RUST_LOG` sets the level, `info` by default |
 | `database.path` | `/data/llama-chat.sqlite` | SQLite file. Created if missing, but its directory must exist. Do not use the file of llama-lb |
 | `security.secret` | required | At least 32 random bytes as base64, from `openssl rand -base64 32`. Encrypts API keys in the database |
+| `security.session_hours` | `12` | How long a login lasts |
+| `llama_lb.url` | required | Address of llama-lb |
+| `oidc.issuer` | none | Address of the provider for [single sign-on](login.md), the same as in llama-lb. Without `oidc`, users log in with their password of llama-lb |
+| `oidc.client_id`, `oidc.client_secret` | required | Of the client at the provider |
+| `oidc.name` | `Single sign-on` | Text of the login button |
 
-Without the same `security.secret`, the API keys in the database cannot be read any more.
+Without the same `security.secret`, the API keys in the database cannot be read any more. Users then get new ones at the next login.
 
 ## Commands
 

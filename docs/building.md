@@ -5,7 +5,7 @@ You need Rust 1.94 or newer, Node 24 or newer with npm, Python 3 and `make`.
 | Command | What it does |
 |---|---|
 | `make build` | Builds the web page and then the server, which contains the page: `target/release/chat-bff` |
-| `make run-dev` | Runs the server on port 8090 with a throwaway secret and a database in `data/` |
+| `make run-dev` | Runs the server on port 8070 with a throwaway secret and a database in `data/`. It expects llama-lb on port 8080, or at `LLAMA_LB_URL` |
 | `make lint` | Checks formatting, lints and types |
 | `make test` | Builds the web page and runs all tests |
 | `make fmt` | Formats Rust and web code |

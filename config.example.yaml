@@ -2,8 +2,9 @@
 # ${VAR} is replaced with an environment variable; ${VAR:-default} makes it optional.
 
 server:
-  listen: 0.0.0.0:8090
+  listen: 0.0.0.0:8070
   log_format: json                 # json | pretty
+  # public_url: https://chat.example.com   # the address in the browser, needed for oidc
 
 database:
   path: ${LLAMA_CHAT_DB:-/data/llama-chat.sqlite}
@@ -11,3 +12,14 @@ database:
 security:
   # Encrypts API keys at rest. Create one with: openssl rand -base64 32
   secret: ${LLAMA_CHAT_SECRET}
+  session_hours: 12                # how long a login lasts
+
+llama_lb:
+  url: ${LLAMA_LB_URL:-http://127.0.0.1:8080}
+
+# Single sign-on, see docs/login.md. Without it, users log in with their password of llama-lb.
+# oidc:
+#   issuer: https://auth.example.com/auth/v1/
+#   client_id: llama-chat
+#   client_secret: ${OIDC_CLIENT_SECRET}
+#   name: Single sign-on             # text of the button

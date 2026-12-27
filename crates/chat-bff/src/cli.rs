@@ -1,6 +1,6 @@
 //! The command line.
 
-use std::path::PathBuf;
+use std::{path::PathBuf, sync::Arc};
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -9,6 +9,7 @@ use crate::{
     config::{self, Config},
     db::Db,
     healthcheck, logging, server,
+    state::App,
 };
 
 #[derive(Parser)]
@@ -63,7 +64,11 @@ impl Cli {
 async fn serve(config: Config) -> Result<()> {
     logging::init(config.server.log_format);
     let db = Db::open(&config.database.path).await?;
-    let result = server::serve(config.server.listen).await;
+    let result = async {
+        let app = Arc::new(App::new(&config, db.clone())?);
+        server::serve(config.server.listen, app).await
+    }
+    .await;
     db.close().await;
     result
 }
