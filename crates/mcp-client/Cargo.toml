@@ -1,0 +1,29 @@
+[package]
+name = "mcp-client"
+description = "Client for MCP servers over streamable HTTP"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Names and values of configured headers.
+http = "1"
+# The same version as in llama-lb. reqwest: TLS with rustls; the transport feature alone has none.
+rmcp = { version = "3.17", default-features = false, features = ["client", "transport-streamable-http-client-reqwest", "reqwest"] }
+# Typed errors: the caller tells a timeout from a broken server.
+thiserror = "2"
+tokio = { version = "1.55", features = ["time"] }
+
+[dev-dependencies]
+anyhow = "1"
+axum = "0.8"
+# The server side, only for the test server.
+rmcp = { version = "3.17", default-features = false, features = ["server", "transport-streamable-http-server"] }
+serde_json = "1"
+tokio = { version = "1.55", features = ["macros", "net", "rt-multi-thread", "sync"] }
+
+[lints]
+workspace = true

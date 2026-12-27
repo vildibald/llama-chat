@@ -1,0 +1,114 @@
+//! A client for MCP servers over streamable HTTP. See `docs/mcp-client.md`.
+
+use std::{collections::HashMap, time::Duration};
+
+use http::{HeaderName, HeaderValue};
+use rmcp::{
+    RoleClient, ServiceExt,
+    model::{CallToolRequestParams, CallToolResult, JsonObject, Tool},
+    service::{ClientInitializeError, RunningService, ServiceError},
+    transport::{
+        StreamableHttpClientTransport, streamable_http_client::StreamableHttpClientTransportConfig,
+    },
+};
+use tokio::time::timeout;
+
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
+/// Files arrive as base64, for which the 16 MiB of rmcp are too little.
+const DEFAULT_MAX_RESPONSE: usize = 64 << 20;
+
+/// How to reach a server.
+#[derive(Clone, Debug)]
+pub struct Server {
+    pub url: String,
+    /// Sent with every request, such as `Authorization`.
+    pub headers: HashMap<HeaderName, HeaderValue>,
+    /// For connecting, for listing the tools and for each call.
+    pub timeout: Duration,
+    /// The largest answer to accept, in bytes.
+    pub max_response: usize,
+}
+
+impl Server {
+    pub fn new(url: impl Into<String>) -> Self {
+        Self {
+            url: url.into(),
+            headers: HashMap::new(),
+            timeout: DEFAULT_TIMEOUT,
+            max_response: DEFAULT_MAX_RESPONSE,
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("cannot connect to the MCP server: {0}")]
+    Connect(#[from] Box<ClientInitializeError>),
+    #[error("the MCP server did not answer within {0:?}")]
+    Timeout(Duration),
+    #[error("the request to the MCP server failed: {0}")]
+    Request(#[from] ServiceError),
+}
+
+/// A connection on which the handshake is done.
+#[derive(Debug)]
+pub struct Client {
+    service: RunningService<RoleClient, ()>,
+    timeout: Duration,
+}
+
+impl Client {
+    /// # Errors
+    ///
+    /// If the server cannot be reached, refuses the headers or does not speak MCP.
+    pub async fn connect(server: Server) -> Result<Self, Error> {
+        let config = StreamableHttpClientTransportConfig::with_uri(server.url)
+            .custom_headers(server.headers)
+            .max_json_response_size(server.max_response)
+            .max_sse_event_size(server.max_response);
+        let transport = StreamableHttpClientTransport::from_config(config);
+        let service = timeout(server.timeout, ().serve(transport))
+            .await
+            .map_err(|_| Error::Timeout(server.timeout))?
+            .map_err(Box::new)?;
+        Ok(Self {
+            service,
+            timeout: server.timeout,
+        })
+    }
+
+    /// The tools of all pages.
+    ///
+    /// # Errors
+    ///
+    /// If the server fails or takes too long.
+    pub async fn tools(&self) -> Result<Vec<Tool>, Error> {
+        self.limit(self.service.peer().list_all_tools()).await
+    }
+
+    /// Runs a tool. Dropping the future cancels the call on the server, and so does the timeout.
+    ///
+    /// A tool that ran and failed is no `Err`: its result has `is_error` set, for the model to read.
+    ///
+    /// # Errors
+    ///
+    /// If the server fails, does not know the tool or takes too long.
+    pub async fn call(
+        &self,
+        tool: impl Into<String>,
+        arguments: JsonObject,
+    ) -> Result<CallToolResult, Error> {
+        let params = CallToolRequestParams::new(tool.into()).with_arguments(arguments);
+        self.limit(self.service.peer().call_tool(params)).await
+    }
+
+    async fn limit<T>(
+        &self,
+        request: impl Future<Output = Result<T, ServiceError>> + Send,
+    ) -> Result<T, Error> {
+        timeout(self.timeout, request)
+            .await
+            .map_err(|_| Error::Timeout(self.timeout))?
+            .map_err(Error::Request)
+    }
+}
