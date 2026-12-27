@@ -1,0 +1,26 @@
+{
+  "title": "Správa o projekte",
+  "subtitle": "Fáza 0, december 2026",
+  "blocks": [
+    {"type": "heading", "level": 1, "text": "Zhrnutie"},
+    {"type": "paragraph", "runs": [
+      {"text": "Projekt je "}, {"text": "v súlade s plánom", "bold": true},
+      {"text": ". Ďalší krok je "}, {"text": "výber knižníc", "italic": true},
+      {"text": " na tvorbu dokumentov, ktoré sa otvoria bez opravy vo Worde aj v LibreOffice."}
+    ]},
+    {"type": "heading", "level": 2, "text": "Hotové"},
+    {"type": "bullets", "items": ["Klient protokolu MCP", "Testy so skutočným serverom", "Žiadne zmeny v llama-lb"]},
+    {"type": "heading", "level": 2, "text": "Postup"},
+    {"type": "numbered", "items": ["Pripraviť vstup", "Vytvoriť súbory", "Porovnať výsledky"]},
+    {"type": "paragraph", "runs": [{"text": "Druhý zoznam sa musí číslovať znova od jednotky:"}]},
+    {"type": "numbered", "items": ["Rozhodnúť", "Zapísať rozhodnutie"]},
+    {"type": "heading", "level": 1, "text": "Rozpočet"},
+    {"type": "table", "header": ["Položka", "Hodiny", "Cena"], "rows": [
+      ["Analýza", "16", "960 €"],
+      ["Vývoj", "80", "4 800 €"],
+      ["Skúšky a dlhší popis, ktorý sa zalomí na viac riadkov, aby bolo vidno výšku riadka", "24", "1 440 €"]
+    ]},
+    {"type": "heading", "level": 3, "text": "Poznámka"},
+    {"type": "paragraph", "runs": [{"text": "Znaky <, > a & sú súčasťou textu."}]}
+  ]
+}

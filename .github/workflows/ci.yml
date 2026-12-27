@@ -25,6 +25,10 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            spikes/doc-gen/rust
       - name: Lint
         run: make lint
       - name: Test
