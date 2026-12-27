@@ -1,0 +1,13 @@
+# See docs/configuration.md for every setting.
+# ${VAR} is replaced with an environment variable; ${VAR:-default} makes it optional.
+
+server:
+  listen: 0.0.0.0:8090
+  log_format: json                 # json | pretty
+
+database:
+  path: ${LLAMA_CHAT_DB:-/data/llama-chat.sqlite}
+
+security:
+  # Encrypts API keys at rest. Create one with: openssl rand -base64 32
+  secret: ${LLAMA_CHAT_SECRET}

@@ -1,0 +1,52 @@
+[package]
+name = "chat-bff"
+description = "Backend of llama-chat: serves the web page and talks to llama-lb for it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Error context in the binary.
+anyhow = "1"
+# HTTP server and routing.
+axum = "0.8"
+# Decoding of the configured secret.
+base64 = "0.23"
+# Encryption of API keys in the database.
+chacha20poly1305 = "0.11"
+# Subcommands of the single binary. env: LLAMA_CHAT_CONFIG.
+clap = { version = "4.6", features = ["derive", "env"] }
+# The encryption key from the one configured secret.
+hkdf = "0.13"
+# Nonces.
+rand = "0.10"
+# The web page, inside the binary.
+rust-embed = "8.14"
+# Config model.
+serde = { version = "1", features = ["derive"] }
+# The name of a setting with a wrong value, for error messages.
+serde_path_to_error = "0.1"
+serde_yaml_ng = "0.10"
+sha2 = "0.11"
+# SQLite is bundled. macros: only for `migrate!`; queries are checked at run time, so builds need
+# no DATABASE_URL.
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+# signal: graceful shutdown on SIGTERM and Ctrl-C.
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal"] }
+# Structured logging.
+tracing = "0.1"
+# env-filter: log level from RUST_LOG. json: log_format in the config.
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+[dev-dependencies]
+# Requests to the test server. Without TLS, since it runs on this machine.
+reqwest = { version = "0.13", default-features = false }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1.55", features = ["sync", "time"] }
+
+[lints]
+workspace = true

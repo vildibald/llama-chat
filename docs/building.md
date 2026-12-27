@@ -1,0 +1,27 @@
+# Building and development
+
+You need Rust 1.94 or newer, Node 24 or newer with npm, Python 3 and `make`.
+
+| Command | What it does |
+|---|---|
+| `make build` | Builds the web page and then the server, which contains the page: `target/release/chat-bff` |
+| `make run-dev` | Runs the server on port 8090 with a throwaway secret and a database in `data/` |
+| `make lint` | Checks formatting, lints and types |
+| `make test` | Builds the web page and runs all tests |
+| `make fmt` | Formats Rust and web code |
+
+`make lint` and `make test` must pass before every commit.
+
+## Parts
+
+- `crates/chat-bff`: the server. It is the only part that talks to llama-lb, so API keys never reach the browser.
+- `crates/mcp-client`: the [MCP client](mcp-client.md).
+- `web`: the web page, made with Svelte, Vite and TypeScript.
+
+`cargo build` alone also works without Node. If the page was never built, the server then answers with a hint instead of the page.
+
+To work on the page, run `make run-dev`, and in a second terminal `npm --prefix web run dev`. Vite reloads the page on every change and passes API requests on to the server.
+
+## Database changes
+
+Add a file with the next number to `crates/chat-bff/migrations`. Never change one that was released: the server refuses a database whose migrations differ from its own.
