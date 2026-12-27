@@ -13,13 +13,14 @@ use tokio::{
     signal::unix::{SignalKind, signal},
 };
 
-use crate::{auth, models, state::App, web};
+use crate::{auth, conversations, models, state::App, web};
 
 /// All routes.
 pub(crate) fn app(app: Arc<App>) -> Router {
     Router::new()
         .merge(auth::routes(&app))
         .merge(models::routes(&app))
+        .merge(conversations::routes(&app))
         .with_state(app)
         .route("/healthz", get(|| async { "ok" }))
         .merge(web::routes())

@@ -1,5 +1,7 @@
 //! SQLite storage.
 
+mod conversations;
+
 use std::{
     path::Path,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -12,6 +14,8 @@ use sqlx::{
     FromRow, SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
+
+pub use conversations::{Conversation, Cursor};
 
 #[derive(Debug, Clone)]
 pub struct Db {
