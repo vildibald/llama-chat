@@ -60,39 +60,42 @@
 </script>
 
 <main>
-  <h1>llama-chat</h1>
-  {#if loading}
-    <p role="status">Loading…</p>
-  {:else if user}
-    <p>Logged in as <strong>{user.username}</strong>.</p>
-    {#if message}
-      <p role="alert">{message}</p>
+  <div class="card">
+    <h1>llama-chat</h1>
+    {#if loading}
+      <p role="status">Loading…</p>
+    {:else if user}
+      <p>Logged in as <strong>{user.username}</strong>.</p>
+      {#if message}
+        <p role="alert">{message}</p>
+      {/if}
+      <h2>Models</h2>
+      <ul>
+        {#each models as model (model)}
+          <li>{model}</li>
+        {:else}
+          <li>None</li>
+        {/each}
+      </ul>
+      <button onclick={leave}>Log out</button>
+    {:else}
+      <Login {message} onlogin={load} />
     {/if}
-    <h2>Models</h2>
-    <ul>
-      {#each models as model (model)}
-        <li>{model}</li>
-      {:else}
-        <li>None</li>
-      {/each}
-    </ul>
-    <button onclick={leave}>Log out</button>
-  {:else}
-    <Login {message} onlogin={load} />
-  {/if}
+  </div>
 </main>
 
 <style>
   main {
-    box-sizing: border-box;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 1rem;
-    max-width: 22rem;
+    display: grid;
+    place-content: center;
+    grid-template-columns: minmax(0, 24rem);
     min-height: 100dvh;
-    margin: auto;
     padding: 1rem;
+  }
+
+  .card {
+    display: grid;
+    gap: 1rem;
     text-align: center;
   }
 
@@ -103,8 +106,14 @@
     margin: 0;
   }
 
+  h1 {
+    font-size: 24px;
+  }
+
   h2 {
-    font-size: 1rem;
+    color: var(--ink-2);
+    font-size: 13px;
+    font-weight: 600;
   }
 
   ul {

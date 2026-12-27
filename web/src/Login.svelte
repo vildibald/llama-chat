@@ -34,7 +34,7 @@
 
 {#await getOptions() then { sso }}
   {#if sso}
-    <a class="button" href="/auth/oidc/login">{sso}</a>
+    <a class="button primary" href="/auth/oidc/login">{sso}</a>
   {:else}
     <form onsubmit={submit}>
       <label>
@@ -56,7 +56,7 @@
           required
         />
       </label>
-      <button disabled={busy}>Log in</button>
+      <button class="primary" disabled={busy}>Log in</button>
     </form>
   {/if}
 {:catch}
