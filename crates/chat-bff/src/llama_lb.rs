@@ -1,0 +1,213 @@
+//! Requests to llama-lb.
+
+use std::time::Duration;
+
+use anyhow::{Context, Result, anyhow};
+use reqwest::{RequestBuilder, Response, StatusCode, redirect::Policy};
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+
+use crate::{auth::Failure, config::Secret};
+
+const TIMEOUT: Duration = Duration::from_secs(15);
+
+/// The name of the API keys that this server makes.
+const KEY_NAME: &str = "llama-chat";
+
+pub struct LlamaLb {
+    url: String,
+    http: reqwest::Client,
+}
+
+/// A user of llama-lb.
+#[derive(Debug, Deserialize)]
+pub struct Me {
+    pub id: i64,
+    pub username: String,
+}
+
+/// An API key, without the key itself.
+#[derive(Debug, Deserialize)]
+pub struct KeyInfo {
+    pub id: String,
+    pub enabled: bool,
+    /// Unix milliseconds.
+    pub expires_at: Option<i64>,
+}
+
+/// The only copy of a new API key.
+#[derive(Debug, Deserialize)]
+pub struct NewKey {
+    pub id: String,
+    pub key: Secret,
+}
+
+/// Why a request with the API key of a user failed.
+#[derive(Debug)]
+pub enum KeyError {
+    /// llama-lb does not take the key any more.
+    Refused,
+    Other(anyhow::Error),
+}
+
+impl LlamaLb {
+    pub fn new(url: &str) -> Result<Self> {
+        Ok(Self {
+            url: url.trim_end_matches('/').to_owned(),
+            http: reqwest::Client::builder()
+                .timeout(TIMEOUT)
+                // The credentials in these requests are for the configured server only.
+                .redirect(Policy::none())
+                .build()
+                .context("creating the HTTP client for llama-lb")?,
+        })
+    }
+
+    /// Changes a password into a token. `forwarded_for` lets llama-lb count failed logins for each
+    /// client on its own.
+    pub async fn login(
+        &self,
+        username: &str,
+        password: &Secret,
+        forwarded_for: &str,
+    ) -> Result<Secret, Failure> {
+        let body = json!({"username": username, "password": password.expose()});
+        let request = self.http.post(self.at("/admin/api/login"));
+        let request = request.header("x-forwarded-for", forwarded_for).json(&body);
+        let response = send(request).await?;
+        match response.status() {
+            StatusCode::OK => {
+                // Without a token, this was the name of an API key and the key itself.
+                let answer: Token = read(response).await?;
+                answer.token.ok_or(Failure::WrongPassword)
+            }
+            StatusCode::UNAUTHORIZED => Err(Failure::WrongPassword),
+            StatusCode::TOO_MANY_REQUESTS => Err(Failure::TooManyAttempts),
+            _ => Err(unexpected(response).await.into()),
+        }
+    }
+
+    /// Changes an ID token of the single sign-on into a token.
+    pub async fn exchange(&self, id_token: &Secret) -> Result<Secret, Failure> {
+        #[derive(Deserialize)]
+        struct Refusal {
+            code: Option<String>,
+        }
+        let body = json!({"id_token": id_token.expose()});
+        let request = self.http.post(self.at("/admin/api/oidc-token")).json(&body);
+        let response = send(request).await?;
+        match response.status() {
+            StatusCode::OK => {
+                let answer: Token = read(response).await?;
+                let token = answer.token.context("llama-lb returned no token")?;
+                Ok(token)
+            }
+            StatusCode::FORBIDDEN => {
+                let refusal: Refusal = read(response).await?;
+                Err(match refusal.code.as_deref() {
+                    Some("no-role") => Failure::NoRole,
+                    Some("name-taken") => Failure::NameTaken,
+                    Some("bad-name") => Failure::BadName,
+                    Some("disabled") => Failure::Disabled,
+                    other => anyhow!("llama-lb refused the login with the code {other:?}").into(),
+                })
+            }
+            StatusCode::BAD_GATEWAY => {
+                tracing::error!("llama-lb cannot reach the single sign-on provider");
+                Err(Failure::Unavailable)
+            }
+            StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => Err(anyhow!(
+                "llama-lb does not accept logins from here; it needs this client in oidc.token_clients"
+            )
+            .into()),
+            _ => Err(unexpected(response).await.into()),
+        }
+    }
+
+    pub async fn me(&self, token: &Secret) -> Result<Me> {
+        let request = self.http.get(self.at("/admin/api/me"));
+        answer(request.bearer_auth(token.expose())).await
+    }
+
+    pub async fn keys(&self, token: &Secret) -> Result<Vec<KeyInfo>> {
+        #[derive(Deserialize)]
+        struct Keys {
+            items: Vec<KeyInfo>,
+        }
+        let request = self.http.get(self.at("/admin/api/my/keys"));
+        let keys: Keys = answer(request.bearer_auth(token.expose())).await?;
+        Ok(keys.items)
+    }
+
+    pub async fn create_key(&self, token: &Secret) -> Result<NewKey> {
+        let request = self.http.post(self.at("/admin/api/my/keys"));
+        let request = request.bearer_auth(token.expose());
+        answer(request.json(&json!({"name": KEY_NAME}))).await
+    }
+
+    pub async fn delete_key(&self, token: &Secret, id: &str) -> Result<()> {
+        let request = self
+            .http
+            .delete(self.at(&format!("/admin/api/my/keys/{id}")));
+        let response = send(request.bearer_auth(token.expose())).await?;
+        if response.status().is_success() {
+            return Ok(());
+        }
+        Err(unexpected(response).await)
+    }
+
+    /// The models that an API key may use, as llama-lb lists them.
+    pub async fn models(&self, key: &Secret) -> Result<Value, KeyError> {
+        let request = self.http.get(self.at("/v1/models"));
+        let response = send(request.bearer_auth(key.expose())).await?;
+        match response.status() {
+            StatusCode::OK => Ok(read(response).await?),
+            StatusCode::UNAUTHORIZED => Err(KeyError::Refused),
+            _ => Err(unexpected(response).await.into()),
+        }
+    }
+
+    fn at(&self, path: &str) -> String {
+        format!("{}{path}", self.url)
+    }
+}
+
+impl From<anyhow::Error> for KeyError {
+    fn from(error: anyhow::Error) -> Self {
+        Self::Other(error)
+    }
+}
+
+#[derive(Deserialize)]
+struct Token {
+    token: Option<Secret>,
+}
+
+async fn send(request: RequestBuilder) -> Result<Response> {
+    request.send().await.context("asking llama-lb")
+}
+
+async fn answer<T: DeserializeOwned>(request: RequestBuilder) -> Result<T> {
+    let response = send(request).await?;
+    if response.status().is_success() {
+        return read(response).await;
+    }
+    Err(unexpected(response).await)
+}
+
+async fn read<T: DeserializeOwned>(response: Response) -> Result<T> {
+    // The error does not quote the body, which can have a token in it.
+    response
+        .json()
+        .await
+        .context("reading the answer of llama-lb")
+}
+
+/// Errors of llama-lb have no secrets in them.
+async fn unexpected(response: Response) -> anyhow::Error {
+    let status = response.status();
+    let path = response.url().path().to_owned();
+    let text = response.text().await.unwrap_or_default();
+    let text: String = text.chars().take(300).collect();
+    anyhow!("llama-lb answered {path} with {status}: {text}")
+}

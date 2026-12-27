@@ -6,3 +6,27 @@
 body {
   margin: 0;
 }
+
+input,
+button,
+.button {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.6rem;
+  border: 1px solid GrayText;
+  border-radius: 0.4rem;
+  font: inherit;
+}
+
+button,
+.button {
+  background: ButtonFace;
+  color: ButtonText;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+[role="alert"] {
+  color: light-dark(#a11, #f99);
+}

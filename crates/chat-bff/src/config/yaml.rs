@@ -129,14 +129,18 @@ mod tests {
         .unwrap();
         assert_eq!(config.problems(), Vec::<String>::new());
         // It shows the defaults.
-        let defaults = parse(&format!("security: {{secret: {SECRET}}}"), |_| None).unwrap();
+        let defaults = parse(
+            &format!("security: {{secret: {SECRET}}}\nllama_lb: {{url: 'http://127.0.0.1:8080'}}"),
+            |_| None,
+        )
+        .unwrap();
         assert_eq!(config, defaults);
     }
 
     #[test]
     fn fills_in_defaults() {
-        let config = parse("security: {secret: x}", |_| None).unwrap();
-        assert_eq!(config.server.listen, "0.0.0.0:8090".parse().unwrap());
+        let config = parse("security: {secret: x}\nllama_lb: {url: x}", |_| None).unwrap();
+        assert_eq!(config.server.listen, "0.0.0.0:8070".parse().unwrap());
         assert_eq!(config.server.log_format, LogFormat::Json);
         assert_eq!(config.database.path, Path::new("/data/llama-chat.sqlite"));
     }
@@ -151,6 +155,7 @@ mod tests {
                 "server.log_format: ",
             ),
             ("server: {}", "security"),
+            ("security: {secret: x}", "llama_lb"),
             ("security: {}", "secret"),
             (
                 "security: {secret: x}\nserver: {listen: here}",
@@ -165,7 +170,11 @@ mod tests {
     #[test]
     fn load_names_the_file_and_every_problem() {
         let file = tempfile::NamedTempFile::new().unwrap();
-        fs::write(file.path(), "security: {secret: x}\ndatabase: {path: ''}").unwrap();
+        fs::write(
+            file.path(),
+            "security: {secret: x}\nllama_lb: {url: x}\ndatabase: {path: ''}",
+        )
+        .unwrap();
         let error = load(file.path()).unwrap_err().to_string();
         for part in [
             file.path().to_str().unwrap(),
@@ -179,10 +188,65 @@ mod tests {
 
     #[test]
     fn a_short_secret_is_a_problem() {
-        let config = parse("security: {secret: c2hvcnQ=}", |_| None).unwrap();
+        let config = parse(
+            "security: {secret: c2hvcnQ=}\nllama_lb: {url: 'http://a'}",
+            |_| None,
+        )
+        .unwrap();
         assert_eq!(
             config.problems(),
             ["security.secret: needs at least 32 bytes, has 5"]
         );
+    }
+
+    #[test]
+    fn checks_the_settings_of_the_login() {
+        let problems = |public_url: &str, rest: &str| {
+            let text = format!(
+                "server: {{public_url: {public_url}}}\nsecurity: {{secret: {SECRET}}}\n{rest}"
+            );
+            parse(&text, |_| None).unwrap().problems()
+        };
+        let good = "llama_lb: {url: 'http://llama-lb:8080'}";
+        let oidc = format!(
+            "{good}\noidc: {{issuer: 'https://auth.example/auth/v1/', client_id: a, client_secret: b}}"
+        );
+        for url in ["https://chat.example", "http://localhost:8070/"] {
+            assert_eq!(problems(url, &oidc), Vec::<String>::new());
+        }
+        for (url, rest, expected) in [
+            (
+                "null",
+                oidc.as_str(),
+                "server.public_url: needed for oidc, which sends users back there",
+            ),
+            (
+                "http://chat.example",
+                &oidc,
+                "server.public_url: must be an https URL, except on this machine",
+            ),
+            (
+                "https://chat.example/chat",
+                &oidc,
+                "server.public_url: must not have a path",
+            ),
+            (
+                "https://chat.example",
+                &oidc.replace("https:", "http:"),
+                "oidc.issuer: must be an https URL, except on this machine",
+            ),
+            (
+                "https://chat.example",
+                &oidc.replace("client_secret: b", "client_secret: ''"),
+                "oidc.client_secret: must not be empty",
+            ),
+            (
+                "null",
+                "llama_lb: {url: 'ftp://a'}",
+                "llama_lb.url: must be an http or https URL",
+            ),
+        ] {
+            assert_eq!(problems(url, rest), [expected]);
+        }
     }
 }

@@ -1,6 +1,6 @@
 //! The HTTP server.
 
-use std::{future::Future, net::SocketAddr};
+use std::{future::Future, net::SocketAddr, sync::Arc};
 
 use anyhow::{Context, Result};
 use axum::{
@@ -13,11 +13,14 @@ use tokio::{
     signal::unix::{SignalKind, signal},
 };
 
-use crate::web;
+use crate::{auth, models, state::App, web};
 
 /// All routes.
-pub fn app() -> Router {
+pub(crate) fn app(app: Arc<App>) -> Router {
     Router::new()
+        .merge(auth::routes(&app))
+        .merge(models::routes(&app))
+        .with_state(app)
         .route("/healthz", get(|| async { "ok" }))
         .merge(web::routes())
 }
@@ -33,11 +36,7 @@ fn without_delay(listener: TcpListener) -> TapIo<TcpListener, fn(&mut TcpStream)
 }
 
 /// Serves until SIGTERM or Ctrl-C, then lets running requests finish.
-///
-/// # Errors
-///
-/// When the address cannot be used.
-pub async fn serve(addr: SocketAddr) -> Result<()> {
+pub(crate) async fn serve(addr: SocketAddr, state: Arc<App>) -> Result<()> {
     // Handlers are installed before listening, so a signal during startup is not lost. As PID 1 in
     // a container, the process would ignore SIGTERM without one.
     let mut terminate = signal(SignalKind::terminate()).context("installing SIGTERM handler")?;
@@ -46,7 +45,7 @@ pub async fn serve(addr: SocketAddr) -> Result<()> {
         .await
         .with_context(|| format!("listening on {addr}"))?;
     tracing::info!(%addr, "listening");
-    serve_until(listener, app(), async move {
+    serve_until(listener, app(state), async move {
         tokio::select! {
             _ = terminate.recv() => {}
             _ = interrupt.recv() => {}
@@ -61,6 +60,8 @@ async fn serve_until(
     app: Router,
     stop: impl Future<Output = ()> + Send + 'static,
 ) -> Result<()> {
+    // The address of the client is for the limit of failed logins, which llama-lb keeps.
+    let app = app.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(without_delay(listener), app)
         .with_graceful_shutdown(stop)
         .await
@@ -75,12 +76,18 @@ mod tests {
     use tokio::sync::{Notify, oneshot};
 
     use super::*;
+    use crate::testing;
 
     #[tokio::test]
     async fn healthz_answers_ok_and_only_to_get() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/healthz", listener.local_addr().unwrap());
-        tokio::spawn(serve_until(listener, app(), std::future::pending()));
+        let state = testing::app(|_| {}).await;
+        tokio::spawn(serve_until(
+            listener,
+            app(state.app),
+            std::future::pending(),
+        ));
         let response = reqwest::get(&url).await.unwrap();
         assert_eq!(response.status(), 200);
         assert_eq!(response.text().await.unwrap(), "ok");
@@ -143,7 +150,8 @@ mod tests {
     async fn an_address_in_use_is_named() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let error = serve(addr).await.unwrap_err();
+        let state = testing::app(|_| {}).await;
+        let error = serve(addr, state.app).await.unwrap_err();
         assert!(error.to_string().contains(&addr.to_string()), "{error}");
     }
 }

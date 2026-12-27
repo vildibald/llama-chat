@@ -21,12 +21,17 @@ chacha20poly1305 = "0.11"
 clap = { version = "4.6", features = ["derive", "env"] }
 # The encryption key from the one configured secret.
 hkdf = "0.13"
-# Nonces.
+# Checks the ID tokens of single sign-on. aws_lc_rs is already in the tree via rustls.
+jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
+# Nonces and the ids of sessions.
 rand = "0.10"
+# Requests to llama-lb and to the provider of single sign-on.
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
 # The web page, inside the binary.
 rust-embed = "8.14"
 # Config model.
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 # The name of a setting with a wrong value, for error messages.
 serde_path_to_error = "0.1"
 serde_yaml_ng = "0.10"
@@ -35,18 +40,16 @@ sha2 = "0.11"
 # no DATABASE_URL.
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
 # signal: graceful shutdown on SIGTERM and Ctrl-C.
-tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal"] }
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 # Structured logging.
 tracing = "0.1"
 # env-filter: log level from RUST_LOG. json: log_format in the config.
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+# Checks configured addresses. serde: the addresses that an OIDC provider announces.
+url = { version = "2.5", features = ["serde"] }
 
 [dev-dependencies]
-# Requests to the test server. Without TLS, since it runs on this machine.
-reqwest = { version = "0.13", default-features = false }
-serde_json = "1"
 tempfile = "3"
-tokio = { version = "1.55", features = ["sync", "time"] }
 
 [lints]
 workspace = true
