@@ -1,0 +1,81 @@
+//! The command line.
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+
+use crate::{
+    config::{self, Config},
+    db::Db,
+    healthcheck, logging, server,
+};
+
+#[derive(Parser)]
+#[command(version, about)]
+pub struct Cli {
+    /// Path of the YAML config file
+    #[arg(
+        long,
+        global = true,
+        env = "LLAMA_CHAT_CONFIG",
+        default_value = "config.yaml"
+    )]
+    config: PathBuf,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run the server
+    Serve,
+    /// Check that a server on this machine answers
+    Healthcheck,
+    /// Work with the configuration
+    #[command(subcommand)]
+    Config(ConfigCommand),
+}
+
+#[derive(Subcommand)]
+enum ConfigCommand {
+    /// Validate the config and print it with defaults filled in and secrets masked
+    Check,
+}
+
+impl Cli {
+    /// # Errors
+    ///
+    /// When the config is not usable or the command fails.
+    pub async fn run(self) -> Result<()> {
+        let config = config::load(&self.config)?;
+        match self.command {
+            Command::Serve => serve(config).await,
+            Command::Healthcheck => healthcheck::check(healthcheck::local(config.server.listen)),
+            Command::Config(ConfigCommand::Check) => {
+                print!("{}", serde_yaml_ng::to_string(&config)?);
+                Ok(())
+            }
+        }
+    }
+}
+
+async fn serve(config: Config) -> Result<()> {
+    logging::init(config.server.log_format);
+    let db = Db::open(&config.database.path).await?;
+    let result = server::serve(config.server.listen).await;
+    db.close().await;
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::*;
+
+    #[test]
+    fn the_command_line_is_consistent() {
+        Cli::command().debug_assert();
+    }
+}

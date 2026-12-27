@@ -2,3 +2,7 @@
 /.idea
 .DS_Store
 .env
+/data
+/config.yaml
+/web/dist
+/web/node_modules
