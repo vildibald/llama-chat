@@ -30,10 +30,6 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            .
-            spikes/doc-gen/rust
       - name: Lint
         run: make lint
       - name: Test
@@ -41,3 +37,15 @@ jobs:
       - name: Browser tests
         run: make test-e2e
 
+  image:
+    name: image of chat-docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker build -t chat-docs services/chat-docs
+      - name: Start without write access
+        run: |
+          docker run -d --name chat-docs --read-only -e CHAT_DOCS_KEY=test -p 8090:8090 chat-docs
+          curl -sSf --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8090/healthz \
+            || { docker logs chat-docs; exit 1; }

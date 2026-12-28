@@ -1,0 +1,111 @@
+{
+  "title": "Správa o projekte",
+  "subtitle": "Fáza 0, december 2026",
+  "blocks": [
+    {
+      "type": "heading_1",
+      "text": "Zhrnutie"
+    },
+    {
+      "type": "paragraph",
+      "text": "Projekt je **v súlade s plánom**. Ďalší krok je *výber knižníc* na tvorbu dokumentov, ktoré sa otvoria bez opravy vo Worde aj v LibreOffice."
+    },
+    {
+      "type": "heading_2",
+      "text": "Hotové"
+    },
+    {
+      "type": "bullets",
+      "items": [
+        "Klient protokolu MCP",
+        {
+          "text": "Prenos cez HTTP",
+          "level": 1
+        },
+        "Testy so skutočným serverom",
+        "Žiadne zmeny v llama-lb"
+      ]
+    },
+    {
+      "type": "heading_2",
+      "text": "Postup"
+    },
+    {
+      "type": "numbered",
+      "items": [
+        "Pripraviť vstup",
+        {
+          "text": "Zozbierať údaje",
+          "level": 1
+        },
+        {
+          "text": "Skontrolovať **súčty**",
+          "level": 1
+        },
+        "Vytvoriť súbory",
+        {
+          "text": "Tabuľku",
+          "level": 1
+        },
+        "Porovnať výsledky"
+      ]
+    },
+    {
+      "type": "paragraph",
+      "text": "Druhý zoznam sa musí číslovať znova od jednotky:"
+    },
+    {
+      "type": "numbered",
+      "items": [
+        "Rozhodnúť",
+        "Zapísať rozhodnutie"
+      ]
+    },
+    {
+      "type": "heading_1",
+      "text": "Rozpočet"
+    },
+    {
+      "type": "table",
+      "header": [
+        "Položka",
+        "Hodiny",
+        "Cena"
+      ],
+      "rows": [
+        [
+          "Analýza",
+          "16",
+          "960 €"
+        ],
+        [
+          "Vývoj",
+          "80",
+          "4 800 €"
+        ],
+        [
+          "Skúšky a dlhší popis, ktorý sa zalomí na viac riadkov, aby bolo vidno výšku riadka",
+          "24",
+          "1 440 €"
+        ]
+      ]
+    },
+    {
+      "type": "heading_3",
+      "text": "Poznámka"
+    },
+    {
+      "type": "paragraph",
+      "text": "Znaky <, > a & sú súčasťou textu."
+    },
+    {
+      "type": "heading_1",
+      "text": "Príloha",
+      "new_page": true
+    },
+    {
+      "type": "paragraph",
+      "text": "Výpočet 2*3*4 zostáva bez zmeny."
+    }
+  ]
+}

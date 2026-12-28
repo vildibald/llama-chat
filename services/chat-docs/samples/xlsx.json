@@ -1,0 +1,132 @@
+{
+  "title": "Predaj 2026",
+  "sheets": [
+    {
+      "name": "Predaj",
+      "columns": [
+        {
+          "header": "Dátum",
+          "format": "date"
+        },
+        {
+          "header": "Zákazník",
+          "format": "text"
+        },
+        {
+          "header": "Kusy",
+          "format": "integer"
+        },
+        {
+          "header": "Cena",
+          "format": "currency"
+        },
+        {
+          "header": "Zľava",
+          "format": "percent"
+        },
+        {
+          "header": "Spolu",
+          "format": "currency"
+        }
+      ],
+      "rows": [
+        [
+          "2026-01-15",
+          "Čučoriedka, s. r. o., dlhší názov, ktorý sa nezmestí do jedného riadka",
+          120,
+          14.9,
+          0.05,
+          "=C2*D2*(1-E2)"
+        ],
+        [
+          "2026-02-03",
+          "Ľubovňa & syn",
+          45,
+          129,
+          0,
+          "=C3*D3*(1-E3)"
+        ],
+        [
+          "2026-03-21",
+          "Žltý kôň",
+          1250,
+          3.5,
+          0.125,
+          "=C4*D4*(1-E4)"
+        ],
+        [
+          "2026-04-30",
+          "=nie je vzorec",
+          8,
+          999.99,
+          0.1,
+          "=C5*D5*(1-E5)"
+        ]
+      ],
+      "totals": [
+        "Kusy",
+        "Spolu"
+      ]
+    },
+    {
+      "name": "Štvrťroky",
+      "columns": [
+        {
+          "header": "Štvrťrok",
+          "format": "text"
+        },
+        {
+          "header": "2025",
+          "format": "currency"
+        },
+        {
+          "header": "2026",
+          "format": "currency"
+        },
+        {
+          "header": "Rast",
+          "format": "percent"
+        }
+      ],
+      "rows": [
+        [
+          "Q1",
+          9800,
+          11200,
+          "=C2/B2-1"
+        ],
+        [
+          "Q2",
+          10400,
+          12650,
+          "=C3/B3-1"
+        ],
+        [
+          "Q3",
+          9100,
+          9900,
+          "=C4/B4-1"
+        ],
+        [
+          "Q4",
+          13200,
+          15800,
+          "=C5/B5-1"
+        ]
+      ],
+      "totals": [
+        "2025",
+        "2026"
+      ],
+      "chart": {
+        "title": "Tržby podľa štvrťrokov",
+        "categories": "Štvrťrok",
+        "series": [
+          "2025",
+          "2026"
+        ],
+        "kind": "column"
+      }
+    }
+  ]
+}

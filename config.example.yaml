@@ -26,7 +26,7 @@ llama_lb:
 
 # Servers whose tools the models may call without asking, see docs/tools.md.
 # mcp_servers:
-#   docs:                            # the name, a-z, 0-9 and -
+#   docs:                            # the name, a-z, 0-9 and -. This one: docs/documents.md
 #     url: http://chat-docs:8090/mcp
 #     headers:
 #       Authorization: Bearer ${MCP_DOCS_KEY}
