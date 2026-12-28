@@ -91,6 +91,7 @@ llama-chat needs a host name of its own and does not work below a sub-path.
 - **Stop:** running answers end, and what they have is saved. Videos go on after the start.
 - **Health:** `docker compose ps` shows it, and `/healthz` answers `ok`. Logs: `docker compose logs llama-chat`.
 - **Size:** pictures, videos and files are in the database, with 5 GB for each user at most, see `limits.storage_mb_per_user`. What users delete makes room for new files, but the database file does not become smaller.
+- **Your own [skills](skills.md):** put them into the folder `skills` next to `compose.yaml`, and remove the `#` from the lines about skills in both files. Then run `docker compose up -d`, and after a change to a skill `docker compose restart llama-chat`.
 - **One instance only.** Running answers and the connections to tools are in memory, and SQLite is one file.
 
 **Backup:** `.env`, `config.yaml` and the database, while llama-chat is stopped:

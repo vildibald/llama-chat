@@ -232,9 +232,11 @@ async fn a_chat_model_sees_attached_pictures() {
         };
         assert_eq!(setup.asked(0)[0]["content"], content);
 
-        let db = &setup.app.app.db;
-        let change = db.change_conversation(setup.user, &setup.chat, None, Some("blind"), None);
-        change.await.unwrap().unwrap();
+        let blind = Change {
+            model: Some("blind"),
+            ..Change::default()
+        };
+        setup.change(blind).await;
         setup.reply(said(format, "I do not know."));
         setup.say("Sure?").await;
         let asked = setup.asked(1).to_string();
@@ -341,7 +343,10 @@ async fn wrong_messages_change_nothing() {
     let id = id_of(&events[0].1, 0);
     assert_eq!(setup.file("ben", &id).await.status(), 404);
     let db = &setup.app.app.db;
-    let other = db.add_conversation(setup.user, "", "m", &[]).await.unwrap();
+    let other = db
+        .add_conversation(setup.user, "", "m", &[], &[])
+        .await
+        .unwrap();
     let url = format!("{}/api/conversations/{}/messages", setup.url, other.id);
     let request = setup
         .http
@@ -466,9 +471,11 @@ async fn the_built_in_tools_depend_on_the_models() {
     assert_eq!(*choice, json!(["painter", "upscaler"]));
 
     let off = ["media".to_owned()];
-    let db = &setup.app.app.db;
-    let changed = db.change_conversation(setup.user, &setup.chat, None, None, Some(&off));
-    changed.await.unwrap().unwrap();
+    let off = Change {
+        tools_off: Some(&off),
+        ..Change::default()
+    };
+    setup.change(off).await;
     setup.reply(said(Format::Responses, "Ok."));
     setup.say("Hi").await;
     assert_eq!(setup.llama_lb.lock().asked[1].body.get("tools"), None);
@@ -691,7 +698,11 @@ async fn full_storage_stops_everything_but_text() {
     large.resize((1 << 20) - 1, 0);
     // Files of others do not count.
     let ben = db.session_user("ben").await.unwrap().unwrap().id;
-    let theirs = db.add_conversation(ben, "", "m", &[]).await.unwrap().id;
+    let theirs = db
+        .add_conversation(ben, "", "m", &[], &[])
+        .await
+        .unwrap()
+        .id;
     db.append_items(ben, &theirs, &[user_item("Hi")])
         .await
         .unwrap();

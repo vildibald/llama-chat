@@ -19,6 +19,7 @@ mod media;
 mod models;
 mod oidc;
 pub mod server;
+mod skills;
 mod sse;
 mod state;
 #[cfg(test)]

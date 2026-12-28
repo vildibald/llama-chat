@@ -67,6 +67,29 @@ async function answer(
     response.write(`data: ${JSON.stringify({ choices: [choice] })}\n\n`);
   };
   send({ delta: { reasoning_content: "Let me see." } });
+  const call = (name: string, input: object): void => {
+    const made = { name, arguments: JSON.stringify(input) };
+    const calls = [{ index: 0, id: "call-0", function: made }];
+    send({ delta: { tool_calls: calls } });
+    send({ delta: {}, finish_reason: "tool_calls" });
+    response.end("data: [DONE]\n\n");
+  };
+  // "memo" loads the skill for it, and then uses its tool.
+  if (
+    question.messages.some(
+      ({ role, content }) => role === "user" && content === "memo",
+    )
+  ) {
+    const last = question.messages.at(-1);
+    if (last?.role === "user") {
+      call("skills__load", { name: "memo" });
+      return;
+    }
+    if (text.includes("Memos are short.")) {
+      call("docs__memo", {});
+      return;
+    }
+  }
   // "use a b" calls these tools of the server docs.
   if (text.startsWith("use ")) {
     const names = text.split(" ").slice(1);
@@ -79,13 +102,6 @@ async function answer(
     response.end("data: [DONE]\n\n");
     return;
   }
-  const call = (name: string, input: object): void => {
-    const made = { name, arguments: JSON.stringify(input) };
-    const calls = [{ index: 0, id: "call-0", function: made }];
-    send({ delta: { tool_calls: calls } });
-    send({ delta: {}, finish_reason: "tool_calls" });
-    response.end("data: [DONE]\n\n");
-  };
   if (text === "draw") {
     call("media__make_image", { prompt: "A cat", format: "square" });
     return;
@@ -95,7 +111,10 @@ async function answer(
     words = Array.from({ length: 300 }, (_, i) => `word${i} \n\n`);
   } else if (text === "tools") {
     const names = question.tools?.map((tool) => tool.function.name);
-    words = [`has ${names?.join(" ") ?? "nothing"}.`];
+    const first = question.messages[0];
+    const guide =
+      first?.role === "system" ? ` Told: ${JSON.stringify(first.content)}` : "";
+    words = [`has ${names?.join(" ") ?? "nothing"}.${guide}`];
   } else if (text.startsWith("look")) {
     const seen = parts.filter((part) => part.type === "image_url").length;
     words = [`sees ${seen}: ${text}`];

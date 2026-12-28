@@ -21,6 +21,7 @@ services:
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
     volumes:
       - ./config.yaml:/config/config.yaml:ro
+      # - ./skills:/skills:ro   # your own skills, see docs/skills.md
       - data:/data
     networks: [default, docs]
     mem_limit: 2g

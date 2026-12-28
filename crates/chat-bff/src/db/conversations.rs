@@ -18,9 +18,21 @@ pub struct Conversation {
     /// The names of the servers and tools that the user has switched off.
     #[sqlx(json)]
     pub tools_off: Vec<String>,
+    /// The names of the skills that the user wants in every answer.
+    #[sqlx(json)]
+    pub skills: Vec<String>,
     pub created_at: i64,
     /// Unix milliseconds of the last message.
     pub updated_at: i64,
+}
+
+/// What is new in a conversation. None: as before.
+#[derive(Debug, Default)]
+pub struct Change<'a> {
+    pub title: Option<&'a str>,
+    pub model: Option<&'a str>,
+    pub tools_off: Option<&'a [String]>,
+    pub skills: Option<&'a [String]>,
 }
 
 /// The place in the list after which a page begins.
@@ -37,17 +49,20 @@ impl Db {
         title: &str,
         model: &str,
         tools_off: &[String],
+        skills: &[String],
     ) -> Result<Conversation> {
         sqlx::query_as(
-            "INSERT INTO conversations (id, user_id, title, model, tools_off, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)
-             RETURNING id, title, model, tools_off, created_at, updated_at",
+            "INSERT INTO conversations (id, user_id, title, model, tools_off, skills,
+             created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
+             RETURNING id, title, model, tools_off, skills, created_at, updated_at",
         )
         .bind(random_id())
         .bind(user)
         .bind(title)
         .bind(model)
         .bind(Json(tools_off))
+        .bind(Json(skills))
         .bind(now_ms())
         .fetch_one(&self.pool)
         .await
@@ -67,7 +82,7 @@ impl Db {
         };
         let after = after.unwrap_or(&first);
         sqlx::query_as(
-            "SELECT id, title, model, tools_off, created_at, updated_at FROM conversations
+            "SELECT id, title, model, tools_off, skills, created_at, updated_at FROM conversations
              WHERE user_id = ? AND (updated_at, id) < (?, ?)
              ORDER BY updated_at DESC, id DESC LIMIT ?",
         )
@@ -82,7 +97,7 @@ impl Db {
 
     pub(crate) async fn conversation(&self, user: i64, id: &str) -> Result<Option<Conversation>> {
         sqlx::query_as(
-            "SELECT id, title, model, tools_off, created_at, updated_at FROM conversations
+            "SELECT id, title, model, tools_off, skills, created_at, updated_at FROM conversations
              WHERE user_id = ? AND id = ?",
         )
         .bind(user)
@@ -114,19 +129,18 @@ impl Db {
         &self,
         user: i64,
         id: &str,
-        title: Option<&str>,
-        model: Option<&str>,
-        tools_off: Option<&[String]>,
+        change: Change<'_>,
     ) -> Result<Option<Conversation>> {
         sqlx::query_as(
             "UPDATE conversations SET title = coalesce(?, title), model = coalesce(?, model),
-             tools_off = coalesce(?, tools_off)
+             tools_off = coalesce(?, tools_off), skills = coalesce(?, skills)
              WHERE user_id = ? AND id = ?
-             RETURNING id, title, model, tools_off, created_at, updated_at",
+             RETURNING id, title, model, tools_off, skills, created_at, updated_at",
         )
-        .bind(title)
-        .bind(model)
-        .bind(tools_off.map(Json))
+        .bind(change.title)
+        .bind(change.model)
+        .bind(change.tools_off.map(Json))
+        .bind(change.skills.map(Json))
         .bind(user)
         .bind(id)
         .fetch_optional(&self.pool)
@@ -273,8 +287,8 @@ mod tests {
     #[tokio::test]
     async fn items_keep_their_order_and_go_with_the_conversation() {
         let (db, ana, ben, _dir) = open().await;
-        let chat = db.add_conversation(ana, "", "m", &[]).await.unwrap();
-        let other = db.add_conversation(ana, "", "m", &[]).await.unwrap();
+        let chat = db.add_conversation(ana, "", "m", &[], &[]).await.unwrap();
+        let other = db.add_conversation(ana, "", "m", &[], &[]).await.unwrap();
         let item = |n: i32| json!({"type": "message", "role": "user", "content": n});
         assert!(
             db.append_items(ana, &chat.id, &[item(1), item(2)])
@@ -300,8 +314,8 @@ mod tests {
     #[tokio::test]
     async fn only_the_last_answer_is_removed() {
         let (db, ana, ben, _dir) = open().await;
-        let chat = db.add_conversation(ana, "", "m", &[]).await.unwrap();
-        let other = db.add_conversation(ana, "", "m", &[]).await.unwrap();
+        let chat = db.add_conversation(ana, "", "m", &[], &[]).await.unwrap();
+        let other = db.add_conversation(ana, "", "m", &[], &[]).await.unwrap();
         let says = |role: &str| json!({"type": "message", "role": role, "content": "user"});
         let call = json!({"type": "function_call", "name": "user"});
         let turn = [says("user"), call, says("assistant")];
@@ -323,7 +337,7 @@ mod tests {
     async fn pages_have_no_gaps_and_no_repeats() {
         let (db, ana, ben, _dir) = open().await;
         for updated_at in [5, 1, 3, 3, 3, 3, 9] {
-            let chat = db.add_conversation(ana, "", "m", &[]).await.unwrap();
+            let chat = db.add_conversation(ana, "", "m", &[], &[]).await.unwrap();
             sqlx::query("UPDATE conversations SET updated_at = ? WHERE id = ?")
                 .bind(updated_at)
                 .bind(chat.id)
@@ -331,7 +345,7 @@ mod tests {
                 .await
                 .unwrap();
         }
-        db.add_conversation(ben, "", "m", &[]).await.unwrap();
+        db.add_conversation(ben, "", "m", &[], &[]).await.unwrap();
         let all = db.conversations(ana, None, 100).await.unwrap();
         let times: Vec<_> = all.iter().map(|chat| chat.updated_at).collect();
         assert_eq!(times, [9, 5, 3, 3, 3, 3, 1]);
@@ -352,8 +366,14 @@ mod tests {
     #[tokio::test]
     async fn a_message_moves_a_conversation_up_and_a_new_title_does_not() {
         let (db, ana, _, _dir) = open().await;
-        let old = db.add_conversation(ana, "old", "m", &[]).await.unwrap();
-        let new = db.add_conversation(ana, "new", "m", &[]).await.unwrap();
+        let old = db
+            .add_conversation(ana, "old", "m", &[], &[])
+            .await
+            .unwrap();
+        let new = db
+            .add_conversation(ana, "new", "m", &[], &[])
+            .await
+            .unwrap();
         sqlx::query("UPDATE conversations SET updated_at = 1 + (title = 'new')")
             .execute(&db.pool)
             .await
@@ -363,7 +383,14 @@ mod tests {
             list.remove(0).id
         };
         let changed = db
-            .change_conversation(ana, &old.id, Some("x"), None, None)
+            .change_conversation(
+                ana,
+                &old.id,
+                Change {
+                    title: Some("x"),
+                    ..Change::default()
+                },
+            )
             .await;
         assert_eq!(changed.unwrap().unwrap().updated_at, 1);
         assert_eq!(first().await, new.id);
@@ -388,6 +415,6 @@ mod tests {
         let db = Db::open(&path).await.unwrap();
         let user = db.session_user("s").await.unwrap().unwrap();
         assert_eq!((user.id, user.is_admin), (ana, false));
-        db.add_conversation(ana, "", "m", &[]).await.unwrap();
+        db.add_conversation(ana, "", "m", &[], &[]).await.unwrap();
     }
 }

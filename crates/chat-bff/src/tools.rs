@@ -1,5 +1,6 @@
 //! What the model can call, and `GET /api/tools`. The tools come from [`crate::mcp`], and those for
-//! pictures and videos from [`crate::media`].
+//! pictures and videos from [`crate::media`]. Those of [`crate::skills`] decide which of them the model
+//! gets.
 
 use std::{pin::Pin, sync::Arc};
 
@@ -9,6 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     auth::{self, Session},
+    db::User,
     keys, media,
     state::App,
 };
@@ -95,12 +97,20 @@ async fn list(
     State(app): State<Arc<App>>,
     Extension(Session { user, .. }): Extension<Session>,
 ) -> Json<Value> {
+    let mut servers = servers(&app, &user).await;
+    let on = switched_on(servers.clone(), &[]);
+    servers.extend(app.skills.server(&on));
+    Json(json!({"servers": servers}))
+}
+
+/// All servers for a user, but not the skills, which depend on the others.
+pub async fn servers(app: &App, user: &User) -> Vec<Server> {
     let mut servers = app.tools.servers();
     // Without llama-lb, the list of the models already fails with a reason.
-    if let Some(key) = keys::of(&app, &user)
+    if let Some(key) = keys::of(app, user)
         && let Ok(models) = app.llama_lb.models(&key).await
     {
         servers.extend(media::tools::server(&models));
     }
-    Json(json!({"servers": servers}))
+    servers
 }

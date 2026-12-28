@@ -36,6 +36,8 @@ export interface Summary {
   model: string;
   /** The names of the servers and tools that the user has switched off. */
   tools_off: string[];
+  /** The skills that are pinned. */
+  skills: string[];
   created_at: number;
   updated_at: number;
 }

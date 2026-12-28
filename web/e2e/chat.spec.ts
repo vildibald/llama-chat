@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import { answers, expect, list, say, stop, test } from "./setup.ts";
 
 test("a conversation from login to logout", async ({ page, user }) => {
@@ -230,7 +232,7 @@ test("switches tools off", async ({ page }) => {
   const button = page.getByRole("button", { name: /^Tools/ });
   const tools = page.getByRole("group", { name: "Tools" });
   const toggle = (name: string) => tools.getByRole("checkbox", { name });
-  await expect(button).toHaveAccessibleName("Tools, 6 on");
+  await expect(button).toHaveAccessibleName("Tools, 8 on");
   await button.click();
   await expect(tools).toContainText("gone not reachable");
   await toggle("draw").uncheck();
@@ -238,22 +240,72 @@ test("switches tools off", async ({ page }) => {
   await expect(tools).toBeHidden();
   await say(page, "tools");
   await expect(answers(page)).toContainText(
-    "has docs__report docs__fail media__make_image media__edit_image media__make_video.",
+    "has skills__load docs__report docs__fail media__make_image media__edit_image media__make_video.",
   );
 
   await page.reload();
-  await expect(button).toHaveAccessibleName("Tools, 5 on");
+  await expect(button).toHaveAccessibleName("Tools, 7 on");
   await button.click();
   await toggle("docs").uncheck();
   await toggle("media").uncheck();
-  await expect(toggle("report")).toBeDisabled();
+  await toggle("skills").uncheck();
+  await expect(toggle("fail")).toBeDisabled();
   await page.getByLabel("Message", { exact: true }).click();
   await expect(tools).toBeHidden();
   await say(page, "tools");
   await expect(answers(page).last()).toContainText("has nothing.");
   // A new conversation has all of them.
   await list(page).getByRole("link", { name: "New chat" }).click();
-  await expect(button).toHaveAccessibleName("Tools, 6 on");
+  await expect(button).toHaveAccessibleName("Tools, 8 on");
+});
+
+test("the model loads a skill and uses its tool", async ({ page }) => {
+  await say(page, "memo");
+  const answer = answers(page);
+  await expect(answer).toContainText("Skill: memo");
+  await expect(answer).toContainText("docs › memo");
+  const started = page.waitForEvent("download");
+  await answer.getByRole("link", { name: /Tea\.txt/ }).click();
+  const path = await (await started).path();
+  expect(await readFile(path, "utf8")).toBe("Tea is out.");
+  await page.reload();
+  await expect(answer).toContainText("Skill: memo");
+});
+
+test("pins a skill", async ({ page }) => {
+  const button = page.getByRole("button", { name: /^Skills/ });
+  const skills = page.getByRole("group", { name: "Skills" });
+  const toggle = (name: string) => skills.getByRole("checkbox", { name });
+  await expect(button).toHaveAccessibleName("Skills, 0 on");
+  await say(page, "tools");
+  await expect(answers(page)).not.toContainText("docs__memo");
+  await button.click();
+  // The server docs of the tests has no tool for this one.
+  await expect(toggle("xlsx")).toBeDisabled();
+  await expect(skills).toContainText("its tools are missing");
+  await toggle("memo").check();
+  await page.keyboard.press("Escape");
+  await expect(skills).toBeHidden();
+  await expect(button).toHaveAccessibleName("Skills, 1 on");
+  await page.reload();
+  await expect(button).toHaveAccessibleName("Skills, 1 on");
+  await say(page, "tools");
+  await expect(answers(page).last()).toContainText("docs__memo");
+  await expect(answers(page).last()).toContainText("Memos are short.");
+
+  await list(page).getByRole("link", { name: "New chat" }).click();
+  await expect(button).toHaveAccessibleName("Skills, 0 on");
+  // Chosen before there is a conversation.
+  await button.click();
+  await toggle("memo").check();
+  await say(page, "tools");
+  await expect(answers(page)).toContainText("Memos are short.");
+  await button.click();
+  await toggle("memo").uncheck();
+  await page.keyboard.press("Escape");
+  await say(page, "tools");
+  await expect(answers(page)).toHaveCount(2);
+  await expect(answers(page).last()).toContainText("has skills__load");
 });
 
 test("a lost session leads to the login", async ({ page, context }) => {

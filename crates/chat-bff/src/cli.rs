@@ -9,6 +9,7 @@ use crate::{
     config::{self, Config},
     db::Db,
     healthcheck, logging, server,
+    skills::Skills,
     state::App,
 };
 
@@ -54,6 +55,7 @@ impl Cli {
             Command::Serve => serve(config).await,
             Command::Healthcheck => healthcheck::check(healthcheck::local(config.server.listen)),
             Command::Config(ConfigCommand::Check) => {
+                Skills::load(&config.skills)?;
                 print!("{}", serde_yaml_ng::to_string(&config)?);
                 Ok(())
             }

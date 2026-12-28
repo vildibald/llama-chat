@@ -16,8 +16,24 @@
   const input = $derived(pretty(part.arguments));
   const output = $derived(pretty(part.output ?? ""));
 
+  /** The name of the skill that the call loads. */
+  const skill = $derived(
+    part.name === "skills__load" ? loaded(part.arguments) : null,
+  );
+
   /** The server gives its tools names such as `docs__create`. */
-  const name = $derived(part.name.replace("__", " › "));
+  const name = $derived(
+    skill === null ? part.name.replace("__", " › ") : `Skill: ${skill}`,
+  );
+
+  function loaded(text: string): string | null {
+    try {
+      const { name } = JSON.parse(text) as { name?: unknown };
+      return typeof name === "string" ? name : null;
+    } catch {
+      return null;
+    }
+  }
 
   function pretty(text: string): string {
     try {

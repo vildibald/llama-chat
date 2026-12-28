@@ -22,3 +22,7 @@ mcp_servers:
     url: http://chat-docs:8090/mcp
     headers:
       Authorization: Bearer ${CHAT_DOCS_KEY}
+
+# Your own skills, see docs/skills.md. Also mount the folder in compose.yaml.
+# skills:
+#   path: /skills

@@ -19,7 +19,7 @@ use sqlx::{
 };
 
 pub use announcements::{Announcement, Draft};
-pub use conversations::{Conversation, Cursor};
+pub use conversations::{Change, Conversation, Cursor};
 pub use files::FileInfo;
 pub use videos::{Unfinished, Video};
 

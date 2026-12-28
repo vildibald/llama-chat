@@ -17,15 +17,17 @@ In every text value, `${VAR}` is replaced with an environment variable, which mu
 | `oidc.issuer` | none | Address of the provider for [single sign-on](login.md), the same as in llama-lb. Without `oidc`, users log in with their password of llama-lb |
 | `oidc.client_id`, `oidc.client_secret` | required | Of the client at the provider |
 | `oidc.name` | `Single sign-on` | Text of the login button |
-| `mcp_servers.<name>.url` | required | Address of an MCP server whose [tools](tools.md) the models may call. The name has up to 20 characters: `a-z`, `0-9` and `-`. `media` is taken |
+| `mcp_servers.<name>.url` | required | Address of an MCP server whose [tools](tools.md) the models may call. The name has up to 20 characters: `a-z`, `0-9` and `-`. `media` and `skills` are taken |
 | `mcp_servers.<name>.headers` | none | Sent with every request, such as `Authorization` |
 | `mcp_servers.<name>.timeout_secs` | `60` | For connecting and for each call |
 | `mcp_servers.<name>.enabled` | `true` | `false` leaves the server out |
+| `skills.path` | none | Folder with your own [skills](skills.md) |
+| `skills.built_in` | `true` | `false` removes the built-in skills for Office documents |
 
 Without the same `security.secret`, the API keys in the database cannot be read any more. Users then get new ones at the next login.
 
 ## Commands
 
 - `chat-bff serve` runs the server. It updates the database schema first, and stops on SIGTERM or Ctrl-C after running requests are finished. Running answers of models are stopped, and what they have so far is saved.
-- `chat-bff config check` reports what is wrong with the config, or prints it with defaults filled in and secrets masked.
+- `chat-bff config check` reports what is wrong with the config and the skills, or prints it with defaults filled in and secrets masked.
 - `chat-bff healthcheck` succeeds when the server on this machine answers `GET /healthz`.

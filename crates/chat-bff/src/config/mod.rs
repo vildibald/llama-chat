@@ -14,7 +14,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use url::{Host, Url};
 
-use crate::media;
+use crate::{media, skills};
 
 pub use secret::Secret;
 pub use yaml::load;
@@ -38,6 +38,8 @@ pub struct Config {
     /// The servers whose tools the models may call, by name.
     #[serde(default)]
     pub mcp_servers: BTreeMap<String, McpServer>,
+    #[serde(default)]
+    pub skills: Skills,
     #[serde(default)]
     pub limits: Limits,
 }
@@ -143,6 +145,24 @@ const fn default_true() -> bool {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+pub struct Skills {
+    /// A folder with a folder for each skill.
+    pub path: Option<PathBuf>,
+    /// Those for Office documents.
+    pub built_in: bool,
+}
+
+impl Default for Skills {
+    fn default() -> Self {
+        Self {
+            path: None,
+            built_in: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Limits {
     /// For pictures, videos and files, in MiB. 0: no limit.
     pub storage_mb_per_user: u32,
@@ -166,7 +186,7 @@ impl McpServer {
                 "{field}: a name has 1 to {MAX_MCP_NAME} characters: a-z, 0-9 and -"
             ));
         }
-        if name == media::SERVER {
+        if [media::SERVER, skills::SERVER].contains(&name) {
             out.push(format!(
                 "{field}: this name belongs to the built-in tools, choose another"
             ));

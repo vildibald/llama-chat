@@ -148,6 +148,20 @@ export async function getTools(): Promise<ToolServer[]> {
   return list.servers;
 }
 
+export interface Skill {
+  name: string;
+  description: string;
+  /** Whether the tools that it needs are there. */
+  usable: boolean;
+}
+
+export async function getSkills(): Promise<Skill[]> {
+  const list = (await (await request("/api/skills")).json()) as {
+    skills: Skill[];
+  };
+  return list.skills;
+}
+
 /** See `Video` in db/videos.rs. */
 export interface Video {
   id: string;
@@ -246,8 +260,10 @@ export async function getConversations(after?: string): Promise<Page> {
 export async function createConversation(
   model: string,
   tools_off: string[],
+  skills: string[],
 ): Promise<Summary> {
-  const sent: Sent = { method: "POST", body: { model, tools_off } };
+  const body = { model, tools_off, skills };
+  const sent: Sent = { method: "POST", body };
   return (await (await request("/api/conversations", sent)).json()) as Summary;
 }
 
@@ -262,7 +278,12 @@ export async function getConversation(
 
 export async function changeConversation(
   id: string,
-  body: { title?: string; model?: string; tools_off?: string[] },
+  body: {
+    title?: string;
+    model?: string;
+    tools_off?: string[];
+    skills?: string[];
+  },
 ): Promise<Summary> {
   const response = await request(at(id), { method: "PATCH", body });
   return (await response.json()) as Summary;

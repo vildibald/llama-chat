@@ -2,11 +2,15 @@
 
 What llama-chat protects, how, and what is left to the operator. From a review in December 2026.
 
+## Reporting a hole
+
+Please do not open an issue. Use [Report a vulnerability](https://github.com/vildibald/llama-chat/security/advisories/new) on GitHub, which only the maintainer can read. Say which version you use and how to repeat it.
+
 ## What is trusted
 
 | Who | Trusted with |
 |---|---|
-| Operator, who writes the config | Everything |
+| Operator, who writes the config and the [skills](skills.md) | Everything |
 | llama-lb and the single sign-on provider | Who a user is and what they may do |
 | Admins of llama-lb | [Announcements](announcements.md) for all users. They cannot read conversations |
 | Users | Their own conversations and files |
@@ -36,6 +40,7 @@ A text that a model or a tool reads can contain instructions, and the model may 
 - **The addresses are not checked,** also not for private networks, because chat-docs is in one. Redirects to another server are not followed, so the configured headers stay with the configured server.
 - **Answers are shown as text.** HTML in them is not run, links cannot run scripts and open in a new tab, and pictures from other servers are not loaded, because that would tell them what is in the conversation. The content security policy of the page forbids both as well.
 - **Files** are shown only if they are pictures or videos in a few known formats. Everything else is a download. They come with a policy of their own that allows no scripts.
+- **Skills** are read at the start and only from the configured folder. The model can read their files, but no others, and nothing in them is run.
 - An answer can call tools 20 times, and results and files have [limits](tools.md).
 
 ## Limits for users

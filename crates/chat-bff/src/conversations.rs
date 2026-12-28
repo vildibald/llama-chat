@@ -14,14 +14,16 @@ use serde_json::{Value, json};
 
 use crate::{
     auth::{self, Failure, Session},
-    db::{Conversation, Cursor},
+    db::{self, Conversation, Cursor},
     state::App,
 };
 
 const PAGE: u32 = 50;
 const MAX_TITLE_CHARS: usize = 200;
 const MAX_TOOLS_OFF: usize = 1000;
-const MAX_TOOL_BYTES: usize = 64;
+const MAX_SKILLS: usize = 20;
+/// Of the name of a tool or a skill.
+const MAX_NAME_BYTES: usize = 64;
 
 type Body<T> = Result<Json<T>, JsonRejection>;
 
@@ -37,6 +39,8 @@ struct New {
     title: Option<String>,
     #[serde(default)]
     tools_off: Vec<String>,
+    #[serde(default)]
+    skills: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -45,6 +49,7 @@ struct Change {
     model: Option<String>,
     title: Option<String>,
     tools_off: Option<Vec<String>>,
+    skills: Option<Vec<String>>,
 }
 
 #[derive(Serialize)]
@@ -101,9 +106,12 @@ async fn create(
     let Json(new) = body.map_err(|_| Failure::BadRequest)?;
     let title = new.title.as_deref().map(check_title).transpose()?;
     let model = check_model(&new.model)?;
-    let off = check_off(new.tools_off)?;
+    let off = check_names(new.tools_off, MAX_TOOLS_OFF)?;
+    let skills = check_names(new.skills, MAX_SKILLS)?;
     let title = title.unwrap_or_default();
-    let created = app.db.add_conversation(user.id, title, model, &off);
+    let created = app
+        .db
+        .add_conversation(user.id, title, model, &off, &skills);
     let created = created.await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
@@ -131,9 +139,19 @@ async fn change(
     let Json(change) = body.map_err(|_| Failure::BadRequest)?;
     let title = change.title.as_deref().map(check_title).transpose()?;
     let model = change.model.as_deref().map(check_model).transpose()?;
-    let off = change.tools_off.map(check_off).transpose()?;
-    let db = &app.db;
-    let changed = db.change_conversation(user.id, &id, title, model, off.as_deref());
+    let off = change
+        .tools_off
+        .map(|names| check_names(names, MAX_TOOLS_OFF));
+    let off = off.transpose()?;
+    let skills = change.skills.map(|names| check_names(names, MAX_SKILLS));
+    let skills = skills.transpose()?;
+    let change = db::Change {
+        title,
+        model,
+        tools_off: off.as_deref(),
+        skills: skills.as_deref(),
+    };
+    let changed = app.db.change_conversation(user.id, &id, change);
     changed.await?.map(Json).ok_or(Failure::NotFound)
 }
 
@@ -162,12 +180,12 @@ fn check_model(model: &str) -> Result<&str, Failure> {
         .ok_or(Failure::BadRequest)
 }
 
-/// The names may be unknown, because a server can be away for a while.
-fn check_off(mut names: Vec<String>) -> Result<Vec<String>, Failure> {
+/// The names may be unknown, because a server can be away for a while, and skills come and go.
+fn check_names(mut names: Vec<String>, max: usize) -> Result<Vec<String>, Failure> {
     names.sort();
     names.dedup();
-    let is_name = |name: &String| (1..=MAX_TOOL_BYTES).contains(&name.len());
-    let is_valid = names.len() <= MAX_TOOLS_OFF && names.iter().all(is_name);
+    let is_name = |name: &String| (1..=MAX_NAME_BYTES).contains(&name.len());
+    let is_valid = names.len() <= max && names.iter().all(is_name);
     is_valid.then_some(names).ok_or(Failure::BadRequest)
 }
 
@@ -258,6 +276,27 @@ mod tests {
             let (status, _) = setup.ask("ana", Method::PATCH, &path, body).await;
             assert_eq!(status, 400);
         }
+
+        assert_eq!(chat["skills"], json!([]));
+        let body = json!({"skills": ["xlsx", "gone", "xlsx"]});
+        let (_, changed) = setup.ask("ana", Method::PATCH, &path, body).await;
+        assert_eq!(changed["skills"], json!(["gone", "xlsx"]));
+        assert_eq!(changed["tools_off"], json!(["a", "b__x"]));
+        let many: Vec<_> = (0..21).map(|i| i.to_string()).collect();
+        for names in [json!([""]), json!(many)] {
+            let body = json!({"skills": names});
+            let (status, _) = setup.ask("ana", Method::PATCH, &path, body).await;
+            assert_eq!(status, 400);
+        }
+        let body = json!({"skills": []});
+        let (status, _) = setup.ask("ben", Method::PATCH, &path, body).await;
+        assert_eq!(status, 404);
+        let new = setup
+            .create("ana", json!({"model": "m1", "skills": ["docx"]}))
+            .await;
+        assert_eq!(new["skills"], json!(["docx"]));
+        let new = format!("/{}", new["id"].as_str().unwrap());
+        setup.ask("ana", Method::DELETE, &new, Value::Null).await;
 
         let item = json!({"type": "message", "role": "user", "content": "Hi \u{1f999}"});
         let db = &setup.app.app.db;
