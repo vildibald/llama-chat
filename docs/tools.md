@@ -40,7 +40,7 @@ A call that fails or takes longer than `timeout_secs` ends with an error that th
 
 Pictures, sound and other binary content of a result are stored in the database, and shown or offered as a download. They are deleted with the conversation, and when the answer is replaced with "Answer again". The space is then used for new data, but the database file does not become smaller.
 
-A server sends a file with a name as an embedded resource with a `blob`. The name is the last part of its `uri`, such as `file:///report.xlsx`. One result can have 64 MiB, in which files are base64. There is no limit for each user.
+A server sends a file with a name as an embedded resource with a `blob`. The name is the last part of its `uri`, such as `file:///report.xlsx`. One result can have 64 MiB, in which files are base64. When the [storage](media.md#storage) of the user is full, files are left out, and the model is told so.
 
 Only the owner of the conversation can load a file. PNG, JPEG, WebP, GIF, MP4 and WebM are shown. Everything else, also SVG and HTML, is only a download, because it could contain scripts.
 

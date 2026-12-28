@@ -18,6 +18,8 @@ pub struct App {
     /// Unset: users log in with their password of llama-lb.
     pub oidc: Option<Provider>,
     pub session_secs: i64,
+    /// In bytes, for pictures, videos and files of one user. Unset: no limit.
+    storage_limit: Option<i64>,
     /// Held while the API key of a user is looked up or made, so that two logins at the same time
     /// do not make two.
     pub provisioning: Mutex<()>,
@@ -41,11 +43,24 @@ impl App {
             llama_lb: LlamaLb::new(&config.llama_lb.url)?,
             oidc: Provider::from_config(config)?,
             session_secs: i64::from(config.security.session_hours) * 3600,
+            storage_limit: match config.limits.storage_mb_per_user {
+                0 => None,
+                mb => Some(i64::from(mb) << 20),
+            },
             provisioning: Mutex::default(),
             tools: Box::new(McpTools::start(&config.mcp_servers, &stop)?),
             answering: StdMutex::default(),
             answers: TaskTracker::new(),
             stop,
         })
+    }
+
+    /// Whether a user may not store more files. What is being made already is still stored, so the
+    /// limit can be exceeded by that.
+    pub async fn is_storage_full(&self, user: i64) -> Result<bool> {
+        match self.storage_limit {
+            None => Ok(false),
+            Some(limit) => Ok(self.db.stored_bytes(user).await? >= limit),
+        }
     }
 }

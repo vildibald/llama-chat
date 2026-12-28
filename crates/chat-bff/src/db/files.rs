@@ -91,6 +91,20 @@ impl Db {
         Ok((added.rows_affected() > 0).then_some(info))
     }
 
+    /// The size of all files of a user. SQLite knows it without reading them.
+    pub(crate) async fn stored_bytes(&self, user: i64) -> Result<i64> {
+        sqlx::query_scalar(
+            "SELECT coalesce(sum(length(content)), 0) FROM conversations
+             JOIN items ON conversation_id = conversations.id
+             JOIN files ON message_id = items.id
+             WHERE user_id = ?",
+        )
+        .bind(user)
+        .fetch_one(&self.pool)
+        .await
+        .context("measuring the files of a user")
+    }
+
     /// A file from a conversation of the user.
     pub(crate) async fn file(&self, user: i64, id: &str) -> Result<Option<File>> {
         let row: Option<Row> = sqlx::query_as(

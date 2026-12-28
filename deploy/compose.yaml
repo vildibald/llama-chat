@@ -1,0 +1,43 @@
+# llama-chat with chat-docs, which makes Office documents. See docs/deployment.md.
+
+name: llama-chat
+
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+
+services:
+  llama-chat:
+    <<: *hardened
+    image: ghcr.io/vildibald/llama-chat:${LLAMA_CHAT_VERSION:-latest}
+    ports:
+      - 127.0.0.1:${LLAMA_CHAT_PORT:-8070}:8070   # for a reverse proxy on this machine
+    environment:
+      LLAMA_CHAT_SECRET: ${LLAMA_CHAT_SECRET:?see docs/deployment.md}
+      LLAMA_LB_URL: ${LLAMA_LB_URL:?see docs/deployment.md}
+      CHAT_DOCS_KEY: ${CHAT_DOCS_KEY:?see docs/deployment.md}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+    volumes:
+      - ./config.yaml:/config/config.yaml:ro
+      - data:/data
+    networks: [default, docs]
+    mem_limit: 2g
+    stop_grace_period: 30s
+
+  chat-docs:
+    <<: *hardened
+    image: ghcr.io/vildibald/llama-chat-docs:${LLAMA_CHAT_VERSION:-latest}
+    environment:
+      CHAT_DOCS_KEY: ${CHAT_DOCS_KEY:?see docs/deployment.md}
+    networks: [docs]
+    mem_limit: 1g
+
+networks:
+  # Without access to the internet, which chat-docs does not need.
+  docs:
+    internal: true
+
+volumes:
+  data:

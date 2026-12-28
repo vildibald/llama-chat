@@ -1,0 +1,62 @@
+# Security
+
+What llama-chat protects, how, and what is left to the operator. From a review in December 2026.
+
+## What is trusted
+
+| Who | Trusted with |
+|---|---|
+| Operator, who writes the config | Everything |
+| llama-lb and the single sign-on provider | Who a user is and what they may do |
+| Admins of llama-lb | [Announcements](announcements.md) for all users. They cannot read conversations |
+| Users | Their own conversations and files |
+| Models, results of tools, files, web pages | **Nothing** |
+
+Whoever can read the database can read all conversations, because they are not encrypted.
+
+## Keys and sessions
+
+- **API keys of users** never reach the browser. They are in the database, encrypted with ChaCha20-Poly1305 and a key derived from `security.secret` with HKDF. Each is bound to its user, so it cannot be copied to another one.
+- **Sessions** are random, last `security.session_hours`, and only their hash is stored. The cookie is `HttpOnly`, `Secure` and `SameSite=Lax`.
+- **Changes from other sites** are refused: every request that changes something needs a header that a browser does not let other sites send. A test goes through all of these routes.
+- **Failed logins** are counted by llama-lb, for each address. It has to [trust llama-chat](deployment.md#reaching-llama-lb) for that. With single sign-on, the provider does this.
+- **Blocking a user** in llama-lb stops their API key at once. The session here ends at the next request that needs llama-lb. Until then, they can still read their own conversations, and an admin can write announcements.
+
+### Changing `security.secret`
+
+Put a new one into `.env` and run `docker compose up -d`. There is nothing to encrypt again: the old API keys cannot be read any more, so users are logged out at their next message and get a new key at the login, which replaces the old one in llama-lb. Conversations and files stay. Videos that are being made are lost.
+
+The keys of users who never log in again stay valid in llama-lb. If the old secret and the database were stolen, delete all API keys named `llama-chat` there.
+
+## Models and tools
+
+A text that a model or a tool reads can contain instructions, and the model may follow them. This cannot be ruled out, so the damage is limited:
+
+- **The operator chooses the MCP servers.** Users cannot add any. Tools run without asking, so read [this](tools.md#before-you-add-a-server) before adding one.
+- **The addresses are not checked,** also not for private networks, because chat-docs is in one. Redirects to another server are not followed, so the configured headers stay with the configured server.
+- **Answers are shown as text.** HTML in them is not run, links cannot run scripts and open in a new tab, and pictures from other servers are not loaded, because that would tell them what is in the conversation. The content security policy of the page forbids both as well.
+- **Files** are shown only if they are pictures or videos in a few known formats. Everything else is a download. They come with a policy of their own that allows no scripts.
+- An answer can call tools 20 times, and results and files have [limits](tools.md).
+
+## Limits for users
+
+Each user can store 5 GB by default. Models are limited by llama-lb, for each user. There is no limit for the number of requests or of conversations, so a user with bad intentions can still slow the server down.
+
+## Containers
+
+Both run without root, without capabilities and with a read-only file system. chat-docs has no access to the internet and no port outside. `no-new-privileges` is not set, because Docker from snap then starts nothing. If yours is from elsewhere, you can add `security_opt: ["no-new-privileges:true"]` to both.
+
+## Left to the operator
+
+- HTTPS, and a header for HSTS if you want one. Do not open port 8070 to others.
+- Backups, and keeping them as safe as the database.
+- Updates of llama-chat, which also bring those of its dependencies.
+
+## Known holes in dependencies
+
+Checked on 28 December 2026 with `cargo audit`, `npm audit` and `pip-audit`:
+
+| Package | Finding | Here |
+|---|---|---|
+| Pillow 13.0.0 (chat-docs) | [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9): `ImageMath` can crash on a crafted TIFF. No fixed version yet | Not reachable: `ImageMath` is not used, and chat-docs takes no pictures |
+| unsafe-libyaml 0.2.11 | [Not maintained](https://rustsec.org/advisories/RUSTSEC-2024-0449), no known hole | Only reads the config of the operator |

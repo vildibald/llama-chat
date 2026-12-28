@@ -1,0 +1,11 @@
+# Only what the image of the server needs. chat-docs has a build of its own.
+*
+!Cargo.toml
+!Cargo.lock
+!crates
+!web
+web/dist
+web/node_modules
+web/e2e
+web/tests
+web/test-results

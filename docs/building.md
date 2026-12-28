@@ -9,6 +9,7 @@ You need Rust 1.94 or newer, Node 24 or newer with npm, Python 3.12 or newer and
 | `make lint` | Checks formatting, lints and types |
 | `make test` | Builds the web page and runs all tests except those in a browser |
 | `make test-e2e` | Tests the page in Chromium, with the real server and stand-ins for llama-lb and an MCP server. The first run downloads about 130 MB |
+| `make test-stack` | Builds both images and starts the Compose file with them. Needs Docker |
 | `make fmt` | Formats the code |
 | `make run-docs` | Runs chat-docs on port 8090 with the key `local-development-only` |
 | `make samples` | Makes the sample documents again, which the tests expect |
@@ -30,3 +31,9 @@ To work on the page, run `make run-dev`, and in a second terminal `npm --prefix 
 ## Database changes
 
 Add a file with the next number to `crates/chat-bff/migrations`. Never change one that was released: the server refuses a database whose migrations differ from its own.
+
+## Release
+
+Start the workflow **Release** on GitHub with a version such as `0.2.0`. It runs all checks, sets the version in `Cargo.toml`, tags it, and publishes the images `llama-chat` and `llama-chat-docs` for amd64 and arm64 on ghcr.io. Both always have the same version. One with a hyphen, such as `0.2.0-rc.1`, does not become `latest`.
+
+After the first release, check in the settings of both packages on GitHub that they are public.

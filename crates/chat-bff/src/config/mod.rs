@@ -38,6 +38,8 @@ pub struct Config {
     /// The servers whose tools the models may call, by name.
     #[serde(default)]
     pub mcp_servers: BTreeMap<String, McpServer>,
+    #[serde(default)]
+    pub limits: Limits,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +139,21 @@ const fn default_mcp_timeout() -> u32 {
 
 const fn default_true() -> bool {
     true
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Limits {
+    /// For pictures, videos and files, in MiB. 0: no limit.
+    pub storage_mb_per_user: u32,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            storage_mb_per_user: 5 * 1024,
+        }
+    }
 }
 
 impl McpServer {

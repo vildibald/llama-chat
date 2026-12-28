@@ -177,6 +177,36 @@ async fn reports_a_wrong_key() {
     assert!(matches!(error, Err(Error::Connect(_))), "{error:?}");
 }
 
+/// They can contain a key, which must not reach another server.
+#[tokio::test]
+async fn headers_do_not_follow_a_redirect_to_another_server() -> anyhow::Result<()> {
+    let asked = Arc::new(Mutex::new(0));
+    let other = Router::new().fallback({
+        let asked = Arc::clone(&asked);
+        move || async move {
+            *asked.lock().unwrap() += 1;
+            StatusCode::NOT_FOUND
+        }
+    });
+    let serve = async |app: Router| {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}/mcp", listener.local_addr()?);
+        tokio::spawn(async { axum::serve(listener, app).await });
+        anyhow::Ok(url)
+    };
+    let target = serve(other).await?;
+    for status in [StatusCode::FOUND, StatusCode::TEMPORARY_REDIRECT] {
+        let to = [("location", target.clone())];
+        let first = Router::new().fallback(move || async move { (status, to) });
+        let mut server = Server::new(serve(first).await?);
+        let key = HeaderValue::from_static("secret");
+        server.headers.insert("x-api-key".parse()?, key);
+        assert!(Client::connect(server).await.is_err());
+    }
+    assert_eq!(*asked.lock().unwrap(), 0);
+    Ok(())
+}
+
 #[tokio::test]
 async fn refuses_too_large_answers() -> anyhow::Result<()> {
     for json_response in [false, true] {

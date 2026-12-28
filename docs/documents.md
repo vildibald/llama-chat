@@ -12,6 +12,8 @@ To change a file, tell the model what should be different. It makes a new one fr
 
 ## Setup
 
+The [Compose file](deployment.md) of llama-chat starts it already. On its own:
+
 ```sh
 docker build -t chat-docs services/chat-docs
 docker run -d --name chat-docs --read-only -e CHAT_DOCS_KEY=… -p 127.0.0.1:8090:8090 chat-docs

@@ -13,7 +13,11 @@ const MP4: &[u8] = b"\0\0\0\x18ftypisom and so on";
 
 /// `m` can see pictures, `blind` cannot.
 async fn setup(format: Format) -> Setup {
-    let setup = Setup::new(format).await;
+    setup_with(format, |_| {}).await
+}
+
+async fn setup_with(format: Format, edit: impl FnOnce(&mut Config)) -> Setup {
+    let setup = Setup::with(format, NONE, edit).await;
     let api = match format {
         Format::Responses => json!(["responses"]),
         Format::Completions => json!(["openai"]),
@@ -676,4 +680,73 @@ async fn a_chat_model_starts_a_video() {
         .iter()
         .find(|item| item["type"] == "function_call_output");
     assert_eq!(stored.unwrap()[EXTRA]["videos"], json!([id]));
+}
+
+#[tokio::test]
+async fn full_storage_stops_everything_but_text() {
+    let format = Format::Completions;
+    let setup = setup_with(format, |config| config.limits.storage_mb_per_user = 1).await;
+    let db = &setup.app.app.db;
+    let mut large = PNG.to_vec();
+    large.resize((1 << 20) - 1, 0);
+    // Files of others do not count.
+    let ben = db.session_user("ben").await.unwrap().unwrap().id;
+    let theirs = db.add_conversation(ben, "", "m", &[]).await.unwrap().id;
+    db.append_items(ben, &theirs, &[user_item("Hi")])
+        .await
+        .unwrap();
+    let file = File {
+        name: "x".into(),
+        mime: "image/png".into(),
+        content: large.clone(),
+    };
+    db.add_file(ben, &theirs, &file).await.unwrap().unwrap();
+
+    // One byte is left, and what begins now is still stored.
+    let order = json!({"kind": "image", "model": "painter"});
+    setup.reply(said(format, "Nice."));
+    setup.upload_ok(json!({"text": "One"}), &[&large]).await;
+    let events = setup.send(json!({"text": "Two", "media": order})).await;
+    assert_eq!(names(&events), ["media", "done"]);
+
+    let before = setup.items().await;
+    let full = (507, "storage-full".to_owned());
+    let video = json!({"kind": "video", "model": "filmer"});
+    for body in [
+        json!({"text": "Three", "media": order}),
+        json!({"text": "Three", "media": video}),
+        // The old answer stays.
+        json!({"again": true}),
+    ] {
+        assert_eq!(setup.refused("ana", body).await, full);
+    }
+    let response = setup.upload(&json!({"text": "Three"}), &[PNG]).await;
+    assert_eq!(response.status(), 507);
+    assert_eq!((setup.items().await, setup.made().len()), (before, 1));
+
+    let input = r#"{"prompt": "A cat", "format": "square"}"#;
+    setup.reply(called(format, &[("media__make_image", input)]));
+    setup.reply(said(format, "Sorry."));
+    let events = setup.say("Draw").await;
+    assert_eq!(events.last().unwrap().0, "done");
+    let result = events.iter().find(|(name, _)| name == "tool_result");
+    let output = result.unwrap().1["output"].as_str().unwrap();
+    assert!(output.contains("storage of the user is full"), "{output}");
+    assert_eq!(setup.made().len(), 1);
+
+    db.delete_conversation(setup.user, &setup.chat)
+        .await
+        .unwrap();
+    assert!(!setup.app.app.is_storage_full(setup.user).await.unwrap());
+}
+
+#[tokio::test]
+async fn storage_can_be_unlimited() {
+    let setup = setup_with(Format::Completions, |config| {
+        config.limits.storage_mb_per_user = 0;
+    })
+    .await;
+    let order = json!({"kind": "image", "model": "painter"});
+    let events = setup.send(json!({"text": "One", "media": order})).await;
+    assert_eq!(names(&events), ["media", "done"]);
 }

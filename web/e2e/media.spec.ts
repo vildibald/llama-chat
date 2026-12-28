@@ -121,6 +121,25 @@ test("a picture can be stopped and tried again", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
+test("says when the storage is full", async ({ page }) => {
+  // What follows the picture does not matter for browsers, but for its size.
+  const buffer = Buffer.concat([PNG, Buffer.alloc(3 << 20)]);
+  const input = page.locator('input[type="file"]');
+  await input.setInputFiles({ ...cat, buffer });
+  await say(page, "look 1");
+  await expect(answers(page)).toContainText("sees 1");
+  await input.setInputFiles(cat);
+  await say(page, "look 2");
+  await expect(page.getByRole("alert")).toContainText("storage is full");
+  // Nothing is lost, and text still works.
+  const message = page.getByLabel("Message", { exact: true });
+  await expect(message).toHaveValue("look 2");
+  await page.getByRole("button", { name: "Remove cat.png" }).click();
+  await message.fill("look 3");
+  await page.keyboard.press("Enter");
+  await expect(answers(page).last()).toContainText("sees 0");
+});
+
 test("the chat model has a tool for pictures", async ({ page }) => {
   await say(page, "draw");
   await expect(answers(page)).toContainText("media › make_image");

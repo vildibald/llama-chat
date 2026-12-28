@@ -58,6 +58,8 @@ pub enum Failure {
     TooLarge,
     /// A file is not a PNG, JPEG or WebP.
     NotAPicture,
+    /// The user has to delete something before there can be more files.
+    StorageFull,
 }
 
 impl Failure {
@@ -82,6 +84,7 @@ impl Failure {
             Self::ModelNotFound => "model-not-found",
             Self::TooLarge => "too-large",
             Self::NotAPicture => "not-a-picture",
+            Self::StorageFull => "storage-full",
         }
     }
 
@@ -96,6 +99,7 @@ impl Failure {
             Self::BadRequest => StatusCode::BAD_REQUEST,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::NotAPicture => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            Self::StorageFull => StatusCode::INSUFFICIENT_STORAGE,
             Self::TooManyAttempts => StatusCode::TOO_MANY_REQUESTS,
             Self::NoRole
             | Self::NameTaken

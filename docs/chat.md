@@ -38,7 +38,7 @@ The answer is a stream of server-sent events, with JSON as data:
 | `stopped` | The server is stopping |
 | `not-logged-in`, `not-found`, `unavailable` | As for other requests. `not-found`: the user has deleted the conversation |
 
-What is known before the stream begins comes as a normal error with a status, such as 409 `answering` when the conversation is already getting an answer, 413 `too-large` or 415 `not-a-picture`.
+What is known before the stream begins comes as a normal error with a status, such as 409 `answering` when the conversation is already getting an answer, 413 `too-large`, 415 `not-a-picture` or 507 `storage-full`.
 
 ## Stopping
 
