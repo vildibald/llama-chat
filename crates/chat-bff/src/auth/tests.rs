@@ -164,7 +164,7 @@ async fn a_session_lasts_from_login_to_logout() {
     let me = setup.get("/auth/me", &session).send().await.unwrap();
     assert_eq!(
         me.json::<Value>().await.unwrap(),
-        json!({"username": "ana"})
+        json!({"username": "ana", "admin": false})
     );
 
     let other = setup.session().await;
@@ -173,6 +173,24 @@ async fn a_session_lasts_from_login_to_logout() {
     assert_eq!(set_cookie(&logout, SESSION_COOKIE).unwrap(), "");
     assert_eq!(setup.status("/auth/me", &session).await, 401);
     assert_eq!(setup.status("/auth/me", &other).await, 200);
+}
+
+#[tokio::test]
+async fn the_role_comes_with_every_login() {
+    let setup = Setup::passwords().await;
+    let is_admin = async |session: &str| {
+        let me = setup.get("/auth/me", session).send().await.unwrap();
+        me.json::<Value>().await.unwrap()["admin"] == true
+    };
+    let first = setup.session().await;
+    assert!(!is_admin(&first).await);
+    setup.llama_lb.lock().role = "admin";
+    assert!(!is_admin(&first).await);
+    let second = setup.session().await;
+    assert!(is_admin(&second).await);
+    setup.llama_lb.lock().role = "standard";
+    setup.session().await;
+    assert!(!is_admin(&second).await, "in all sessions");
 }
 
 #[tokio::test]

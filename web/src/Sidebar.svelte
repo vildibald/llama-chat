@@ -9,9 +9,17 @@
     /** Whether it lies over the conversation on a small screen. */
     open: boolean;
     onlogout: () => void;
+    /** Only for admins. */
+    onannounce?: (() => void) | undefined;
   }
 
-  let { chats, username, open = $bindable(), onlogout }: Props = $props();
+  let {
+    chats,
+    username,
+    open = $bindable(),
+    onlogout,
+    onannounce,
+  }: Props = $props();
   let renaming = $state<string | null>(null);
   let title = $state("");
   let deleting = $state<Summary | null>(null);
@@ -150,6 +158,16 @@
   {/if}
   <div class="bottom">
     <span class="user">{username}</span>
+    {#if onannounce}
+      <button
+        class="icon"
+        aria-label="Edit announcements"
+        title="Announcements"
+        onclick={onannounce}
+      >
+        <Icon name="announce" />
+      </button>
+    {/if}
     <button
       class="icon"
       aria-label="Log out"

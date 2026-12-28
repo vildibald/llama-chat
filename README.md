@@ -9,6 +9,7 @@ A chat for self-hosted models behind [llama-lb](https://github.com/vildibald/lla
 - [Images and videos](docs/media.md)
 - [Tools from MCP servers](docs/tools.md)
 - [Office documents](docs/documents.md)
+- [Announcements](docs/announcements.md)
 - [Building and development](docs/building.md)
 - [MCP client](docs/mcp-client.md)
 

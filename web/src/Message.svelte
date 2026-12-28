@@ -3,6 +3,7 @@
   import ToolCall from "./ToolCall.svelte";
   import type { FileInfo } from "./events";
   import { answerText, type Entry } from "./items";
+  import { copyCode } from "./copy";
   import { render } from "./markdown";
 
   interface Props {
@@ -28,22 +29,6 @@
       copied = true;
       setTimeout(() => (copied = false), 1500);
     }
-  }
-
-  /** The buttons above code are part of the rendered text, so they cannot have listeners. */
-  function copyCode(node: HTMLElement): () => void {
-    const listener = (event: MouseEvent): void => {
-      const button = event.target;
-      if (button instanceof HTMLElement && "copy" in button.dataset) {
-        const code = button.closest(".code")?.querySelector("code");
-        void navigator.clipboard
-          .writeText(code?.textContent ?? "")
-          .then(() => (button.textContent = "Copied"));
-        setTimeout(() => (button.textContent = "Copy"), 1500);
-      }
-    };
-    node.addEventListener("click", listener);
-    return () => node.removeEventListener("click", listener);
   }
 </script>
 

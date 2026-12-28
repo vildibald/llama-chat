@@ -134,7 +134,8 @@ createServer((request, response) => {
       }
     } else if (path === "/admin/api/me") {
       ids.set(user, ids.get(user) ?? ids.size + 1);
-      json(response, { id: ids.get(user), username: user });
+      const role = user.startsWith("admin-") ? "admin" : "standard";
+      json(response, { id: ids.get(user), username: user, role });
     } else if (path === "/admin/api/my/keys" && request.method === "GET") {
       json(response, { items: keys.get(user) ?? [] });
     } else if (path === "/admin/api/my/keys") {

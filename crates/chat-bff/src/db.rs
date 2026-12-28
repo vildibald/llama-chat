@@ -1,5 +1,6 @@
 //! SQLite storage.
 
+mod announcements;
 mod conversations;
 mod files;
 mod videos;
@@ -17,6 +18,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
+pub use announcements::{Announcement, Draft};
 pub use conversations::{Conversation, Cursor};
 pub use files::FileInfo;
 pub use videos::{Unfinished, Video};
@@ -34,6 +36,8 @@ pub struct User {
     /// The API key at llama-lb. Both fields are set or none, see [`crate::keys`].
     pub key_id: Option<String>,
     pub key_ciphertext: Option<Vec<u8>>,
+    /// As of the last login.
+    pub is_admin: bool,
 }
 
 /// Unix milliseconds.
@@ -106,11 +110,23 @@ impl Db {
     }
 
     pub(crate) async fn user(&self, id: i64) -> Result<User> {
-        sqlx::query_as("SELECT id, username, key_id, key_ciphertext FROM users WHERE id = ?")
-            .bind(id)
-            .fetch_one(&self.pool)
+        sqlx::query_as(
+            "SELECT id, username, key_id, key_ciphertext, is_admin FROM users WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await
+        .context("reading a user")
+    }
+
+    pub(crate) async fn set_admin(&self, user: i64, is_admin: bool) -> Result<()> {
+        sqlx::query("UPDATE users SET is_admin = ? WHERE id = ?")
+            .bind(is_admin)
+            .bind(user)
+            .execute(&self.pool)
             .await
-            .context("reading a user")
+            .context("saving the role of a user")?;
+        Ok(())
     }
 
     pub(crate) async fn set_key(&self, user: i64, key_id: &str, sealed: &[u8]) -> Result<()> {
@@ -144,7 +160,7 @@ impl Db {
     /// The user of a session that has not ended.
     pub(crate) async fn session_user(&self, id: &str) -> Result<Option<User>> {
         sqlx::query_as(
-            "SELECT users.id, username, key_id, key_ciphertext
+            "SELECT users.id, username, key_id, key_ciphertext, is_admin
              FROM sessions JOIN users ON users.id = user_id
              WHERE id_sha256 = ? AND expires_at > ?",
         )

@@ -46,6 +46,7 @@ llama-lb blocks an address for 15 minutes after 5 failed logins. llama-chat pass
 
 ## Good to know
 
+- Admins of llama-lb are also admins here and can write [announcements](announcements.md). A changed role applies at the next login.
 - The session cookie needs HTTPS. Only on `localhost`, most browsers also keep it without.
 - Logging out of llama-chat does not log out of Rauthy.
 - To block someone at once, disable the user in llama-lb. The key then stops working, and the next request to llama-lb ends the sessions here. Taking the role away in Rauthy only prevents new logins.

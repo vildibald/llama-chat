@@ -386,7 +386,8 @@ mod tests {
         before.close().await;
 
         let db = Db::open(&path).await.unwrap();
-        assert_eq!(db.session_user("s").await.unwrap().unwrap().id, ana);
+        let user = db.session_user("s").await.unwrap().unwrap();
+        assert_eq!((user.id, user.is_admin), (ana, false));
         db.add_conversation(ana, "", "m", &[]).await.unwrap();
     }
 }

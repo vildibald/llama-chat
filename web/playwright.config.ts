@@ -23,6 +23,15 @@ export default defineConfig({
     baseURL: "http://localhost:18070",
     permissions: ["clipboard-read", "clipboard-write"],
   },
+  projects: [
+    { name: "chat", testIgnore: "announcements.spec.ts" },
+    // All users see announcements, so nothing else may run at the same time.
+    {
+      name: "announcements",
+      testMatch: "announcements.spec.ts",
+      dependencies: ["chat"],
+    },
+  ],
   webServer: [
     { command: "node e2e/llama-lb.ts", url: "http://127.0.0.1:18080/healthz" },
     { command: "node e2e/mcp.ts", url: "http://127.0.0.1:18090/healthz" },
