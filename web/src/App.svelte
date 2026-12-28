@@ -1,18 +1,16 @@
 <script lang="ts">
+  import Conversation from "./Conversation.svelte";
   import Login from "./Login.svelte";
-  import {
-    ApiError,
-    explain,
-    getModels,
-    getUser,
-    logout,
-    type User,
-  } from "./api";
+  import Sidebar from "./Sidebar.svelte";
+  import { ApiError, explain, getUser, isCode, logout } from "./api";
+  import { Chats } from "./chats.svelte";
 
-  let user = $state<User | null>(null);
-  let models = $state<string[]>([]);
+  let username = $state<string | null>(null);
+  let chats = $state.raw<Chats | null>(null);
   let message = $state(takeLoginError());
   let loading = $state(true);
+  /** Only matters on small screens. */
+  let menu = $state(false);
 
   /** The server sends the browser back with this after a failed single sign-on. */
   function takeLoginError(): string {
@@ -24,17 +22,25 @@
     return explain(new ApiError(code));
   }
 
+  function end(text: string): void {
+    username = null;
+    chats = null;
+    menu = false;
+    message = text;
+  }
+
   async function load(): Promise<void> {
     try {
-      user = await getUser();
+      const user = await getUser();
       if (user) {
         message = "";
-        models = await getModels();
+        const all = new Chats((error) => end(explain(error)));
+        username = user.username;
+        chats = all;
+        all.show(location.pathname);
+        await all.load();
       }
     } catch (error) {
-      if (error instanceof ApiError && error.code === "not-logged-in") {
-        user = null;
-      }
       message = explain(error);
     } finally {
       loading = false;
@@ -42,49 +48,71 @@
   }
 
   async function leave(): Promise<void> {
+    chats?.stopAll();
     try {
       await logout();
     } catch (error) {
       // The session has ended before, which is what the user wants.
-      if (!(error instanceof ApiError && error.code === "not-logged-in")) {
-        message = explain(error);
+      if (!isCode(error, "not-logged-in")) {
+        if (chats) {
+          chats.problem = explain(error);
+        }
         return;
       }
     }
-    user = null;
-    models = [];
-    message = "";
+    history.replaceState(null, "", "/");
+    end("");
+  }
+
+  /** Leaving the page stops the answers. */
+  function warn(event: BeforeUnloadEvent): void {
+    if (chats && chats.running.size > 0) {
+      event.preventDefault();
+    }
   }
 
   void load();
 </script>
 
-<main>
-  <div class="card">
-    <h1>llama-chat</h1>
-    {#if loading}
-      <p role="status">Loading…</p>
-    {:else if user}
-      <p>Logged in as <strong>{user.username}</strong>.</p>
-      {#if message}
-        <p role="alert">{message}</p>
-      {/if}
-      <h2>Models</h2>
-      <ul>
-        {#each models as model (model)}
-          <li>{model}</li>
-        {:else}
-          <li>None</li>
-        {/each}
-      </ul>
-      <button onclick={leave}>Log out</button>
-    {:else}
-      <Login {message} onlogin={load} />
-    {/if}
+<svelte:window
+  onpopstate={() => chats?.show(location.pathname)}
+  onbeforeunload={warn}
+/>
+<svelte:head>
+  <title>{chats?.open.title || "llama-chat"}</title>
+</svelte:head>
+
+{#if chats && username !== null}
+  <div class="layout">
+    <Sidebar {chats} {username} bind:open={menu} onlogout={leave} />
+    <Conversation {chats} onmenu={() => (menu = true)} />
   </div>
-</main>
+{:else}
+  <main>
+    <div class="card">
+      <h1>llama-chat</h1>
+      {#if loading}
+        <p role="status">Loading…</p>
+      {:else}
+        <Login {message} onlogin={load} />
+      {/if}
+    </div>
+  </main>
+{/if}
 
 <style>
+  .layout {
+    display: grid;
+    grid-template-columns: 17rem minmax(0, 1fr);
+    height: 100dvh;
+  }
+
+  @media (max-width: 48rem) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
   main {
     display: grid;
     place-content: center;
@@ -100,24 +128,11 @@
   }
 
   h1,
-  h2,
-  p,
-  ul {
+  p {
     margin: 0;
   }
 
   h1 {
     font-size: 24px;
-  }
-
-  h2 {
-    color: var(--ink-2);
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  ul {
-    padding: 0;
-    list-style: none;
   }
 </style>

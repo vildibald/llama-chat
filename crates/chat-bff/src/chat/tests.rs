@@ -624,6 +624,25 @@ async fn a_message_without_an_answer_can_be_answered_later() {
 }
 
 #[tokio::test]
+async fn an_answer_can_be_replaced() {
+    for format in FORMATS {
+        let setup = Setup::with_tools(format, Some(Stub::default())).await;
+        setup.reply(called(format, &[("add", "{}")]));
+        setup.reply(said(format, "Bad"));
+        setup.say("Hi").await;
+        setup.reply(said(format, "Good"));
+        let events = setup.send(json!({"again": true})).await;
+        assert_eq!(joined(&events, "text"), "Good");
+        assert_eq!(setup.asked(2), setup.asked(0));
+        let items = setup.items().await;
+        assert_eq!(
+            items,
+            [user_item("Hi"), reasoning_item("Hm."), text_item("Good")]
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_refused_key_ends_the_session() {
     let setup = Setup::new(Format::Responses).await;
     setup.reply_with(StatusCode::UNAUTHORIZED, String::new(), Then::End);
@@ -643,7 +662,13 @@ async fn a_refused_key_ends_the_session() {
 #[tokio::test]
 async fn wrong_requests_send_nothing() {
     let setup = Setup::new(Format::Responses).await;
-    for body in [json!({}), json!({"text": " \n"}), json!({"typo": 1})] {
+    for body in [
+        json!({}),
+        json!({"text": " \n"}),
+        json!({"typo": 1}),
+        json!({"again": true}),
+        json!({"again": true, "text": "Hi"}),
+    ] {
         let refused = setup.refused("ana", body.clone()).await;
         assert_eq!(refused, (400, "bad-request".into()), "{body}");
     }

@@ -1,3 +1,6 @@
+import { readEvents, type AnswerEvent, type Summary } from "./events";
+import type { Item } from "./items";
+
 /** An error answer of the server, with a code from `Failure` in auth.rs or `Problem` in chat.rs. */
 export class ApiError extends Error {
   constructor(readonly code: string) {
@@ -27,7 +30,9 @@ const texts: Record<string, string> = {
   "model-failed": "The model could not answer.",
   "too-many-steps":
     "The model used its tools too often without an answer. Try again to let it go on.",
-  stopped: "The answer was stopped.",
+  stopped: "The server has stopped the answer.",
+  // Not from the server.
+  connection: "The connection broke off.",
   "not-logged-in": "Your session has ended. Log in again.",
 };
 
@@ -36,21 +41,28 @@ export function explain(error: unknown): string {
   return texts[code] ?? "Something went wrong. Try again.";
 }
 
-async function request(path: string, body?: unknown): Promise<Response> {
-  const response = await fetch(
-    path,
-    body === undefined
-      ? {}
-      : {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            // Other sites cannot send this, see `guard` in auth.rs.
-            "X-Requested-With": "llama-chat",
-          },
-          body: JSON.stringify(body),
-        },
-  );
+interface Sent {
+  method?: "POST" | "PATCH" | "DELETE";
+  body?: unknown;
+  signal?: AbortSignal;
+}
+
+async function request(path: string, sent: Sent = {}): Promise<Response> {
+  const { method, body, signal } = sent;
+  const headers: Record<string, string> = {};
+  if (method) {
+    // Other sites cannot send this, see `guard` in auth.rs.
+    headers["X-Requested-With"] = "llama-chat";
+  }
+  if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+  }
+  const response = await fetch(path, {
+    method: method ?? "GET",
+    headers,
+    body: body === undefined ? null : JSON.stringify(body),
+    signal: signal ?? null,
+  });
   if (!response.ok) {
     const answer: unknown = await response.json().catch(() => null);
     const code =
@@ -80,24 +92,103 @@ export async function getUser(): Promise<User | null> {
   try {
     return (await (await request("/auth/me")).json()) as User;
   } catch (error) {
-    if (error instanceof ApiError && error.code === "not-logged-in") {
+    if (isCode(error, "not-logged-in")) {
       return null;
     }
     throw error;
   }
 }
 
+/** The names of the models that write text. */
 export async function getModels(): Promise<string[]> {
   const list = (await (await request("/api/models")).json()) as {
-    data: { id: string }[];
+    data: { id: string; output_modalities?: string[] }[];
   };
-  return list.data.map((model) => model.id);
+  const models = list.data.filter(
+    (model) => model.output_modalities?.includes("text") ?? true,
+  );
+  return models.map((model) => model.id);
 }
 
 export async function login(username: string, password: string): Promise<void> {
-  await request("/auth/login", { username, password });
+  const body = { username, password };
+  await request("/auth/login", { method: "POST", body });
 }
 
 export async function logout(): Promise<void> {
-  await request("/auth/logout", {});
+  await request("/auth/logout", { method: "POST" });
+}
+
+export interface Page {
+  items: Summary[];
+  /** Leads to the next page. */
+  next: string | null;
+}
+
+export async function getConversations(after?: string): Promise<Page> {
+  const query = after ? `?after=${encodeURIComponent(after)}` : "";
+  const response = await request(`/api/conversations${query}`);
+  return (await response.json()) as Page;
+}
+
+export async function createConversation(model: string): Promise<Summary> {
+  const sent: Sent = { method: "POST", body: { model } };
+  return (await (await request("/api/conversations", sent)).json()) as Summary;
+}
+
+const at = (id: string): string =>
+  `/api/conversations/${encodeURIComponent(id)}`;
+
+export async function getConversation(
+  id: string,
+): Promise<Summary & { items: Item[] }> {
+  return (await (await request(at(id))).json()) as Summary & { items: Item[] };
+}
+
+export async function changeConversation(
+  id: string,
+  body: { title?: string; model?: string },
+): Promise<Summary> {
+  const response = await request(at(id), { method: "PATCH", body });
+  return (await response.json()) as Summary;
+}
+
+export async function deleteConversation(id: string): Promise<void> {
+  await request(at(id), { method: "DELETE" });
+}
+
+/** What to answer: a new message, the last one, or the last one again in place of its answer. */
+export type Question = { text: string } | { again: true } | object;
+
+/** How long the server may need to save an answer that was stopped just before. */
+const PATIENCE = [100, 200, 300, 500];
+
+/** Resolves when the answer begins. */
+export async function ask(
+  id: string,
+  body: Question,
+  signal: AbortSignal,
+): Promise<AsyncGenerator<AnswerEvent>> {
+  const waits = [...PATIENCE];
+  for (;;) {
+    try {
+      const sent: Sent = { method: "POST", body, signal };
+      const response = await request(`${at(id)}/messages`, sent);
+      if (!response.body) {
+        throw new Error("the answer has no body");
+      }
+      return readEvents(response.body);
+    } catch (error) {
+      const wait = isCode(error, "answering") ? waits.shift() : undefined;
+      if (wait === undefined) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      signal.throwIfAborted();
+    }
+  }
+}
+
+export function isCode(error: unknown, code: string): boolean {
+  return error instanceof ApiError && error.code === code;
 }

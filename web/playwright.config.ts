@@ -1,0 +1,34 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { defineConfig, devices } from "@playwright/test";
+
+// The tests run in processes of their own, which read this file again and inherit the variable.
+process.env["E2E_DB"] ??= join(
+  mkdtempSync(join(tmpdir(), "llama-chat-e2e-")),
+  "test.sqlite",
+);
+
+export default defineConfig({
+  testDir: "e2e",
+  // Each test has its own user, so they do not disturb each other.
+  fullyParallel: true,
+  forbidOnly: !!process.env["CI"],
+  timeout: 20_000,
+  reporter: "list",
+  use: {
+    ...devices["Desktop Chrome"],
+    // Session cookies need HTTPS, except on localhost.
+    baseURL: "http://localhost:18070",
+    permissions: ["clipboard-read", "clipboard-write"],
+  },
+  webServer: [
+    { command: "node e2e/llama-lb.ts", url: "http://127.0.0.1:18080/healthz" },
+    {
+      command:
+        "../target/debug/chat-bff --config e2e/config.yaml serve > /dev/null",
+      url: "http://127.0.0.1:18070/healthz",
+    },
+  ],
+});

@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { AnswerEvent } from "../src/events.ts";
+import {
+  addEvent,
+  answerText,
+  cancelTools,
+  toEntries,
+  type Item,
+  type Part,
+} from "../src/items.ts";
+
+const says = (role: string, text: string): Item => ({
+  type: "message",
+  role,
+  content: [{ type: "text", text }],
+});
+
+const call = (id: string, name: string): Item => ({
+  type: "function_call",
+  call_id: id,
+  name,
+  arguments: "{}",
+});
+
+const result = (id: string, output: string): Item => ({
+  type: "function_call_output",
+  call_id: id,
+  output,
+});
+
+const events: AnswerEvent[] = [
+  { name: "reasoning", data: { delta: "H" } },
+  { name: "reasoning", data: { delta: "m" } },
+  { name: "tool_call", data: { id: "1", name: "add", arguments: "{}" } },
+  { name: "tool_result", data: { id: "1", output: "3", is_error: false } },
+  { name: "tool_call", data: { id: "1", name: "sub", arguments: "{}" } },
+  { name: "tool_result", data: { id: "1", output: "4", is_error: false } },
+  { name: "text", data: { delta: "Thr" } },
+  { name: "text", data: { delta: "ee" } },
+];
+
+test("stored items and live events look the same", () => {
+  const live: Part[] = [];
+  for (const event of events) {
+    addEvent(live, event);
+  }
+  const reasoning = {
+    type: "reasoning",
+    summary: [],
+    content: [{ type: "x", text: "Hm" }],
+  };
+  const items = [
+    says("user", "Hi"),
+    reasoning,
+    call("1", "add"),
+    result("1", "3"),
+    call("1", "sub"),
+    result("1", "4"),
+    says("assistant", "Three"),
+    says("user", "Thanks"),
+  ];
+  assert.deepEqual(toEntries(items), [
+    { role: "user", text: "Hi" },
+    { role: "assistant", parts: live },
+    { role: "user", text: "Thanks" },
+  ]);
+  assert.equal(live.length, 4);
+  assert.equal(answerText(live), "Three");
+});
+
+test("reasoning can be a summary, or sealed", () => {
+  const summary = [{ type: "summary_text", text: "Short" }];
+  const items = [{ type: "reasoning", summary }, { type: "reasoning" }];
+  const parts = [{ kind: "reasoning", text: "Short" }];
+  assert.deepEqual(toEntries(items), [{ role: "assistant", parts }]);
+});
+
+test("a stop cancels only tools that still run", () => {
+  const parts: Part[] = [];
+  for (const event of events.slice(0, 5)) {
+    addEvent(parts, event);
+  }
+  cancelTools(parts);
+  const tools = parts.filter((part) => part.kind === "tool");
+  assert.deepEqual(
+    tools.map((tool) => [tool.output, tool.failed]),
+    [
+      ["3", false],
+      ["Cancelled.", true],
+    ],
+  );
+});

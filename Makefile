@@ -4,7 +4,7 @@ NPM ?= npm
 # npm writes this file at the end of an installation.
 WEB_DEPS := web/node_modules/.package-lock.json
 
-.PHONY: all lint fmt test build web run-dev lint-web lint-spikes test-spikes
+.PHONY: all lint fmt test test-e2e test-web build web run-dev lint-web lint-spikes test-spikes
 
 all: lint test build
 
@@ -18,8 +18,17 @@ fmt: $(WEB_DEPS)
 	$(NPM) --prefix web run format
 
 # The tests check the web page as the server delivers it.
-test: web test-spikes
+test: web test-web test-spikes
 	$(CARGO) test --workspace --all-targets
+
+test-web: $(WEB_DEPS)
+	$(NPM) --prefix web test
+
+# The page in a real browser, with the real server and a stand-in for llama-lb. Not part of `test`,
+# because it downloads Chromium the first time.
+test-e2e: web
+	$(CARGO) build -p chat-bff
+	cd web && npx playwright install --only-shell chromium && npx playwright test
 
 build: web
 	$(CARGO) build --release
