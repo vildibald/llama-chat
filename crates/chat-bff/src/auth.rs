@@ -48,6 +48,8 @@ pub enum Failure {
     MissingHeader,
     /// It does not exist, or belongs to someone else.
     NotFound,
+    /// Only for admins of llama-lb.
+    NotAdmin,
     BadRequest,
     /// The conversation gets an answer already.
     Answering,
@@ -74,6 +76,7 @@ impl Failure {
             Self::NotLoggedIn => "not-logged-in",
             Self::MissingHeader => "missing-header",
             Self::NotFound => "not-found",
+            Self::NotAdmin => "not-admin",
             Self::BadRequest => "bad-request",
             Self::Answering => "answering",
             Self::ModelNotFound => "model-not-found",
@@ -99,6 +102,7 @@ impl Failure {
             | Self::BadName
             | Self::Disabled
             | Self::KeyDisabled
+            | Self::NotAdmin
             | Self::MissingHeader => StatusCode::FORBIDDEN,
         }
     }
@@ -181,6 +185,18 @@ pub async fn require_session(
     let user = app.db.session_user(&id).await?;
     let user = user.ok_or(Failure::NotLoggedIn)?;
     request.extensions_mut().insert(Session { user, id });
+    Ok(next.run(request).await)
+}
+
+/// Lets a request pass only for admins. It has to come after [`require_session`].
+pub async fn require_admin(
+    Extension(session): Extension<Session>,
+    request: Request,
+    next: Next,
+) -> Result<Response, Failure> {
+    if !session.user.is_admin {
+        return Err(Failure::NotAdmin);
+    }
     Ok(next.run(request).await)
 }
 
@@ -286,6 +302,7 @@ async fn sign_in(app: &Arc<App>, token: Secret) -> Result<String, Failure> {
     let task = tokio::spawn(async move {
         let me = app.llama_lb.me(&token).await?;
         let user = app.db.ensure_user(me.id, &me.username).await?;
+        app.db.set_admin(user, me.role == "admin").await?;
         keys::provision(&app, &token, user).await?;
         let id = random_id();
         let expires_at = now_ms() + app.session_secs * 1000;
@@ -297,7 +314,7 @@ async fn sign_in(app: &Arc<App>, token: Secret) -> Result<String, Failure> {
 }
 
 async fn me(Extension(session): Extension<Session>) -> Json<Value> {
-    Json(json!({"username": session.user.username}))
+    Json(json!({"username": session.user.username, "admin": session.user.is_admin}))
 }
 
 /// Ends the session here, not the one at the provider.

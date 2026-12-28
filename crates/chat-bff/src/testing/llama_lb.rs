@@ -79,6 +79,7 @@ pub struct Inner {
     /// The user who logs in.
     pub id: i64,
     pub username: String,
+    pub role: &'static str,
     /// The keys: id, enabled and the end.
     pub keys: Vec<Value>,
     /// How many keys were made.
@@ -113,6 +114,7 @@ impl LlamaLbMock {
         {
             let mut inner = inner.lock().unwrap();
             (inner.id, inner.username) = (7, "ana".into());
+            inner.role = "standard";
         }
         let left = Arc::new(Notify::new());
         let models_app = Router::new()
@@ -193,7 +195,9 @@ fn check(headers: &HeaderMap) -> Result<(), StatusCode> {
 async fn me(State(inner): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
     check(&headers)?;
     let inner = inner.lock().unwrap();
-    Ok(Json(json!({"id": inner.id, "username": inner.username})))
+    let me = json!({"id": inner.id, "username": inner.username, "role": inner.role});
+    drop(inner);
+    Ok(Json(me))
 }
 
 async fn keys(State(inner): State<Shared>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {

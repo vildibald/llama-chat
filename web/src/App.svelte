@@ -1,11 +1,18 @@
 <script lang="ts">
+  import AnnouncementEditor from "./AnnouncementEditor.svelte";
+  import Announcements from "./Announcements.svelte";
   import Conversation from "./Conversation.svelte";
   import Login from "./Login.svelte";
   import Sidebar from "./Sidebar.svelte";
+  import { Board } from "./announcements.svelte";
   import { ApiError, explain, getUser, isCode, logout } from "./api";
   import { Chats } from "./chats.svelte";
 
   let username = $state<string | null>(null);
+  let isAdmin = $state(false);
+  let board = $state.raw(new Board());
+  /** Whether an admin edits the announcements. */
+  let announcing = $state(false);
   let chats = $state.raw<Chats | null>(null);
   let message = $state(takeLoginError());
   let loading = $state(true);
@@ -26,6 +33,7 @@
     username = null;
     chats = null;
     menu = false;
+    announcing = false;
     message = text;
   }
 
@@ -36,6 +44,8 @@
         message = "";
         const all = new Chats((error) => end(explain(error)));
         username = user.username;
+        isAdmin = user.admin;
+        board = new Board();
         chats = all;
         all.show(location.pathname);
         await all.load();
@@ -83,10 +93,25 @@
 </svelte:head>
 
 {#if chats && username !== null}
-  <div class="layout">
-    <Sidebar {chats} {username} bind:open={menu} onlogout={leave} />
-    <Conversation {chats} onmenu={() => (menu = true)} />
+  <div class="page">
+    <Announcements {board} />
+    <div class="layout">
+      <Sidebar
+        {chats}
+        {username}
+        bind:open={menu}
+        onlogout={leave}
+        onannounce={isAdmin ? () => (announcing = true) : undefined}
+      />
+      <Conversation {chats} onmenu={() => (menu = true)} />
+    </div>
   </div>
+  {#if announcing}
+    <AnnouncementEditor
+      onchange={() => board.refresh()}
+      onclose={() => (announcing = false)}
+    />
+  {/if}
 {:else}
   <main>
     <div class="card">
@@ -101,10 +126,18 @@
 {/if}
 
 <style>
+  .page {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+
   .layout {
     display: grid;
+    flex: 1;
+    grid-template-rows: minmax(0, 1fr);
     grid-template-columns: 17rem minmax(0, 1fr);
-    height: 100dvh;
+    min-height: 0;
   }
 
   @media (max-width: 48rem) {

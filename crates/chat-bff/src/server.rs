@@ -13,7 +13,9 @@ use tokio::{
     signal::unix::{SignalKind, signal},
 };
 
-use crate::{auth, chat, conversations, files, media, models, state::App, tools, web};
+use crate::{
+    announcements, auth, chat, conversations, files, media, models, state::App, tools, web,
+};
 
 /// All routes.
 pub(crate) fn app(app: Arc<App>) -> Router {
@@ -25,6 +27,7 @@ pub(crate) fn app(app: Arc<App>) -> Router {
         .merge(tools::routes(&app))
         .merge(files::routes(&app))
         .merge(media::jobs::routes(&app))
+        .merge(announcements::routes(&app))
         .with_state(app)
         .route("/healthz", get(|| async { "ok" }))
         .merge(web::routes())

@@ -1,6 +1,7 @@
 //! Backend of llama-chat. It serves the web page and is the only one that talks to llama-lb, so
 //! API keys never reach the browser.
 
+mod announcements;
 mod auth;
 mod chat;
 pub mod cli;

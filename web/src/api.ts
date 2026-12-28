@@ -6,6 +6,7 @@ import {
 } from "./events";
 import type { Item } from "./items";
 import type { Model, Order } from "./models";
+import type { Schedule } from "./schedule";
 
 export { fileUrl } from "./items";
 
@@ -30,6 +31,7 @@ const texts: Record<string, string> = {
   "key-disabled":
     "Your API key “llama-chat” is disabled in llama-lb. Enable it there, or ask an admin.",
   "not-found": "This does not exist any more.",
+  "not-admin": "Only admins can do this. If you are one, log in again.",
   "bad-request": "The server did not accept this input.",
   answering: "The model is still answering. Wait, or stop it first.",
   "model-not-found":
@@ -61,7 +63,7 @@ export function explainCode(code: string): string {
 }
 
 interface Sent {
-  method?: "POST" | "PATCH" | "DELETE";
+  method?: "POST" | "PUT" | "PATCH" | "DELETE";
   /** Sent as JSON, unless it is a form. */
   body?: unknown;
   signal?: AbortSignal;
@@ -103,6 +105,8 @@ export interface Options {
 
 export interface User {
   username: string;
+  /** May write announcements. */
+  admin: boolean;
 }
 
 export async function getOptions(): Promise<Options> {
@@ -171,6 +175,58 @@ export async function login(username: string, password: string): Promise<void> {
 
 export async function logout(): Promise<void> {
   await request("/auth/logout", { method: "POST" });
+}
+
+/** What an admin writes, see `Draft` in db/announcements.rs. */
+export interface Draft extends Schedule {
+  /** Markdown. */
+  text: string;
+  kind: "info" | "warning";
+}
+
+export interface Announcement extends Draft {
+  id: number;
+  /** Another one after every change. */
+  updated_at: number;
+}
+
+async function readAnnouncements(path: string): Promise<Announcement[]> {
+  const list = (await (await request(path)).json()) as {
+    items: Announcement[];
+  };
+  return list.items;
+}
+
+/** Those that are visible now and that the user has not closed. */
+export const getAnnouncements = (): Promise<Announcement[]> =>
+  readAnnouncements("/api/announcements");
+
+export async function closeAnnouncement(seen: Announcement): Promise<void> {
+  const body = { updated_at: seen.updated_at };
+  const path = `/api/announcements/${seen.id}/close`;
+  await request(path, { method: "POST", body });
+}
+
+const ALL_ANNOUNCEMENTS = "/api/admin/announcements";
+
+/** Also those that are planned or over. Only for admins. */
+export const getAllAnnouncements = (): Promise<Announcement[]> =>
+  readAnnouncements(ALL_ANNOUNCEMENTS);
+
+/** Without an id, it is a new one. */
+export async function saveAnnouncement(
+  id: number | null,
+  body: Draft,
+): Promise<void> {
+  if (id === null) {
+    await request(ALL_ANNOUNCEMENTS, { method: "POST", body });
+  } else {
+    await request(`${ALL_ANNOUNCEMENTS}/${id}`, { method: "PUT", body });
+  }
+}
+
+export async function deleteAnnouncement(id: number): Promise<void> {
+  await request(`${ALL_ANNOUNCEMENTS}/${id}`, { method: "DELETE" });
 }
 
 export interface Page {

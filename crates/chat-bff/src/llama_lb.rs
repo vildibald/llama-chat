@@ -34,6 +34,8 @@ pub struct LlamaLb {
 pub struct Me {
     pub id: i64,
     pub username: String,
+    /// `admin` or `standard`.
+    pub role: String,
 }
 
 /// An API key, without the key itself.
