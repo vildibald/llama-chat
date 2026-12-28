@@ -18,6 +18,32 @@
     warning: "M12 4L2.5 20h19zM12 10v4M12 17v.01",
     announce: "M4 10v4h3l9 5V5l-9 5zM19.5 9.5a4 4 0 0 1 0 5",
     close: "M6 6l12 12M18 6L6 18",
+    // Of the editor.
+    editor: "M4 5h16v9M4 5v14h8M4 15l5-5 3 3M15 20l5-5 2 2-5 5h-2z",
+    chats: "M4 5h16v11H11l-4 4v-4H4z",
+    undo: "M9 6L4 11l5 5M4 11h10a5 5 0 0 1 0 9h-3",
+    redo: "M15 6l5 5-5 5M20 11H10a5 5 0 0 0 0 9h3",
+    fit: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+    save: "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-7h8v7",
+    versions: "M12 4a8 8 0 1 1-7.5 5.2M4 4v5h5M12 8v4l3 2",
+    move: "M12 3v18M3 12h18M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5",
+    brush:
+      "M20 4L10.5 13.5M4 20c4 0 6.5-1 6.5-4a2.5 2.5 0 0 0-5 0c0 2-1.5 4-1.5 4z",
+    eraser: "M9 19l-5-5L14 4l6 6-9 9zM9 9l6 6M9 19h11",
+    blur: "M12 3.5c4 5 6 7.5 6 10.5a6 6 0 0 1-12 0c0-3 2-5.5 6-10.5zM9.5 14a2.5 2.5 0 0 0 2.5 2.5",
+    picker:
+      "M14 6l4 4M12.5 7.5l4 4M20 4a2 2 0 0 0-3 0l-3 3 3 3 3-3a2 2 0 0 0 0-3zM13.5 9L5 17.5V20h2.5L16 11.5",
+    line: "M5 19L19 5",
+    arrow: "M5 19L19 5M10 5h9v9",
+    rectangle: "M4 6h16v12H4z",
+    ellipse: "M12 6c5 0 8.5 2.7 8.5 6s-3.5 6-8.5 6-8.5-2.7-8.5-6S7 6 12 6z",
+    text: "M5 7V5h14v2M12 5v14M9 19h6",
+    crop: "M7 3v14h14M3 7h14v14",
+    resize: "M4 4h16v16H4zM9 15l6-6M11 9h4v4M9 11v4h4",
+    adjust: "M12 4a8 8 0 1 0 0 16zM12 4a8 8 0 0 1 0 16",
+    rotate: "M19 12a7 7 0 1 1-2.5-5.4M17 3v4h-4",
+    across: "M12 3v18M9 7L4 17h5zM15 7l5 10h-5z",
+    down: "M3 12h18M7 9L17 4v5zM7 15l10 5v-5z",
   };
 
   export type IconName = keyof typeof paths;

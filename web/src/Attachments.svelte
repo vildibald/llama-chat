@@ -1,14 +1,37 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import { getFile } from "./api";
   import type { Chat } from "./chats.svelte";
+  import type { Studio } from "./editor/studio.svelte";
+  import type { Attachment } from "./pictures";
 
-  let { chat }: { chat: Chat } = $props();
+  interface Props {
+    chat: Chat;
+    studio: Studio;
+  }
+
+  let { chat, studio }: Props = $props();
+
+  /** The edited picture replaces the attachment. */
+  function edit({ url, name, file, stored }: Attachment): void {
+    const load = async (): Promise<Blob> => file ?? getFile(stored?.id ?? "");
+    void studio.edit(load, name, { chat, attachment: url });
+  }
 </script>
 
 <ul aria-label="Attached pictures">
   {#each chat.attachments as attachment, index (attachment.url)}
     <li>
       <img src={attachment.url} alt={attachment.name} />
+      <button
+        type="button"
+        class="icon edit"
+        aria-label="Edit {attachment.name}"
+        title="Edit"
+        onclick={() => edit(attachment)}
+      >
+        <Icon name="edit" />
+      </button>
       <button
         type="button"
         class="icon"
@@ -53,5 +76,10 @@
     border-radius: 50%;
     background: var(--surface);
     color: var(--ink);
+  }
+
+  .edit {
+    right: auto;
+    left: 0.2rem;
   }
 </style>

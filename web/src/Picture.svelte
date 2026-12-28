@@ -2,22 +2,23 @@
   import Icon from "./Icon.svelte";
   import { fileUrl } from "./api";
   import type { FileInfo } from "./events";
+  import type { PictureActions } from "./items";
 
   interface Props {
     file: FileInfo;
-    /** Attaches it to the next message. */
-    onuse?: ((file: FileInfo) => void) | undefined;
+    actions?: PictureActions | undefined;
   }
 
-  let { file, onuse }: Props = $props();
+  let { file, actions }: Props = $props();
   const url = $derived(fileUrl(file.id));
 </script>
 
 <figure>
   <a href={url} target="_blank"><img src={url} alt={file.name} /></a>
   <figcaption>
-    {#if onuse}
-      <button onclick={() => onuse(file)}>Use</button>
+    {#if actions}
+      <button onclick={() => actions.use(file)}>Use</button>
+      <button onclick={() => actions.edit(file)}>Edit</button>
     {/if}
     <a class="button" href={url} download={file.name} aria-label="Download">
       <Icon name="download" />

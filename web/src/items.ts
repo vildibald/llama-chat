@@ -47,6 +47,14 @@ export interface Shown {
   file?: FileInfo;
 }
 
+/** What a user can do with a picture of a conversation. */
+export interface PictureActions {
+  /** Attaches it to the next message. */
+  use: (file: FileInfo) => void;
+  /** Opens it in the editor. */
+  edit: (file: FileInfo) => void;
+}
+
 export const shown = (file: FileInfo): Shown => ({
   url: fileUrl(file.id),
   name: file.name,

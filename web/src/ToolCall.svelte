@@ -1,14 +1,13 @@
 <script lang="ts">
   import Files from "./Files.svelte";
-  import type { FileInfo } from "./events";
-  import type { ToolPart } from "./items";
+  import type { PictureActions, ToolPart } from "./items";
 
   interface Props {
     part: ToolPart;
-    onuse: (file: FileInfo) => void;
+    actions: PictureActions;
   }
 
-  let { part, onuse }: Props = $props();
+  let { part, actions }: Props = $props();
 
   const state = $derived(
     part.output === null ? "running…" : part.failed ? "failed" : "done",
@@ -56,7 +55,7 @@
     <pre>{output}</pre>
   {/if}
 </details>
-<Files files={part.files} videos={part.videos} {onuse} />
+<Files files={part.files} videos={part.videos} {actions} />
 
 <style>
   details {

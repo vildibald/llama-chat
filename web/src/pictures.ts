@@ -3,7 +3,7 @@ import type { FileInfo } from "./events";
 
 /** Larger ones only make requests slow. Models scale them down anyway. */
 const MAX_SIDE = 2048;
-const TYPES = ["image/png", "image/jpeg", "image/webp"];
+export const TYPES = ["image/png", "image/jpeg", "image/webp"];
 export const ACCEPT = TYPES.join(",");
 
 /** A picture that goes with the next message. */

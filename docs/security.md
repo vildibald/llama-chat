@@ -13,7 +13,7 @@ Please do not open an issue. Use [Report a vulnerability](https://github.com/vil
 | Operator, who writes the config and the [skills](skills.md) | Everything |
 | llama-lb and the single sign-on provider | Who a user is and what they may do |
 | Admins of llama-lb | [Announcements](announcements.md) for all users. They cannot read conversations |
-| Users | Their own conversations and files |
+| Users | Their own conversations, files and pictures |
 | Models, results of tools, files, web pages | **Nothing** |
 
 Whoever can read the database can read all conversations, because they are not encrypted.

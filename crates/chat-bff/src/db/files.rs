@@ -91,13 +91,17 @@ impl Db {
         Ok((added.rows_affected() > 0).then_some(info))
     }
 
-    /// The size of all files of a user. SQLite knows it without reading them.
+    /// The size of all files of a user, also those of the editor. SQLite knows it without reading them.
     pub(crate) async fn stored_bytes(&self, user: i64) -> Result<i64> {
         sqlx::query_scalar(
-            "SELECT coalesce(sum(length(content)), 0) FROM conversations
-             JOIN items ON conversation_id = conversations.id
-             JOIN files ON message_id = items.id
-             WHERE user_id = ?",
+            "SELECT
+                 (SELECT coalesce(sum(length(content)), 0) FROM conversations
+                  JOIN items ON conversation_id = conversations.id
+                  JOIN files ON message_id = items.id
+                  WHERE user_id = ?1)
+                 + (SELECT coalesce(sum(length(content)), 0) FROM pictures
+                    JOIN picture_versions ON picture_id = pictures.id
+                    WHERE user_id = ?1)",
         )
         .bind(user)
         .fetch_one(&self.pool)

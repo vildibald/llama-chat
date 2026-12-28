@@ -7,6 +7,9 @@
   import { Board } from "./announcements.svelte";
   import { ApiError, explain, getUser, isCode, logout } from "./api";
   import { Chats } from "./chats.svelte";
+  import Editor from "./editor/Editor.svelte";
+  import { Studio } from "./editor/studio.svelte";
+  import { route } from "./route.svelte";
 
   let username = $state<string | null>(null);
   let isAdmin = $state(false);
@@ -14,6 +17,7 @@
   /** Whether an admin edits the announcements. */
   let announcing = $state(false);
   let chats = $state.raw<Chats | null>(null);
+  let studio = $state.raw<Studio | null>(null);
   let message = $state(takeLoginError());
   let loading = $state(true);
   /** Only matters on small screens. */
@@ -25,13 +29,14 @@
     if (code === null) {
       return "";
     }
-    history.replaceState(null, "", location.pathname);
+    route.replace(location.pathname);
     return explain(new ApiError(code));
   }
 
   function end(text: string): void {
     username = null;
     chats = null;
+    studio = null;
     menu = false;
     announcing = false;
     message = text;
@@ -47,8 +52,12 @@
         isAdmin = user.admin;
         board = new Board();
         chats = all;
-        all.show(location.pathname);
-        await all.load();
+        studio = new Studio(all);
+        all.show(route.path);
+        if (route.isEditor) {
+          void studio.show(route.path);
+        }
+        await Promise.all([all.load(), studio.load()]);
       }
     } catch (error) {
       message = explain(error);
@@ -70,13 +79,23 @@
         return;
       }
     }
-    history.replaceState(null, "", "/");
+    route.replace("/");
     end("");
   }
 
-  /** Leaving the page stops the answers. */
+  function travel(): void {
+    route.read();
+    if (route.isEditor) {
+      void studio?.show(route.path);
+    } else if (chats && chats.path !== route.path) {
+      // Otherwise it is still open, maybe with a message that is not sent yet.
+      chats.show(route.path);
+    }
+  }
+
+  /** Leaving the page stops the answers, and forgets what is not saved. */
   function warn(event: BeforeUnloadEvent): void {
-    if (chats && chats.running.size > 0) {
+    if ((chats && chats.running.size > 0) || studio?.changed) {
       event.preventDefault();
     }
   }
@@ -84,26 +103,30 @@
   void load();
 </script>
 
-<svelte:window
-  onpopstate={() => chats?.show(location.pathname)}
-  onbeforeunload={warn}
-/>
+<svelte:window onpopstate={travel} onbeforeunload={warn} />
 <svelte:head>
-  <title>{chats?.open.title || "llama-chat"}</title>
+  <title>
+    {(route.isEditor ? studio?.name : chats?.open.title) || "llama-chat"}
+  </title>
 </svelte:head>
 
-{#if chats && username !== null}
+{#if chats && studio && username !== null}
   <div class="page">
     <Announcements {board} />
     <div class="layout">
       <Sidebar
         {chats}
+        {studio}
         {username}
         bind:open={menu}
         onlogout={leave}
         onannounce={isAdmin ? () => (announcing = true) : undefined}
       />
-      <Conversation {chats} onmenu={() => (menu = true)} />
+      {#if route.isEditor}
+        <Editor {studio} onmenu={() => (menu = true)} />
+      {:else}
+        <Conversation {chats} {studio} onmenu={() => (menu = true)} />
+      {/if}
     </div>
   </div>
   {#if announcing}

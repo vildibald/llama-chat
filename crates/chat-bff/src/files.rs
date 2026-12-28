@@ -16,6 +16,7 @@ use axum::{
 use crate::{
     auth::{self, Failure, Session},
     state::App,
+    tools::File,
 };
 
 /// Browsers only draw or play them. SVG can contain scripts.
@@ -45,6 +46,11 @@ async fn read(
     request: HeaderMap,
 ) -> Result<Response, Failure> {
     let file = app.db.file(user.id, &id).await?.ok_or(Failure::NotFound)?;
+    Ok(respond(file, &request))
+}
+
+/// The content of a file, or the part of it that the request asks for.
+pub fn respond(file: File, request: &HeaderMap) -> Response {
     let is_shown = SHOWN.contains(&file.mime.as_str());
     let (mime, use_as) = if is_shown {
         (file.mime.as_str(), "inline")
@@ -64,7 +70,7 @@ async fn read(
     ];
     let size = file.content.len();
     let wanted = request.get(header::RANGE);
-    Ok(match wanted.and_then(|range| range_of(range, size)) {
+    match wanted.and_then(|range| range_of(range, size)) {
         None => (headers, file.content).into_response(),
         Some(Ok(range)) => {
             let content_range = format!("bytes {}-{}/{size}", range.start, range.end - 1);
@@ -77,7 +83,7 @@ async fn read(
             let more = [(header::CONTENT_RANGE, format!("bytes */{size}"))];
             (StatusCode::RANGE_NOT_SATISFIABLE, more).into_response()
         }
-    })
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]

@@ -11,7 +11,7 @@ If the `/mcp` of llama-lb is in `mcp_servers`, remove it: its tools do the same,
 
 ## Pictures of the user
 
-A message can have 4 pictures, as PNG, JPEG or WebP, by button, paste or drag. **Use** below a picture attaches it to the next message, so it can be changed further. New ones can have 20 MB together. The page makes pictures smaller that have more than 2048 pixels on a side, and turns photos upright.
+A message can have 4 pictures, as PNG, JPEG or WebP, by button, paste or drag. **Use** below a picture attaches it to the next message, so it can be changed further. **Edit** opens it in the [editor](editor.md). New ones can have 20 MB together. The page makes pictures smaller that have more than 2048 pixels on a side, and turns photos upright.
 
 | Sent to | Meaning of the pictures |
 |---|---|
@@ -39,9 +39,9 @@ llama-lb does not tell the position in a queue. When all slots are taken, the us
 
 ## Storage
 
-Everything is stored in the database, like the [files of tools](tools.md#files), and makes it grow. Each user has 5 GB for pictures, videos and files, see `limits.storage_mb_per_user` in [configuration.md](configuration.md).
+Everything is stored in the database, like the [files of tools](tools.md#files), and makes it grow. Each user has 5 GB for pictures, videos and files, with those of the [editor](editor.md), see `limits.storage_mb_per_user` in [configuration.md](configuration.md).
 
-When that is used up, new pictures and videos are refused with `storage-full` until the user deletes conversations. Text goes on working. What is being made at that moment is still stored, so the limit can be exceeded a little.
+When that is used up, new pictures and videos are refused with `storage-full` until the user deletes conversations, or pictures of the editor. Text goes on working. What is being made at that moment is still stored, so the limit can be exceeded a little.
 
 ## API
 
