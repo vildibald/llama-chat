@@ -46,6 +46,9 @@ pub enum Failure {
     NotLoggedIn,
     /// A change without the header that other sites cannot send.
     MissingHeader,
+    /// It does not exist, or belongs to someone else.
+    NotFound,
+    BadRequest,
 }
 
 impl Failure {
@@ -63,6 +66,8 @@ impl Failure {
             Self::KeyDisabled => "key-disabled",
             Self::NotLoggedIn => "not-logged-in",
             Self::MissingHeader => "missing-header",
+            Self::NotFound => "not-found",
+            Self::BadRequest => "bad-request",
         }
     }
 
@@ -72,6 +77,8 @@ impl Failure {
             Self::Failed | Self::Expired | Self::WrongPassword | Self::NotLoggedIn => {
                 StatusCode::UNAUTHORIZED
             }
+            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::BadRequest => StatusCode::BAD_REQUEST,
             Self::TooManyAttempts => StatusCode::TOO_MANY_REQUESTS,
             Self::NoRole
             | Self::NameTaken

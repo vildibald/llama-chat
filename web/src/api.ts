@@ -18,6 +18,8 @@ const texts: Record<string, string> = {
   disabled: "Your user is disabled. Ask an admin.",
   "key-disabled":
     "Your API key “llama-chat” is disabled in llama-lb. Enable it there, or ask an admin.",
+  "not-found": "This does not exist any more.",
+  "bad-request": "The server did not accept this input.",
   "not-logged-in": "Your session has ended. Log in again.",
 };
 

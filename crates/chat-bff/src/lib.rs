@@ -4,6 +4,7 @@
 mod auth;
 pub mod cli;
 pub mod config;
+mod conversations;
 pub mod crypto;
 pub mod db;
 mod healthcheck;
