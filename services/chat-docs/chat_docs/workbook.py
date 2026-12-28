@@ -99,7 +99,8 @@ def add_chart(book: xlsxwriter.Workbook, sheet, source: Sheet) -> None:
         look = {"line": {"color": color}} if source.chart.kind == "line" else {}
         if is_pie:
             colors = [{"fill": {"color": SERIES[i % len(SERIES)]}} for i in range(last)]
-            look = {"points": colors, "data_labels": {"percentage": True}}
+            labels = {"percentage": True, "font": {"color": "#FFFFFF", "size": 11}}
+            look = {"points": colors, "data_labels": labels}
         elif source.chart.kind == "column":
             look = {"fill": {"color": color}}
         chart.add_series(
