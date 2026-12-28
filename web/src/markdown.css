@@ -1,0 +1,159 @@
+/* Answers, which markdown.ts renders. */
+.markdown {
+  overflow-wrap: anywhere;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 16px;
+}
+
+.markdown h1 {
+  font-size: 20px;
+}
+
+.markdown h2 {
+  font-size: 18px;
+}
+
+.markdown :is(ul, ol) {
+  padding-left: 1.5rem;
+}
+
+.markdown blockquote {
+  margin: 1rem 0;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--axis);
+  color: var(--ink-2);
+}
+
+.markdown hr {
+  border: 0;
+  border-top: 1px solid var(--grid);
+}
+
+.markdown .table {
+  overflow-x: auto;
+}
+
+.markdown table {
+  border-collapse: collapse;
+}
+
+.markdown :is(th, td) {
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--grid);
+  overflow-wrap: normal;
+  text-align: start;
+}
+
+.markdown .center {
+  text-align: center;
+}
+
+.markdown .right {
+  text-align: right;
+}
+
+.markdown code {
+  padding: 0.1rem 0.3rem;
+  border-radius: 4px;
+  background: var(--grid);
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+}
+
+.markdown .code {
+  margin: 1rem 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.markdown .bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.25rem 0.25rem 0.25rem 0.75rem;
+  border-bottom: 1px solid var(--grid);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.markdown .bar button {
+  padding: 0.1rem 0.5rem;
+  border-color: transparent;
+  background: none;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
+.markdown pre {
+  margin: 0;
+  padding: 0.75rem;
+  overflow-x: auto;
+}
+
+.markdown pre code {
+  padding: 0;
+  background: none;
+  overflow-wrap: normal;
+}
+
+.hljs-comment,
+.hljs-quote,
+.hljs-meta {
+  color: var(--ink-2);
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-tag,
+.hljs-name {
+  color: var(--accent);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-addition,
+.hljs-symbol {
+  color: var(--good);
+}
+
+.hljs-number,
+.hljs-attr,
+.hljs-attribute,
+.hljs-variable,
+.hljs-template-variable {
+  color: var(--warning);
+}
+
+.hljs-title,
+.hljs-type,
+.hljs-built_in,
+.hljs-section,
+.hljs-selector-class,
+.hljs-selector-id {
+  color: var(--info);
+}
+
+.hljs-deletion {
+  color: var(--critical);
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: 600;
+}

@@ -1,0 +1,62 @@
+/** The events of an answer, see docs/chat.md. */
+export type AnswerEvent =
+  | { name: "text" | "reasoning"; data: { delta: string } }
+  | { name: "tool_call"; data: { id: string; name: string; arguments: string } }
+  | {
+      name: "tool_result";
+      data: { id: string; output: string; is_error: boolean };
+    }
+  | { name: "done"; data: { conversation: Summary; cut_off: boolean } }
+  | { name: "error"; data: { error: string; message?: string } };
+
+/** A conversation without its items. */
+export interface Summary {
+  id: string;
+  /** Empty before the first message. */
+  title: string;
+  model: string;
+  created_at: number;
+  updated_at: number;
+}
+
+/** Reads the events of a response. `EventSource` cannot send a POST. */
+export async function* readEvents(
+  body: ReadableStream<Uint8Array<ArrayBuffer>>,
+): AsyncGenerator<AnswerEvent> {
+  const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        return;
+      }
+      buffer += value;
+      const events = buffer.split("\n\n");
+      buffer = events.pop() ?? "";
+      for (const event of events) {
+        const parsed = parse(event);
+        if (parsed) {
+          yield parsed;
+        }
+      }
+    }
+  } finally {
+    // Also when the loop over the events ends early.
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+/** Null for a comment, which only keeps the connection open. */
+function parse(event: string): AnswerEvent | null {
+  let name = "";
+  let data = "";
+  for (const line of event.split("\n")) {
+    if (line.startsWith("event: ")) {
+      name = line.slice(7);
+    } else if (line.startsWith("data: ")) {
+      data += line.slice(6);
+    }
+  }
+  return data ? ({ name, data: JSON.parse(data) } as AnswerEvent) : null;
+}

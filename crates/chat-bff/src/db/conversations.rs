@@ -139,6 +139,22 @@ impl Db {
         Ok(())
     }
 
+    /// Removes everything after the last message of the user.
+    pub(crate) async fn remove_last_answer(&self, user: i64, id: &str) -> Result<()> {
+        sqlx::query(
+            "DELETE FROM items
+             WHERE conversation_id = (SELECT id FROM conversations WHERE user_id = ?1 AND id = ?2)
+             AND id > (SELECT max(id) FROM items
+                       WHERE conversation_id = ?2 AND item ->> 'role' = 'user')",
+        )
+        .bind(user)
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .context("removing an answer")?;
+        Ok(())
+    }
+
     /// Whether there was such a conversation. Its items go with it.
     pub(crate) async fn delete_conversation(&self, user: i64, id: &str) -> Result<bool> {
         let deleted = sqlx::query("DELETE FROM conversations WHERE user_id = ? AND id = ?")
@@ -222,6 +238,28 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(left, 1, "only that of the other conversation");
+    }
+
+    #[tokio::test]
+    async fn only_the_last_answer_is_removed() {
+        let (db, ana, ben, _dir) = open().await;
+        let chat = db.add_conversation(ana, "", "m").await.unwrap();
+        let other = db.add_conversation(ana, "", "m").await.unwrap();
+        let says = |role: &str| json!({"type": "message", "role": role, "content": "user"});
+        let call = json!({"type": "function_call", "name": "user"});
+        let turn = [says("user"), call, says("assistant")];
+        for id in [&chat.id, &other.id] {
+            db.append_items(ana, id, &turn).await.unwrap();
+            db.append_items(ana, id, &turn).await.unwrap();
+        }
+        db.remove_last_answer(ben, &chat.id).await.unwrap();
+        assert_eq!(db.items(ana, &chat.id).await.unwrap().len(), 6);
+        for _ in 0..2 {
+            db.remove_last_answer(ana, &chat.id).await.unwrap();
+            let left = db.items(ana, &chat.id).await.unwrap();
+            assert_eq!(left, [&turn[..], &turn[..1]].concat());
+        }
+        assert_eq!(db.items(ana, &other.id).await.unwrap().len(), 6);
     }
 
     #[tokio::test]

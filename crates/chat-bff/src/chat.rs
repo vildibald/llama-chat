@@ -107,8 +107,11 @@ impl Format {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Message {
-    /// Without it, the last message is answered again.
+    /// Without it, the last message gets the answer that it does not have yet.
     text: Option<String>,
+    /// Replaces the answer to the last message.
+    #[serde(default)]
+    again: bool,
 }
 
 pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
@@ -144,8 +147,7 @@ async fn send(
 
     let mut items = app.db.items(user.id, &id).await?;
     match message.text.as_deref().map(str::trim) {
-        Some("") => return Err(Failure::BadRequest),
-        Some(text) => {
+        Some(text) if !text.is_empty() && !message.again => {
             let item = user_item(text);
             let saved = app
                 .db
@@ -155,6 +157,12 @@ async fn send(
             }
             app.db.set_first_title(user.id, &id, &title(text)).await?;
             items.push(item);
+        }
+        Some(_) => return Err(Failure::BadRequest),
+        None if message.again => {
+            let asked = items.iter().rposition(is_from_user);
+            items.truncate(asked.ok_or(Failure::BadRequest)? + 1);
+            app.db.remove_last_answer(user.id, &id).await?;
         }
         None => {
             let last = items.last().ok_or(Failure::BadRequest)?;
@@ -506,8 +514,7 @@ impl Call {
 
 /// What the model gets to see of a conversation.
 fn history(items: &[Value]) -> Vec<Value> {
-    let is_user = |item: &Value| item["type"] == "message" && item["role"] == "user";
-    let turn = items.iter().rposition(is_user).unwrap_or_default();
+    let turn = items.iter().rposition(is_from_user).unwrap_or_default();
     // Reasoning only matters while the model still works on the same message. After the last call,
     // it is from an answer that broke off.
     let is_call = |item: &Value| item["type"] == "function_call";
@@ -520,7 +527,7 @@ fn history(items: &[Value]) -> Vec<Value> {
         // A message without an answer. Many chat templates want the roles to alternate.
         if let Some(last) = history
             .last_mut()
-            .filter(|last| is_user(last) && is_user(item))
+            .filter(|last| is_from_user(last) && is_from_user(item))
         {
             *last = user_item(&format!("{}\n\n{}", text_of(last), text_of(item)));
             continue;
@@ -528,6 +535,10 @@ fn history(items: &[Value]) -> Vec<Value> {
         history.push(item.clone());
     }
     history
+}
+
+fn is_from_user(item: &Value) -> bool {
+    item["type"] == "message" && item["role"] == "user"
 }
 
 fn user_item(text: &str) -> Value {

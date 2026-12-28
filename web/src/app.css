@@ -1,4 +1,5 @@
 @import "./colors.css";
+@import "./markdown.css";
 
 * {
   box-sizing: border-box;
@@ -36,10 +37,13 @@ label {
   font-size: 13px;
 }
 
+.card :is(input, button, .button) {
+  width: 100%;
+}
+
 input,
 button,
 .button {
-  width: 100%;
   padding: 0.5rem 0.9rem;
   background: var(--surface);
   border: 1px solid var(--axis);
@@ -69,10 +73,28 @@ button:disabled {
   cursor: default;
 }
 
+/* Only a picture, so it needs an aria-label. */
+.icon {
+  flex: none;
+  width: auto;
+  padding: 0.35rem;
+  border-color: transparent;
+  background: none;
+  color: var(--ink-2);
+}
+
+.icon:hover {
+  color: var(--ink);
+}
+
 .primary {
   background: var(--primary);
   border-color: var(--primary);
-  color: #ffffff;
+  color: var(--on-primary);
+}
+
+.primary:hover {
+  color: var(--on-primary);
 }
 
 [role="alert"] {

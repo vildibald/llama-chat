@@ -7,16 +7,17 @@ You need Rust 1.94 or newer, Node 24 or newer with npm, Python 3 and `make`.
 | `make build` | Builds the web page and then the server, which contains the page: `target/release/chat-bff` |
 | `make run-dev` | Runs the server on port 8070 with a throwaway secret and a database in `data/`. It expects llama-lb on port 8080, or at `LLAMA_LB_URL` |
 | `make lint` | Checks formatting, lints and types |
-| `make test` | Builds the web page and runs all tests |
+| `make test` | Builds the web page and runs all tests except those in a browser |
+| `make test-e2e` | Tests the page in Chromium, with the real server and a stand-in for llama-lb. The first run downloads about 130 MB |
 | `make fmt` | Formats Rust and web code |
 
-`make lint` and `make test` must pass before every commit.
+`make lint` and `make test` must pass before every commit, and `make test-e2e` when the page or the API changes.
 
 ## Parts
 
 - `crates/chat-bff`: the server. It is the only part that talks to llama-lb, so API keys never reach the browser.
 - `crates/mcp-client`: the [MCP client](mcp-client.md).
-- `web`: the web page, made with Svelte, Vite and TypeScript.
+- `web`: the web page, made with Svelte, Vite and TypeScript. `tests` has unit tests, and `e2e` the ones in a browser. Colors come only from `src/colors.css`, which has the golden ones of Rauthy's default theme.
 
 `cargo build` alone also works without Node. If the page was never built, the server then answers with a hint instead of the page.
 

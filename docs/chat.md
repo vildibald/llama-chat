@@ -2,7 +2,7 @@
 
 `POST /api/conversations/{id}/messages` sends a message to the model of the conversation and streams the answer. When the model calls tools, llama-chat runs them and asks the model again, until it answers. The browser has no part in that. There are no tools yet.
 
-The body is `{"text": "…"}`. With `{}`, the model answers the last message again, or goes on after its last call. That is for a retry after an error, and is refused if there is an answer already.
+The body is `{"text": "…"}`. With `{}`, the model answers the last message again, or goes on after its last call. That is for a retry after an error, and is refused if there is an answer already. `{"again": true}` first removes everything after the last message of the user, and then answers it. The old answer is gone, also if the new one fails.
 
 ## Events
 
