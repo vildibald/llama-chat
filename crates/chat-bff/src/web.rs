@@ -9,8 +9,9 @@ use axum::{
 };
 use rust_embed::{Embed, EmbeddedFile};
 
-/// Everything the page loads comes from this server.
-const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'";
+/// Everything the page loads comes from this server, except previews of pictures that the user is about
+/// to send.
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'";
 
 const INDEX: &str = "index.html";
 

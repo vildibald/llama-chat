@@ -9,7 +9,7 @@ use std::{
 use axum::{
     Json, Router,
     body::Body,
-    extract::{Path, State},
+    extract::{FromRequest, Multipart, Path, Request, State},
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
@@ -48,8 +48,34 @@ pub struct Asked {
     pub body: Value,
 }
 
+/// A request for pictures or a video.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Made {
+    pub path: String,
+    /// JSON, or the texts of a form.
+    pub fields: Value,
+    /// Name, type and content.
+    pub files: Vec<(String, String, Vec<u8>)>,
+}
+
+/// What the media endpoints answer.
+#[derive(Default)]
+pub struct Media {
+    pub made: Vec<Made>,
+    /// The answer to every request for pictures. Without one, it never comes.
+    pub pictures: Option<(StatusCode, Value)>,
+    /// The answer to the start of a video.
+    pub start: Option<(StatusCode, Value)>,
+    /// The states of a video, one after the other. The last one stays.
+    pub states: VecDeque<(StatusCode, Value)>,
+    pub file: Option<(StatusCode, Vec<u8>)>,
+    /// The ids of cancelled videos.
+    pub cancelled: Vec<String>,
+}
+
 #[derive(Default)]
 pub struct Inner {
+    pub media: Media,
     /// The user who logs in.
     pub id: i64,
     pub username: String,
@@ -92,6 +118,8 @@ impl LlamaLbMock {
         let models_app = Router::new()
             .route("/v1/responses", post(ask))
             .route("/v1/chat/completions", post(ask))
+            .route("/v1/images/generations", post(pictures))
+            .route("/v1/images/edits", post(pictures))
             .with_state((Arc::clone(&inner), Arc::clone(&left)));
         let app = Router::new()
             .route("/admin/api/login", post(login))
@@ -100,6 +128,9 @@ impl LlamaLbMock {
             .route("/admin/api/my/keys", get(keys).post(create))
             .route("/admin/api/my/keys/{id}", delete(remove))
             .route("/v1/models", get(models))
+            .route("/v1/videos", post(start_video))
+            .route("/v1/videos/{id}", get(video).delete(cancel_video))
+            .route("/v1/videos/{id}/content", get(video_file))
             .with_state(Arc::clone(&inner))
             .merge(models_app);
         let url = super::spawn(app).await;
@@ -216,6 +247,91 @@ async fn models(State(inner): State<Shared>, headers: HeaderMap) -> Response {
     }
     let own = || json!({"object": "list", "data": [{"id": format!("model-of-{id}")}]});
     Json(models.unwrap_or_else(own)).into_response()
+}
+
+async fn note(inner: &Shared, request: Request) {
+    let path = request.uri().path().to_owned();
+    let kind = request.headers()["content-type"].to_str().unwrap();
+    assert!(
+        request.headers()["authorization"]
+            .to_str()
+            .unwrap()
+            .contains(KEY)
+    );
+    let (mut fields, mut files) = (json!({}), Vec::new());
+    if kind == "application/json" {
+        fields = Json::from_request(request, &()).await.unwrap().0;
+    } else {
+        let mut form = Multipart::from_request(request, &()).await.unwrap();
+        while let Some(field) = form.next_field().await.unwrap() {
+            let name = field.name().unwrap().to_owned();
+            if let Some(mime) = field.content_type().map(str::to_owned) {
+                files.push((name, mime, field.bytes().await.unwrap().to_vec()));
+            } else {
+                fields[name] = field.text().await.unwrap().into();
+            }
+        }
+    }
+    let made = Made {
+        path,
+        fields,
+        files,
+    };
+    inner.lock().unwrap().media.made.push(made);
+}
+
+struct Left(Arc<Notify>);
+
+impl Drop for Left {
+    fn drop(&mut self) {
+        self.0.notify_one();
+    }
+}
+
+async fn pictures(
+    State((inner, left)): State<(Shared, Arc<Notify>)>,
+    request: Request,
+) -> Response {
+    note(&inner, request).await;
+    let answer = inner.lock().unwrap().media.pictures.clone();
+    let Some((status, body)) = answer else {
+        let _left = Left(left);
+        return std::future::pending().await;
+    };
+    (status, Json(body)).into_response()
+}
+
+async fn start_video(State(inner): State<Shared>, request: Request) -> Response {
+    note(&inner, request).await;
+    let answer = inner.lock().unwrap().media.start.clone();
+    let queued = || (StatusCode::OK, json!({"id": "video_1", "status": "queued"}));
+    let (status, body) = answer.unwrap_or_else(queued);
+    (status, Json(body)).into_response()
+}
+
+async fn video(State(inner): State<Shared>, Path(id): Path<String>) -> Response {
+    assert_eq!(id, "video_1");
+    let mut inner = inner.lock().unwrap();
+    let states = &mut inner.media.states;
+    let next = if states.len() > 1 {
+        states.pop_front()
+    } else {
+        states.front().cloned()
+    };
+    drop(inner);
+    let running = || (StatusCode::OK, json!({"status": "in_progress"}));
+    let (code, body) = next.unwrap_or_else(running);
+    (code, Json(body)).into_response()
+}
+
+async fn cancel_video(State(inner): State<Shared>, Path(id): Path<String>) -> Json<Value> {
+    inner.lock().unwrap().media.cancelled.push(id);
+    Json(json!({"deleted": true}))
+}
+
+async fn video_file(State(inner): State<Shared>) -> Response {
+    let file = inner.lock().unwrap().media.file.clone();
+    file.unwrap().into_response()
 }
 
 /// Sends the next reply in pieces of a few bytes.

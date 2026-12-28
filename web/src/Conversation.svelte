@@ -98,6 +98,7 @@
         <Message
           {entry}
           answering={chat.answering && entry === last}
+          onuse={(file) => chat.use(file)}
           onagain={entry === last && !chat.answering && !chat.problem
             ? () => chat.again()
             : undefined}

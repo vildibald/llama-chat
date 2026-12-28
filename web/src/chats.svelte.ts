@@ -1,16 +1,30 @@
 import { SvelteMap } from "svelte/reactivity";
 
 import * as api from "./api";
-import type { AnswerEvent, Summary } from "./events";
-import { addEvent, cancelTools, toEntries, type Entry } from "./items";
+import type { AnswerEvent, FileInfo, Summary } from "./events";
+import { addEvent, cancelTools, shown, toEntries, type Entry } from "./items";
+import {
+  MAX_PICTURES,
+  modelsFor,
+  obstacle,
+  toOrder,
+  type Choice,
+  type Mode,
+  type Model,
+} from "./models";
+import { prepare, release, type Attachment } from "./pictures";
 
 const LAST_MODEL = "llama-chat-model";
+const LAST_CHOICE = "llama-chat-media";
 
 export interface Problem {
   text: string;
   /** From the engine. */
   detail: string;
 }
+
+const isAnswer = (kind: string | undefined): boolean =>
+  kind === "text" || kind === "media";
 
 /** One conversation with its messages. */
 export class Chat {
@@ -28,6 +42,9 @@ export class Chat {
   problem = $state<Problem | null>(null);
   /** What the user is writing. */
   draft = $state("");
+  /** The pictures for the next message. */
+  attachments = $state.raw<Attachment[]>([]);
+  mode = $state<Mode>("chat");
 
   #controller: AbortController | null = null;
   readonly #chats: Chats;
@@ -54,19 +71,102 @@ export class Chat {
   }
 
   async send(): Promise<void> {
-    const text = this.draft.trim();
-    if (!text || this.answering) {
+    if (!this.canSend) {
       return;
     }
+    const text = this.draft.trim();
+    const { mode, attachments } = this;
     this.draft = "";
+    this.attachments = [];
     const before = this.entries.length;
-    this.entries.push({ role: "user", text });
-    const isSent = await this.#answer({ text });
+    const pictures = attachments.map(({ url, name, stored }) =>
+      stored ? shown(stored) : { url, name },
+    );
+    this.entries.push({ role: "user", text, pictures });
+    const question: api.NewMessage = {
+      text,
+      pictures: attachments.flatMap(({ stored }) => stored?.id ?? []),
+      files: attachments.flatMap(({ file }) => file ?? []),
+    };
+    if (mode !== "chat") {
+      question.media = toOrder(mode, this.#chats.choices[mode]);
+    }
+    const isSent = await this.#answer(question);
     if (!isSent) {
       this.entries.splice(before);
       // The user may have begun to write something else.
       this.draft ||= text;
+      if (this.attachments.length === 0) {
+        this.attachments = attachments;
+      }
     }
+  }
+
+  /** The model for the next message. */
+  get currentModel(): string {
+    return this.mode === "chat"
+      ? this.model
+      : this.#chats.choices[this.mode].model;
+  }
+
+  /** Why the message cannot be sent, if the user has to know. */
+  get obstacle(): string {
+    const { mode, currentModel, draft, attachments } = this;
+    const models = this.#chats.models;
+    const text = draft.trim();
+    return obstacle(models, mode, currentModel, text, attachments.length);
+  }
+
+  get canSend(): boolean {
+    const hasText = this.draft.trim() !== "";
+    const isEnough =
+      hasText || (this.attachments.length > 0 && this.mode !== "video");
+    return (
+      isEnough &&
+      !this.answering &&
+      this.currentModel !== "" &&
+      this.obstacle === ""
+    );
+  }
+
+  /** Adds pictures from the computer. */
+  async attach(files: Iterable<File>): Promise<void> {
+    this.problem = null;
+    for (const file of files) {
+      try {
+        this.#add(await prepare(file));
+      } catch (error) {
+        this.fail(error);
+      }
+    }
+  }
+
+  /** Adds a picture of the conversation. */
+  use(file: FileInfo): void {
+    if (this.attachments.every((known) => known.stored?.id !== file.id)) {
+      const { url, name } = shown(file);
+      try {
+        this.#add({ url, name, stored: file });
+      } catch (error) {
+        this.fail(error);
+      }
+    }
+  }
+
+  #add(attachment: Attachment): void {
+    if (this.attachments.length === MAX_PICTURES) {
+      release(attachment);
+      throw new api.ApiError("too-many-pictures");
+    }
+    this.attachments = [...this.attachments, attachment];
+  }
+
+  detach(index: number): void {
+    const removed = this.attachments[index];
+    if (removed) {
+      release(removed);
+    }
+    this.attachments = this.attachments.filter((_, at) => at !== index);
   }
 
   /** Replaces the last answer. */
@@ -94,7 +194,7 @@ export class Chat {
       return;
     }
     const last = this.entries.at(-1);
-    if (last?.role === "assistant" && last.parts.at(-1)?.kind === "text") {
+    if (last?.role === "assistant" && isAnswer(last.parts.at(-1)?.kind)) {
       await this.again();
     } else {
       await this.#answer({});
@@ -167,6 +267,10 @@ export class Chat {
       const last = this.entries.at(-1);
       if (last?.role === "assistant") {
         cancelTools(last.parts);
+        if (last.parts.length === 0) {
+          // Stopped before anything came, which is the same as no answer.
+          this.entries.pop();
+        }
       }
       this.answering = false;
       if (this.id !== null) {
@@ -177,7 +281,9 @@ export class Chat {
   }
 
   async #create(): Promise<string> {
-    const created = await api.createConversation(this.model, this.toolsOff);
+    // Someone may have only models for pictures.
+    const model = this.model || this.currentModel;
+    const created = await api.createConversation(model, this.toolsOff);
     this.id = created.id;
     this.#chats.created(this, created);
     return created.id;
@@ -188,7 +294,9 @@ export class Chat {
       // The server makes nearly the same, but tells it only at the end.
       const first = this.entries[0];
       this.title =
-        first?.role === "user" ? (first.text.split("\n")[0] ?? "") : "";
+        first?.role === "user"
+          ? (first.text.split("\n")[0] ?? "") || "Picture"
+          : "";
     }
     this.#chats.active(this);
     if (this.entries.at(-1)?.role !== "assistant") {
@@ -208,6 +316,10 @@ export class Chat {
         }
         return;
       }
+      if (event.name === "question") {
+        this.#stored(event.data.files);
+        continue;
+      }
       const last = this.entries.at(-1);
       if (last?.role === "assistant") {
         addEvent(last.parts, event);
@@ -215,13 +327,39 @@ export class Chat {
     }
     throw new Error("the answer has no end");
   }
+
+  /** The server has the pictures of the last message now, so the previews are not needed. */
+  #stored(files: FileInfo[]): void {
+    const asked = this.entries.findLast((entry) => entry.role === "user");
+    if (asked?.role === "user") {
+      for (const picture of asked.pictures) {
+        if (picture.url.startsWith("blob:")) {
+          URL.revokeObjectURL(picture.url);
+        }
+      }
+      asked.pictures = files.map(shown);
+    }
+  }
+}
+
+function lastChoices(): Record<"image" | "video", Choice> {
+  const none = { model: "", size: "", amount: "" };
+  const last = JSON.parse(localStorage.getItem(LAST_CHOICE) ?? "{}") as Partial<
+    Record<"image" | "video", Choice>
+  >;
+  return {
+    image: { ...none, ...last.image },
+    video: { ...none, ...last.video },
+  };
 }
 
 /** Everything behind the login. */
 export class Chats {
   list = $state<Summary[]>([]);
   next = $state<string | null>(null);
-  models = $state<string[]>([]);
+  models = $state.raw<Model[]>([]);
+  /** What the user has last chosen for pictures and videos. */
+  choices = $state<Record<"image" | "video", Choice>>(lastChoices());
   /** The servers with tools, without a connection as well. */
   servers = $state<api.ToolServer[]>([]);
   open = $state<Chat>(new Chat(this));
@@ -245,6 +383,7 @@ export class Chats {
       ]);
       this.servers = servers;
       this.models = models;
+      this.#checkChoices();
       this.list = page.items;
       this.next = page.next;
       if (!this.open.model && this.open.id === null) {
@@ -368,6 +507,22 @@ export class Chats {
 
   #usualModel(): string {
     const last = localStorage.getItem(LAST_MODEL) ?? "";
-    return this.models.includes(last) ? last : (this.models[0] ?? "");
+    const names = modelsFor(this.models, "chat");
+    return names.includes(last) ? last : (names[0] ?? "");
+  }
+
+  /** Models can be gone since the last visit. */
+  #checkChoices(): void {
+    for (const kind of ["image", "video"] as const) {
+      const names = modelsFor(this.models, kind);
+      if (!names.includes(this.choices[kind].model)) {
+        this.choices[kind].model = names[0] ?? "";
+      }
+    }
+  }
+
+  choose(kind: "image" | "video", change: Partial<Choice>): void {
+    Object.assign(this.choices[kind], change);
+    localStorage.setItem(LAST_CHOICE, JSON.stringify(this.choices));
   }
 }

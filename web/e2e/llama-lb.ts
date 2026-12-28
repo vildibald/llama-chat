@@ -6,11 +6,16 @@ import {
 } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { MARKDOWN } from "./answers.ts";
+import { MARKDOWN, PNG, WEBM } from "./answers.ts";
+
+interface Part {
+  type: string;
+  text?: string;
+}
 
 interface Question {
   model: string;
-  messages: { role: string; content: string }[];
+  messages: { role: string; content: string | Part[] }[];
   tools?: { function: { name: string } }[];
 }
 
@@ -20,12 +25,21 @@ const keys = new Map<string, object[]>();
 /** How often each user has asked the same. */
 const asked = new Map<string, number>();
 
+/** The videos by their id: the user and when it began. */
+const videos = new Map<string, { prompt: string; begun: number }>();
+
 async function read(request: IncomingMessage): Promise<unknown> {
-  let text = "";
+  const chunks: Buffer[] = [];
   for await (const chunk of request) {
-    text += String(chunk);
+    chunks.push(chunk as Buffer);
   }
-  return text ? JSON.parse(text) : null;
+  const body = Buffer.concat(chunks);
+  const type = request.headers["content-type"] ?? "";
+  if (type.startsWith("multipart/")) {
+    const headers = { "content-type": type };
+    return new Response(body, { headers }).formData();
+  }
+  return body.length > 0 ? JSON.parse(body.toString()) : null;
 }
 
 function json(response: ServerResponse, body: unknown, status = 200): void {
@@ -38,7 +52,10 @@ async function answer(
   user: string,
   question: Question,
 ): Promise<void> {
-  const text = question.messages.at(-1)?.content ?? "";
+  const content = question.messages.at(-1)?.content ?? "";
+  const parts =
+    typeof content === "string" ? [{ type: "text", text: content }] : content;
+  const text = parts.map((part) => part.text ?? "").join("");
   const times = (asked.get(user + text) ?? 0) + 1;
   asked.set(user + text, times);
   if (text.startsWith("fail") && times === 1) {
@@ -62,12 +79,26 @@ async function answer(
     response.end("data: [DONE]\n\n");
     return;
   }
+  const call = (name: string, input: object): void => {
+    const made = { name, arguments: JSON.stringify(input) };
+    const calls = [{ index: 0, id: "call-0", function: made }];
+    send({ delta: { tool_calls: calls } });
+    send({ delta: {}, finish_reason: "tool_calls" });
+    response.end("data: [DONE]\n\n");
+  };
+  if (text === "draw") {
+    call("media__make_image", { prompt: "A cat", format: "square" });
+    return;
+  }
   let words: string[];
   if (text.startsWith("slow")) {
     words = Array.from({ length: 300 }, (_, i) => `word${i} \n\n`);
   } else if (text === "tools") {
     const names = question.tools?.map((tool) => tool.function.name);
     words = [`has ${names?.join(" ") ?? "nothing"}.`];
+  } else if (text.startsWith("look")) {
+    const seen = parts.filter((part) => part.type === "image_url").length;
+    words = [`sees ${seen}: ${text}`];
   } else if (text === "markdown") {
     words = MARKDOWN.split(/(?<= )/);
   } else {
@@ -111,17 +142,49 @@ createServer((request, response) => {
       keys.set(user, [key]);
       json(response, { ...key, key: `sk-llb-${user}` }, 201);
     } else if (path === "/v1/models") {
-      const model = (id: string, output: string): object => ({
+      const model = (id: string, output: string, can?: string[]): object => ({
         id,
+        input_modalities: id === "beta" ? ["text"] : ["text", "image"],
         output_modalities: [output],
         api: ["openai"],
+        ...(can && {
+          capabilities: Object.fromEntries(can.map((name) => [name, true])),
+        }),
       });
       const data = [
         model("alpha", "text"),
         model("beta", "text"),
-        model("painter", "image"),
+        model("painter", "image", ["image_generation", "image_edit"]),
+        model("upscaler", "image", ["image_edit"]),
+        model("filmer", "video", ["video_generation"]),
       ];
       json(response, { data });
+    } else if (path.startsWith("/v1/images/")) {
+      const isForm = body instanceof FormData;
+      const order = isForm
+        ? (Object.fromEntries(body) as Record<string, unknown>)
+        : (body as Record<string, unknown>);
+      if (order["prompt"] === "slow") {
+        return;
+      }
+      const picture = { b64_json: PNG.toString("base64") };
+      const count = Number(order["n"] ?? 1);
+      json(response, { data: Array.from({ length: count }, () => picture) });
+    } else if (path === "/v1/videos") {
+      const id = `video-${videos.size}`;
+      const prompt = String((body as Record<string, unknown>)["prompt"]);
+      videos.set(id, { prompt, begun: Date.now() });
+      json(response, { id, status: "queued" });
+    } else if (path.endsWith("/content")) {
+      response.writeHead(200, { "content-type": "video/webm" });
+      response.end(WEBM);
+    } else if (path.startsWith("/v1/videos/")) {
+      const video = videos.get(path.slice("/v1/videos/".length));
+      // The server asks every two seconds.
+      const isDone =
+        video?.prompt !== "endless" && Date.now() - (video?.begun ?? 0) > 3000;
+      const status = isDone ? "completed" : "in_progress";
+      json(response, { status, progress: 40 });
     } else if (path === "/v1/chat/completions") {
       await answer(response, user, body as Question);
     } else {

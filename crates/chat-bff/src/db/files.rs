@@ -1,19 +1,58 @@
-//! What tools have returned besides text. It goes with the message that it was made for.
+//! Pictures of the user, and what tools and models have made besides text. A file goes with the
+//! message that it was sent with or made for.
 
 use anyhow::{Context, Result};
-use serde::Serialize;
-use sqlx::FromRow;
+use serde::{Deserialize, Serialize};
+use sqlx::{FromRow, SqliteConnection};
 
 use super::{Db, now_ms, random_id};
 use crate::tools::File;
 
 /// A file without its content.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileInfo {
     pub id: String,
     pub name: String,
     pub mime: String,
     pub size: usize,
+}
+
+impl FileInfo {
+    /// With a new id.
+    #[must_use]
+    pub fn of(file: &File) -> Self {
+        Self {
+            id: random_id(),
+            name: file.name.clone(),
+            mime: file.mime.clone(),
+            size: file.content.len(),
+        }
+    }
+}
+
+/// Adds a file to a message.
+pub(super) async fn insert(
+    db: &mut SqliteConnection,
+    message: i64,
+    info: &FileInfo,
+    file: &File,
+    uploaded: bool,
+) -> Result<()> {
+    sqlx::query(
+        "INSERT INTO files (id, message_id, name, mime, created_at, uploaded, content)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&info.id)
+    .bind(message)
+    .bind(&file.name)
+    .bind(&file.mime)
+    .bind(now_ms())
+    .bind(uploaded)
+    .bind(&file.content)
+    .execute(db)
+    .await
+    .context("saving a file")?;
+    Ok(())
 }
 
 #[derive(FromRow)]
@@ -31,7 +70,7 @@ impl Db {
         conversation: &str,
         file: &File,
     ) -> Result<Option<FileInfo>> {
-        let id = random_id();
+        let info = FileInfo::of(file);
         let added = sqlx::query(
             "INSERT INTO files (id, message_id, name, mime, created_at, content)
              SELECT ?, max(items.id), ?, ?, ?, ? FROM items
@@ -39,7 +78,7 @@ impl Db {
              WHERE user_id = ? AND conversation_id = ? AND item ->> 'role' = 'user'
              HAVING max(items.id) IS NOT NULL",
         )
-        .bind(&id)
+        .bind(&info.id)
         .bind(&file.name)
         .bind(&file.mime)
         .bind(now_ms())
@@ -49,12 +88,7 @@ impl Db {
         .execute(&self.pool)
         .await
         .context("saving a file")?;
-        Ok((added.rows_affected() > 0).then(|| FileInfo {
-            id,
-            name: file.name.clone(),
-            mime: file.mime.clone(),
-            size: file.content.len(),
-        }))
+        Ok((added.rows_affected() > 0).then_some(info))
     }
 
     /// A file from a conversation of the user.

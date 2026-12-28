@@ -52,6 +52,10 @@ pub enum Failure {
     /// The conversation gets an answer already.
     Answering,
     ModelNotFound,
+    /// The pictures of a message are too large together.
+    TooLarge,
+    /// A file is not a PNG, JPEG or WebP.
+    NotAPicture,
 }
 
 impl Failure {
@@ -73,6 +77,8 @@ impl Failure {
             Self::BadRequest => "bad-request",
             Self::Answering => "answering",
             Self::ModelNotFound => "model-not-found",
+            Self::TooLarge => "too-large",
+            Self::NotAPicture => "not-a-picture",
         }
     }
 
@@ -85,6 +91,8 @@ impl Failure {
             Self::NotFound | Self::ModelNotFound => StatusCode::NOT_FOUND,
             Self::Answering => StatusCode::CONFLICT,
             Self::BadRequest => StatusCode::BAD_REQUEST,
+            Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::NotAPicture => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             Self::TooManyAttempts => StatusCode::TOO_MANY_REQUESTS,
             Self::NoRole
             | Self::NameTaken

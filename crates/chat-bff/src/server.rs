@@ -13,7 +13,7 @@ use tokio::{
     signal::unix::{SignalKind, signal},
 };
 
-use crate::{auth, chat, conversations, files, models, state::App, tools, web};
+use crate::{auth, chat, conversations, files, media, models, state::App, tools, web};
 
 /// All routes.
 pub(crate) fn app(app: Arc<App>) -> Router {
@@ -24,6 +24,7 @@ pub(crate) fn app(app: Arc<App>) -> Router {
         .merge(chat::routes(&app))
         .merge(tools::routes(&app))
         .merge(files::routes(&app))
+        .merge(media::jobs::routes(&app))
         .with_state(app)
         .route("/healthz", get(|| async { "ok" }))
         .merge(web::routes())
@@ -50,6 +51,7 @@ pub(crate) async fn serve(addr: SocketAddr, state: Arc<App>) -> Result<()> {
         .await
         .with_context(|| format!("listening on {addr}"))?;
     tracing::info!(%addr, "listening");
+    media::jobs::resume(&state).await?;
     let stopping = Arc::clone(&state);
     let served = serve_until(listener, app(Arc::clone(&state)), async move {
         tokio::select! {
@@ -60,7 +62,7 @@ pub(crate) async fn serve(addr: SocketAddr, state: Arc<App>) -> Result<()> {
         stopping.stop.cancel();
     })
     .await;
-    // Also those whose browser has left. After this, the database closes.
+    // Also those whose browser has left, and what follows videos. After this, the database closes.
     state.answers.close();
     state.answers.wait().await;
     served

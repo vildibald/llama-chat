@@ -2,6 +2,7 @@
 //! calls, see docs/chat.md.
 
 mod completions;
+mod pictures;
 mod responses;
 
 use std::{
@@ -12,7 +13,10 @@ use std::{
 
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State, rejection::JsonRejection},
+    extract::{
+        DefaultBodyLimit, FromRequest, Multipart, Path, Request, State, multipart::MultipartError,
+    },
+    http::{StatusCode, header},
     middleware,
     response::{
         IntoResponse, Response,
@@ -25,12 +29,14 @@ use serde_json::{Map, Value, json};
 use tokio::sync::mpsc::{self, Sender};
 use tokio_stream::{StreamExt, wrappers::ReceiverStream};
 
+use self::pictures::Seen;
 use crate::{
     auth::{self, Failure, Session},
     config::Secret,
     db::{Conversation, FileInfo, User},
     keys,
     llama_lb::{AskError, KeyError},
+    media::{self, Ability, Kind, Order},
     sse::{Splitter, data},
     state::App,
     tools::{self, File, Output, Tool},
@@ -41,6 +47,10 @@ const MAX_ROUNDS: usize = 20;
 const MAX_TITLE_CHARS: usize = 60;
 /// What only the web page needs to know about an item.
 const EXTRA: &str = "llama_chat";
+/// The pictures of one message. llama-lb takes requests of 32 MB by default, and base64 makes them
+/// longer by a third.
+const MAX_UPLOAD: usize = 20 << 20;
+const MAX_FILE_NAME_CHARS: usize = 100;
 /// How often the browser gets a sign of life. Proxies often give up after a minute.
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 
@@ -80,8 +90,7 @@ impl Format {
     /// What to use for a model in the list of llama-lb, if it is there. Versions of llama-lb
     /// before `api` do not say what a model has, and nearly every backend has Chat Completions.
     fn of(model: &str, models: &Value) -> Option<Self> {
-        let models = models["data"].as_array()?;
-        let found = models.iter().find(|entry| entry["id"] == model)?;
+        let found = media::find(models, model)?;
         let formats = found["api"].as_array();
         let has_responses = formats.is_some_and(|all| all.iter().any(|api| api == "responses"));
         Some(if has_responses {
@@ -106,19 +115,70 @@ impl Format {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 struct Message {
     /// Without it, the last message gets the answer that it does not have yet.
     text: Option<String>,
     /// Replaces the answer to the last message.
-    #[serde(default)]
     again: bool,
+    /// The ids of pictures in the conversation that come with the message.
+    pictures: Vec<String>,
+    /// Sends the message to a model for pictures or videos, in place of that of the conversation.
+    media: Option<Order>,
+}
+
+/// JSON, or a form with the JSON as `message` and pictures as `file`.
+async fn read(request: Request) -> Result<(Message, Vec<File>), Failure> {
+    let kind = request.headers().get(header::CONTENT_TYPE);
+    let is_form = kind.is_some_and(|kind| kind.as_bytes().starts_with(b"multipart/form-data"));
+    if !is_form {
+        let body = Json::from_request(request, &()).await;
+        let Json(message) = body.map_err(|error| too_large_or_bad(error.status()))?;
+        return Ok((message, Vec::new()));
+    }
+    let failed = |error: MultipartError| too_large_or_bad(error.status());
+    let form = Multipart::from_request(request, &()).await;
+    let mut form = form.map_err(|_| Failure::BadRequest)?;
+    let (mut message, mut files) = (None, Vec::new());
+    while let Some(field) = form.next_field().await.map_err(failed)? {
+        let name = field.name().unwrap_or_default().to_owned();
+        let file_name = field.file_name().map(plain_name).unwrap_or_default();
+        let content = field.bytes().await.map_err(failed)?;
+        match name.as_str() {
+            "message" => message = serde_json::from_slice(&content).ok(),
+            "file" => {
+                let file = media::picture(&file_name, content.into());
+                files.push(file.ok_or(Failure::NotAPicture)?);
+            }
+            _ => return Err(Failure::BadRequest),
+        }
+    }
+    Ok((message.ok_or(Failure::BadRequest)?, files))
+}
+
+fn too_large_or_bad(status: StatusCode) -> Failure {
+    if status == StatusCode::PAYLOAD_TOO_LARGE {
+        Failure::TooLarge
+    } else {
+        Failure::BadRequest
+    }
+}
+
+/// The name of a file without its path and its end, which follows from the content.
+fn plain_name(name: &str) -> String {
+    let name = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let name = name.rsplit_once('.').map_or(name, |(name, _)| name);
+    let name = name.chars().filter(|c| !c.is_control());
+    let name: String = name.take(MAX_FILE_NAME_CHARS).collect();
+    let name = name.trim().trim_start_matches('.');
+    if name.is_empty() { "picture" } else { name }.to_owned()
 }
 
 pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
     Router::new()
         .route("/api/conversations/{id}/messages", post(send))
+        .layer(DefaultBodyLimit::max(MAX_UPLOAD + (1 << 20)))
         .route_layer(middleware::from_fn_with_state(
             Arc::clone(app),
             auth::require_session,
@@ -126,13 +186,20 @@ pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
         .layer(middleware::from_fn(auth::guard))
 }
 
+/// Who answers a message.
+enum Work {
+    /// The model of the conversation.
+    Chat(Format),
+    Media(Order),
+}
+
 async fn send(
     State(app): State<Arc<App>>,
     Extension(Session { user, .. }): Extension<Session>,
     Path(id): Path<String>,
-    body: Result<Json<Message>, JsonRejection>,
+    request: Request,
 ) -> Result<Response, Failure> {
-    let Json(message) = body.map_err(|_| Failure::BadRequest)?;
+    let (message, uploads) = read(request).await?;
     let conversation = app.db.conversation(user.id, &id).await?;
     let conversation = conversation.ok_or(Failure::NotFound)?;
     let lock = Lock::take(&app, &id).ok_or(Failure::Answering)?;
@@ -145,33 +212,43 @@ async fn send(
         Err(KeyError::Refused) => return Err(auth::end_sessions(&app, &user).await),
         Err(KeyError::Other(error)) => return Err(error.into()),
     };
-    let format = Format::of(&conversation.model, &models).ok_or(Failure::ModelNotFound)?;
-
     let mut items = app.db.items(user.id, &id).await?;
-    match message.text.as_deref().map(str::trim) {
-        Some(text) if !text.is_empty() && !message.again => {
-            let item = user_item(text);
-            let saved = app
-                .db
-                .append_items(user.id, &id, std::slice::from_ref(&item));
-            if !saved.await? {
-                return Err(Failure::NotFound);
-            }
-            app.db.set_first_title(user.id, &id, &title(text)).await?;
-            items.push(item);
+    let again = message.again;
+    let uploads: Vec<_> = uploads
+        .into_iter()
+        .map(|file| (FileInfo::of(&file), file))
+        .collect();
+    let new = new_item(message, &uploads, &items)?;
+    if let Some(item) = &new {
+        items.push(item.clone());
+    } else if again {
+        let asked = items.iter().rposition(is_from_user);
+        items.truncate(asked.ok_or(Failure::BadRequest)? + 1);
+    } else {
+        let last = items.last().ok_or(Failure::BadRequest)?;
+        if last["type"] == "message" && last["role"] == "assistant" {
+            return Err(Failure::BadRequest);
         }
-        Some(_) => return Err(Failure::BadRequest),
-        None if message.again => {
-            let asked = items.iter().rposition(is_from_user);
-            items.truncate(asked.ok_or(Failure::BadRequest)? + 1);
-            app.db.remove_last_answer(user.id, &id).await?;
+    }
+    let asked = items.iter().rfind(|item| is_from_user(item));
+    let work = match asked.and_then(order_of) {
+        Some(order) => {
+            let model = media::find(&models, &order.model);
+            let model = model.filter(|model| order.suits(model));
+            model.ok_or(Failure::ModelNotFound)?;
+            Work::Media(order)
         }
-        None => {
-            let last = items.last().ok_or(Failure::BadRequest)?;
-            if last["type"] == "message" && last["role"] == "assistant" {
-                return Err(Failure::BadRequest);
-            }
+        None => Work::Chat(Format::of(&conversation.model, &models).ok_or(Failure::ModelNotFound)?),
+    };
+    if let Some(item) = &new {
+        if !app.db.add_message(user.id, &id, item, &uploads).await? {
+            return Err(Failure::NotFound);
         }
+        let text = text_of(item);
+        let title = title(if text.is_empty() { "Picture" } else { &text });
+        app.db.set_first_title(user.id, &id, &title).await?;
+    } else if again {
+        app.db.remove_last_answer(user.id, &id).await?;
     }
 
     let (events, received) = mpsc::channel(32);
@@ -180,13 +257,23 @@ async fn send(
         user,
         key,
         conversation,
-        format,
+        models,
         items,
         events: events.clone(),
     };
+    let question = new.filter(|_| !uploads.is_empty());
     // On its own, so that what there is of the answer is saved after the browser has left.
     app.answers.spawn(async move {
-        let last = turn.run().await.unwrap_or_else(Problem::event);
+        if let Some(item) = question {
+            // Now the browser can use the pictures again.
+            let files = &item[EXTRA]["files"];
+            turn.send("question", json!({"files": files})).await;
+        }
+        let last = match work {
+            Work::Chat(format) => turn.run(format).await,
+            Work::Media(order) => turn.make(order).await,
+        };
+        let last = last.unwrap_or_else(Problem::event);
         // Whoever sees the last event may send the next message.
         drop(lock);
         let _ = events.send(last).await;
@@ -195,6 +282,49 @@ async fn send(
     let stream = Sse::new(stream).keep_alive(KeepAlive::new().interval(KEEP_ALIVE));
     // Otherwise nginx collects the events before it sends them on.
     Ok(([("x-accel-buffering", "no")], stream).into_response())
+}
+
+/// A new message as it is stored. None if the last one is meant.
+fn new_item(
+    message: Message,
+    uploads: &[(FileInfo, File)],
+    items: &[Value],
+) -> Result<Option<Value>, Failure> {
+    let Message {
+        text,
+        again,
+        pictures: ids,
+        media,
+    } = message;
+    if text.is_none() && ids.is_empty() && media.is_none() && uploads.is_empty() {
+        return Ok(None);
+    }
+    let known = pictures::all(items);
+    let find = |id: &String| known.iter().find(|file| file.id == *id).cloned();
+    let files: Option<Vec<FileInfo>> = ids.iter().map(find).collect();
+    let mut files = files.ok_or(Failure::BadRequest)?;
+    files.extend(uploads.iter().map(|(info, _)| info.clone()));
+    let text = text.as_deref().unwrap_or_default().trim();
+    let is_empty = text.is_empty() && files.is_empty();
+    let fits = media
+        .as_ref()
+        .is_none_or(|order| order.fits(text, files.len()));
+    if again || is_empty || files.len() > media::MAX_PICTURES || !fits {
+        return Err(Failure::BadRequest);
+    }
+    let mut item = user_item(text);
+    if !files.is_empty() {
+        item[EXTRA]["files"] = json!(files);
+    }
+    if let Some(order) = media {
+        item[EXTRA]["media"] = json!(order);
+    }
+    Ok(Some(item))
+}
+
+/// What a message wants, if it is not for a chat model.
+fn order_of(item: &Value) -> Option<Order> {
+    serde_json::from_value(item[EXTRA]["media"].clone()).ok()
 }
 
 /// Makes sure that a conversation gets one answer at a time.
@@ -295,23 +425,97 @@ struct Turn {
     user: User,
     key: Secret,
     conversation: Conversation,
-    format: Format,
+    /// The list of llama-lb.
+    models: Value,
     items: Vec<Value>,
     events: Sender<Event>,
 }
 
 impl Turn {
-    /// The last event.
-    async fn run(mut self) -> Result<Event, Problem> {
-        let servers = self.app.tools.servers();
+    /// Lets a model make pictures or a video. Returns the last event.
+    async fn make(mut self, order: Order) -> Result<Event, Problem> {
+        let made = tokio::select! {
+            biased;
+            problem = self.stopped() => return Err(problem),
+            made = self.make_media(&order) => made?,
+        };
+        let files = self.keep(made.files).await;
+        let shown = json!({"files": files, "videos": made.videos});
+        let mut item = text_item("");
+        item[EXTRA] = shown.clone();
+        item[EXTRA]["model"] = order.model.into();
+        self.save(vec![item]).await?;
+        self.send("media", shown).await;
+        self.done(End::Finished).await
+    }
+
+    async fn make_media(&self, order: &Order) -> Result<Output, Problem> {
+        let asked = self.items.last().ok_or(Failure::BadRequest)?;
+        let prompt = text_of(asked);
+        let mut pictures = Vec::new();
+        for info in pictures::files_of(asked) {
+            let file = self.app.db.file(self.user.id, &info.id).await?;
+            pictures.push(file.ok_or(Failure::NotFound)?);
+        }
+        let made = match order.kind {
+            Kind::Image => {
+                let llama_lb = &self.app.llama_lb;
+                media::make_pictures(llama_lb, &self.key, order, &prompt, pictures)
+                    .await
+                    .map(|files| Output {
+                        files,
+                        ..Output::default()
+                    })
+            }
+            Kind::Video => {
+                let start = media::jobs::Start {
+                    user: self.user.clone(),
+                    key: self.key.clone(),
+                    conversation: self.conversation.id.clone(),
+                    order: order.clone(),
+                    prompt,
+                    first_frame: pictures.pop(),
+                };
+                media::jobs::start(&self.app, start).await.map(|id| Output {
+                    videos: vec![id],
+                    ..Output::default()
+                })
+            }
+        };
+        match made {
+            Ok(output) => Ok(output),
+            Err(error) => Err(self.refused(error).await),
+        }
+    }
+
+    async fn refused(&self, error: AskError) -> Problem {
+        match error {
+            AskError::Refused => auth::end_sessions(&self.app, &self.user).await.into(),
+            AskError::NotFound => Failure::ModelNotFound.into(),
+            AskError::Busy => Problem::new("model-busy"),
+            AskError::Other(message) => Problem::of_model(message),
+        }
+    }
+
+    /// Lets the model of the conversation answer. Returns the last event.
+    async fn run(mut self, format: Format) -> Result<Event, Problem> {
+        let model = media::find(&self.models, &self.conversation.model);
+        let can_see = model.is_some_and(|model| media::abilities(model).contains(&Ability::See));
+        let seen = if can_see {
+            pictures::load(&self.app.db, self.user.id, &self.items).await?
+        } else {
+            Seen::new()
+        };
+        let mut servers = self.app.tools.servers();
+        servers.extend(media::tools::server(&self.models));
         let tools = tools::switched_on(servers, &self.conversation.tools_off);
         for _ in 0..MAX_ROUNDS {
-            let mut reader = self.format.reader();
+            let mut reader = format.reader();
             // Whatever does not win is dropped, and with it the request to llama-lb.
             let end = tokio::select! {
                 biased;
                 problem = self.stopped() => Err(problem),
-                end = self.ask(&tools, &mut *reader) => end,
+                end = self.ask(format, &tools, &seen, &mut *reader) => end,
             };
             let mut items = reader.items();
             if !matches!(end, Ok(End::Finished)) {
@@ -352,21 +556,22 @@ impl Turn {
     }
 
     /// Gets one answer of the model.
-    async fn ask(&self, tools: &[Tool], reader: &mut dyn Reader) -> Result<End, Problem> {
+    async fn ask(
+        &self,
+        format: Format,
+        tools: &[Tool],
+        seen: &Seen,
+        reader: &mut dyn Reader,
+    ) -> Result<End, Problem> {
         let model = &self.conversation.model;
-        let (path, body) = self.format.request(model, &history(&self.items), tools);
+        let (path, body) = format.request(model, &history(&self.items, seen), tools);
         let asked = self
             .app
             .llama_lb
             .ask(&self.key, path, &self.conversation.id, &body);
         let mut response = match asked.await {
             Ok(response) => response,
-            Err(AskError::Refused) => {
-                return Err(auth::end_sessions(&self.app, &self.user).await.into());
-            }
-            Err(AskError::ModelNotFound) => return Err(Failure::ModelNotFound.into()),
-            Err(AskError::Busy) => return Err(Problem::new("model-busy")),
-            Err(AskError::Other(message)) => return Err(Problem::of_model(message)),
+            Err(error) => return Err(self.refused(error).await),
         };
         let mut splitter = Splitter::default();
         loop {
@@ -423,6 +628,7 @@ impl Turn {
             let Output {
                 text,
                 files,
+                videos,
                 is_error,
             } = tokio::select! {
                 biased;
@@ -434,15 +640,20 @@ impl Turn {
             };
             // First, so that the browser can load them as soon as it knows of them.
             let files = self.keep(files).await;
+            let mut extra = json!({"files": files, "is_error": is_error});
+            if !videos.is_empty() {
+                extra["videos"] = json!(videos);
+            }
             if !self.is_stopped() {
-                let shown =
-                    json!({"id": call.id, "output": text, "files": files, "is_error": is_error});
+                let mut shown = extra.clone();
+                shown["id"] = call.id.clone().into();
+                shown["output"] = text.clone().into();
                 self.send("tool_result", shown).await;
             }
             let mut item =
                 json!({"type": "function_call_output", "call_id": call.id, "output": text});
-            if is_error || !files.is_empty() {
-                item[EXTRA] = json!({"files": files, "is_error": is_error});
+            if is_error || !files.is_empty() || !videos.is_empty() {
+                item[EXTRA] = extra;
             }
             results.push(item);
         }
@@ -469,6 +680,17 @@ impl Turn {
             return Output::error(format!("There is no tool {:?}.", call.name));
         }
         match &call.parsed {
+            Ok(arguments) if media::tools::is_built_in(&call.name) => {
+                let context = media::tools::Context {
+                    app: &self.app,
+                    user: &self.user,
+                    key: &self.key,
+                    conversation: &self.conversation.id,
+                    models: &self.models,
+                    pictures: &pictures::all(&self.items),
+                };
+                context.call(&call.name, arguments.clone()).await
+            }
             Ok(arguments) => self.app.tools.call(&call.name, arguments.clone()).await,
             Err(error) => Output::error(format!(
                 "The tool did not run, because its arguments are not a JSON object: {error}. \
@@ -540,7 +762,8 @@ impl Call {
 }
 
 /// What the model gets to see of a conversation.
-fn history(items: &[Value]) -> Vec<Value> {
+fn history(items: &[Value], seen: &Seen) -> Vec<Value> {
+    let all = pictures::all(items);
     let turn = items.iter().rposition(is_from_user).unwrap_or_default();
     // Reasoning only matters while the model still works on the same message. After the last call,
     // it is from an answer that broke off.
@@ -551,21 +774,32 @@ fn history(items: &[Value]) -> Vec<Value> {
         if item["type"] == "reasoning" && !(turn..last_call).contains(&position) {
             continue;
         }
+        let mut item = item.clone();
+        pictures::explain(&mut item, &all, seen);
         // A message without an answer. Many chat templates want the roles to alternate.
         if let Some(last) = history
             .last_mut()
-            .filter(|last| is_from_user(last) && is_from_user(item))
+            .filter(|last| is_from_user(last) && is_from_user(&item))
         {
-            *last = user_item(&format!("{}\n\n{}", text_of(last), text_of(item)));
+            join(last, &item);
             continue;
-        }
-        let mut item = item.clone();
-        if let Some(fields) = item.as_object_mut() {
-            fields.remove(EXTRA);
         }
         history.push(item);
     }
     history
+}
+
+/// Makes one message of two. The text comes first, then all pictures.
+fn join(first: &mut Value, second: &Value) {
+    let mut joined = user_item(&format!("{}\n\n{}", text_of(first), text_of(second)));
+    for item in [&*first, second] {
+        let parts = item["content"].as_array().into_iter().flatten();
+        let pictures = parts.filter(|part| part["type"] == "input_image").cloned();
+        if let Some(content) = joined["content"].as_array_mut() {
+            content.extend(pictures);
+        }
+    }
+    *first = joined;
 }
 
 fn is_from_user(item: &Value) -> bool {

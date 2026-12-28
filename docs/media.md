@@ -1,0 +1,54 @@
+# Images and videos
+
+llama-chat gets images and videos from the models that llama-lb has for them, see [its documentation](https://github.com/vildibald/llama-lb/blob/main/docs/media.md). There is nothing to configure here. Every request uses the API key of the user, so the limits and the usage in llama-lb are those of the right person.
+
+There are two ways:
+
+- **The switch** Chat / Image / Video in the message box sends the text as it is to a model for images or videos. It shows only what the user has models for. The model of the conversation stays the same.
+- **In a chat**, the model calls the built-in [tools](tools.md) `make_image`, `edit_image` and `make_video`. The user can switch them off in the list of tools, under `media`. An MCP server cannot have that name.
+
+If the `/mcp` of llama-lb is in `mcp_servers`, remove it: its tools do the same, but with one key for everyone.
+
+## Pictures of the user
+
+A message can have 4 pictures, as PNG, JPEG or WebP, by button, paste or drag. **Use** below a picture attaches it to the next message, so it can be changed further. New ones can have 20 MB together. The page makes pictures smaller that have more than 2048 pixels on a side, and turns photos upright.
+
+| Sent to | Meaning of the pictures |
+|---|---|
+| Image model | They are changed, combined or upscaled. Upscalers need no text |
+| Video model | One picture, with which the video begins |
+| Chat model | It looks at them, if `/v1/models` lists `image` in its `input_modalities`. Any other model only learns that they are there, and can still use its tools on them |
+
+A chat model gets the 10 newest pictures that the user has attached, with 20 MB at most. **It does not see pictures that were made**, unless the user attaches them with **Use**. All pictures of a conversation are numbered for the model, which names them by number in its tools.
+
+## Videos
+
+A video takes minutes. llama-chat asks llama-lb for the state every two seconds, and stores the file as soon as it is done. That goes on when the page is closed, and after a restart of llama-chat. The conversation can be used meanwhile.
+
+A video is cancelled with its button, when its conversation is deleted and when its answer is replaced. If there is no video, `error` says why:
+
+| Code in `error` | Meaning |
+|---|---|
+| `cancelled` | By the user |
+| `model-failed` | The engine gave an error. `message` has its reason |
+| `video-lost` | The engine has restarted, llama-lb does not know the video any more, or the user got a new API key. Also if it is not done after a day |
+| `video-expired` | The engine had deleted the file before llama-chat could load it |
+| `video-too-large` | Over 200 MB |
+
+llama-lb does not tell the position in a queue. When all slots are taken, the user gets `model-busy`.
+
+## Storage
+
+Everything is stored in the database, like the [files of tools](tools.md#files), and makes it grow. There is no limit for each user.
+
+## API
+
+For the web page, with its session cookie.
+
+| Request | Meaning |
+|---|---|
+| `POST /api/conversations/{id}/messages` | With `media` or `pictures`, see [chat.md](chat.md#messages) |
+| `GET /api/models` | As in llama-lb, with `can` for each model: `chat`, `see`, `make_image`, `edit_image`, `make_video` |
+| `GET /api/videos/{id}` | `status` (`queued`, `running`, `done` or `failed`), `progress` in percent or null, `error`, `message`, and `file` when it is done |
+| `DELETE /api/videos/{id}` | Cancels a video |
+| `GET /api/files/{id}` | The content, also in parts (`Range`) |

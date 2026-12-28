@@ -19,6 +19,6 @@ For the web page, with its session cookie. Every request that changes something 
 | `PATCH /api/conversations/{id}` | Changes `title`, `model`, `tools_off` or several of them |
 | `DELETE /api/conversations/{id}` | Deletes one with everything in it |
 
-A title has at most 200 characters, and is empty until someone sets it or sends the first message. Items are messages, tool calls and their results, in the format of the input items of the Responses API. `tools_off` has the names of [servers and tools](tools.md) that are switched off. Times are Unix milliseconds.
+A title has at most 200 characters, and is empty until someone sets it or sends the first message. Items are messages, tool calls and their results, in the format of the input items of the Responses API. What only the page needs is in `llama_chat`, see [chat.md](chat.md). `tools_off` has the names of [servers and tools](tools.md) that are switched off. Times are Unix milliseconds.
 
 Errors look like `{"error": "not-found"}`. A conversation of another user is also just `not-found`.

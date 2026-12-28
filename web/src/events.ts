@@ -16,9 +16,15 @@ export type AnswerEvent =
         id: string;
         output: string;
         files: FileInfo[];
+        /** The ids of videos that are being made. */
+        videos?: string[];
         is_error: boolean;
       };
     }
+  /** The pictures that came with the message, as the server has stored them. */
+  | { name: "question"; data: { files: FileInfo[] } }
+  /** From a model for pictures or videos. */
+  | { name: "media"; data: { files: FileInfo[]; videos: string[] } }
   | { name: "done"; data: { conversation: Summary; cut_off: boolean } }
   | { name: "error"; data: { error: string; message?: string } };
 

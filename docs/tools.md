@@ -10,13 +10,15 @@ mcp_servers:
       Authorization: Bearer ${MCP_DOCS_KEY}
 ```
 
-This one makes [Office documents](documents.md) and is a part of llama-chat. The settings are in [configuration.md](configuration.md).
+The server `docs` makes [Office documents](documents.md) and is a part of llama-chat. The settings are in [configuration.md](configuration.md).
+
+There are also built-in tools for [images and videos](media.md), if the user has models for them.
 
 ## Before you add a server
 
 - **Tools run without asking.** Users see each call in the chat, can stop the answer and can switch tools off. So only add servers whose tools every user may run.
 - **Results are untrusted.** A web page or document that a tool reads can try to make the model call other tools. Be careful with a server that reads foreign content next to one that can change or send something.
-- **All users share the headers.** The server cannot tell them apart. With the [`/mcp` of llama-lb](https://github.com/vildibald/llama-lb/blob/main/docs/mcp.md), everything counts for the one API key in the config.
+- **All users share the headers.** The server cannot tell them apart. Do not add the `/mcp` of llama-lb: everything would count for the one API key in the config, and the [built-in tools](media.md) do the same.
 - **Many tools make every request longer**, and small models choose worse between them.
 - **Some engines refuse tools**, for example vLLM without `--enable-auto-tool-choice`. Then messages fail with the reason of the engine, until the user switches the tools off in the conversation.
 
@@ -32,7 +34,7 @@ A call that fails or takes longer than `timeout_secs` ends with an error that th
 - Schemas of the arguments are simplified, because local models know only a part of the standard: references are filled in, and what refers to itself accepts anything.
 - The grammar that llama.cpp makes for Gemma can lose fields in lists of different objects, although the model wrote them. For a server of your own: give each kind of object a required field that the others do not have, avoid optional fields, and put an example into the description.
 - Text of a result, up to 100,000 characters. Structured data only if there is no other content.
-- Pictures and other files only as a note with name, type and size. **The model cannot look at them.**
+- Pictures and other files only as a note with name, type and size. **The model cannot look at them**, unless the user attaches a picture to a message.
 
 ## Files
 
@@ -40,7 +42,7 @@ Pictures, sound and other binary content of a result are stored in the database,
 
 A server sends a file with a name as an embedded resource with a `blob`. The name is the last part of its `uri`, such as `file:///report.xlsx`. One result can have 64 MiB, in which files are base64. There is no limit for each user.
 
-Only the owner of the conversation can load a file. PNG, JPEG, WebP and GIF are shown. Everything else, also SVG and HTML, is only a download, because it could contain scripts.
+Only the owner of the conversation can load a file. PNG, JPEG, WebP, GIF, MP4 and WebM are shown. Everything else, also SVG and HTML, is only a download, because it could contain scripts.
 
 ## API
 

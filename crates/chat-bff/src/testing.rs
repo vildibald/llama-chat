@@ -10,7 +10,7 @@ use axum::Router;
 use tempfile::TempDir;
 use tokio::net::TcpListener;
 
-pub use llama_lb::{KEY, LlamaLbMock, Reply, TOKEN, Then};
+pub use llama_lb::{KEY, LlamaLbMock, Made, Reply, TOKEN, Then};
 pub use mcp::McpMock;
 pub use provider::ProviderMock;
 
@@ -34,11 +34,18 @@ pub fn secret(byte: u8) -> Secret {
 
 pub async fn app(edit: impl FnOnce(&mut Config)) -> TestApp {
     let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(&dir.path().join("test.sqlite")).await.unwrap();
+    TestApp {
+        app: app_with(db, edit),
+        _dir: dir,
+    }
+}
+
+/// With the database of another one.
+pub fn app_with(db: Db, edit: impl FnOnce(&mut Config)) -> Arc<App> {
     let mut config = Config {
         server: Server::default(),
-        database: Database {
-            path: dir.path().join("test.sqlite"),
-        },
+        database: Database::default(),
         security: Security {
             secret: secret(1),
             session_hours: 12,
@@ -51,11 +58,7 @@ pub async fn app(edit: impl FnOnce(&mut Config)) -> TestApp {
     };
     edit(&mut config);
     assert_eq!(config.problems(), Vec::<String>::new());
-    let db = Db::open(&config.database.path).await.unwrap();
-    TestApp {
-        app: Arc::new(App::new(&config, db).unwrap()),
-        _dir: dir,
-    }
+    Arc::new(App::new(&config, db).unwrap())
 }
 
 /// Runs a server until the test ends, and returns its address.

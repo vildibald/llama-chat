@@ -1,12 +1,17 @@
-//! What the model can call, and `GET /api/tools`. The tools come from [`crate::mcp`].
+//! What the model can call, and `GET /api/tools`. The tools come from [`crate::mcp`], and those for
+//! pictures and videos from [`crate::media`].
 
 use std::{pin::Pin, sync::Arc};
 
-use axum::{Json, Router, extract::State, middleware, routing::get};
+use axum::{Extension, Json, Router, extract::State, middleware, routing::get};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use crate::{auth, state::App};
+use crate::{
+    auth::{self, Session},
+    keys, media,
+    state::App,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Tool {
@@ -42,6 +47,8 @@ pub struct Output {
     pub text: String,
     /// Only for the user.
     pub files: Vec<File>,
+    /// The ids of videos that are being made.
+    pub videos: Vec<String>,
     pub is_error: bool,
 }
 
@@ -50,6 +57,7 @@ impl Output {
         Self {
             text: text.into(),
             files: Vec::new(),
+            videos: Vec::new(),
             is_error: true,
         }
     }
@@ -83,6 +91,16 @@ pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
         .layer(middleware::from_fn(auth::guard))
 }
 
-async fn list(State(app): State<Arc<App>>) -> Json<Value> {
-    Json(json!({"servers": app.tools.servers()}))
+async fn list(
+    State(app): State<Arc<App>>,
+    Extension(Session { user, .. }): Extension<Session>,
+) -> Json<Value> {
+    let mut servers = app.tools.servers();
+    // Without llama-lb, the list of the models already fails with a reason.
+    if let Some(key) = keys::of(&app, &user)
+        && let Ok(models) = app.llama_lb.models(&key).await
+    {
+        servers.extend(media::tools::server(&models));
+    }
+    Json(json!({"servers": servers}))
 }

@@ -1,5 +1,13 @@
-import { readEvents, type AnswerEvent, type Summary } from "./events";
+import {
+  readEvents,
+  type AnswerEvent,
+  type FileInfo,
+  type Summary,
+} from "./events";
 import type { Item } from "./items";
+import type { Model, Order } from "./models";
+
+export { fileUrl } from "./items";
 
 /** An error answer of the server, with a code from `Failure` in auth.rs or `Problem` in chat.rs. */
 export class ApiError extends Error {
@@ -31,18 +39,30 @@ const texts: Record<string, string> = {
   "too-many-steps":
     "The model used its tools too often without an answer. Try again to let it go on.",
   stopped: "The server has stopped the answer.",
+  "too-large": "The pictures are too large together.",
+  "not-a-picture": "Only PNG, JPEG and WebP pictures can be attached.",
+  // Of videos.
+  cancelled: "The video was cancelled.",
+  "video-lost": "The video was lost while it was being made. Try again.",
+  "video-expired": "The file of the video was not available any more.",
+  "video-too-large": "The video is too large to be stored.",
   // Not from the server.
+  "too-many-pictures": "A message can have 4 pictures.",
   connection: "The connection broke off.",
   "not-logged-in": "Your session has ended. Log in again.",
 };
 
 export function explain(error: unknown): string {
-  const code = error instanceof ApiError ? error.code : "";
+  return explainCode(error instanceof ApiError ? error.code : "");
+}
+
+export function explainCode(code: string): string {
   return texts[code] ?? "Something went wrong. Try again.";
 }
 
 interface Sent {
   method?: "POST" | "PATCH" | "DELETE";
+  /** Sent as JSON, unless it is a form. */
   body?: unknown;
   signal?: AbortSignal;
 }
@@ -54,13 +74,15 @@ async function request(path: string, sent: Sent = {}): Promise<Response> {
     // Other sites cannot send this, see `guard` in auth.rs.
     headers["X-Requested-With"] = "llama-chat";
   }
-  if (body !== undefined) {
+  const isForm = body instanceof FormData;
+  // The browser writes the type of a form.
+  if (body !== undefined && !isForm) {
     headers["Content-Type"] = "application/json";
   }
   const response = await fetch(path, {
     method: method ?? "GET",
     headers,
-    body: body === undefined ? null : JSON.stringify(body),
+    body: body === undefined ? null : isForm ? body : JSON.stringify(body),
     signal: signal ?? null,
   });
   if (!response.ok) {
@@ -99,15 +121,11 @@ export async function getUser(): Promise<User | null> {
   }
 }
 
-/** The names of the models that write text. */
-export async function getModels(): Promise<string[]> {
+export async function getModels(): Promise<Model[]> {
   const list = (await (await request("/api/models")).json()) as {
-    data: { id: string; output_modalities?: string[] }[];
+    data: Model[];
   };
-  const models = list.data.filter(
-    (model) => model.output_modalities?.includes("text") ?? true,
-  );
-  return models.map((model) => model.id);
+  return list.data;
 }
 
 export interface ToolServer {
@@ -124,8 +142,27 @@ export async function getTools(): Promise<ToolServer[]> {
   return list.servers;
 }
 
-export const fileUrl = (id: string): string =>
-  `/api/files/${encodeURIComponent(id)}`;
+/** See `Video` in db/videos.rs. */
+export interface Video {
+  id: string;
+  model: string;
+  status: "queued" | "running" | "done" | "failed";
+  /** In percent, if the engine tells it. */
+  progress: number | null;
+  error: string | null;
+  message: string | null;
+  file: FileInfo | null;
+}
+
+const videoAt = (id: string): string => `/api/videos/${encodeURIComponent(id)}`;
+
+export async function getVideo(id: string): Promise<Video> {
+  return (await (await request(videoAt(id))).json()) as Video;
+}
+
+export async function cancelVideo(id: string): Promise<void> {
+  await request(videoAt(id), { method: "DELETE" });
+}
 
 export async function login(username: string, password: string): Promise<void> {
   const body = { username, password };
@@ -178,7 +215,32 @@ export async function deleteConversation(id: string): Promise<void> {
 }
 
 /** What to answer: a new message, the last one, or the last one again in place of its answer. */
-export type Question = { text: string } | { again: true } | object;
+export type Question = NewMessage | { again: true } | Record<string, never>;
+
+export interface NewMessage {
+  text: string;
+  /** The ids of pictures that the server has already. */
+  pictures: string[];
+  media?: Order;
+  files: File[];
+}
+
+/** Files make a message a form. */
+function toBody(question: Question): unknown {
+  if (!("files" in question)) {
+    return question;
+  }
+  const { files, ...message } = question;
+  if (files.length === 0) {
+    return message;
+  }
+  const form = new FormData();
+  form.append("message", JSON.stringify(message));
+  for (const file of files) {
+    form.append("file", file);
+  }
+  return form;
+}
 
 /** How long the server may need to save an answer that was stopped just before. */
 const PATIENCE = [100, 200, 300, 500];
@@ -186,12 +248,13 @@ const PATIENCE = [100, 200, 300, 500];
 /** Resolves when the answer begins. */
 export async function ask(
   id: string,
-  body: Question,
+  question: Question,
   signal: AbortSignal,
 ): Promise<AsyncGenerator<AnswerEvent>> {
   const waits = [...PATIENCE];
   for (;;) {
     try {
+      const body = toBody(question);
       const sent: Sent = { method: "POST", body, signal };
       const response = await request(`${at(id)}/messages`, sent);
       if (!response.body) {

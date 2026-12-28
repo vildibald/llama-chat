@@ -1,30 +1,4 @@
-import { expect, test as base, type Page } from "@playwright/test";
-
-/** Logged in as a user that no other test has. */
-const test = base.extend<{ user: string }>({
-  user: [
-    async ({ page }, use, info) => {
-      const user = `u-${info.testId}-${info.retry}`;
-      await page.goto("/");
-      await page.getByLabel("Username").fill(user);
-      await page.getByLabel("Password").fill("right");
-      await page.getByRole("button", { name: "Log in" }).click();
-      await expect(page.getByLabel("Message", { exact: true })).toBeVisible();
-      await use(user);
-    },
-    { auto: true },
-  ],
-});
-
-const answers = (page: Page) => page.getByRole("article", { name: "Answer" });
-const list = (page: Page) =>
-  page.getByRole("navigation", { name: "Conversations" });
-const stop = (page: Page) => page.getByRole("button", { name: "Stop" });
-
-async function say(page: Page, text: string): Promise<void> {
-  await page.getByLabel("Message", { exact: true }).fill(text);
-  await page.keyboard.press("Enter");
-}
+import { answers, expect, list, say, stop, test } from "./setup.ts";
 
 test("a conversation from login to logout", async ({ page, user }) => {
   const bodies: Promise<string>[] = [];
@@ -256,19 +230,22 @@ test("switches tools off", async ({ page }) => {
   const button = page.getByRole("button", { name: /^Tools/ });
   const tools = page.getByRole("group", { name: "Tools" });
   const toggle = (name: string) => tools.getByRole("checkbox", { name });
-  await expect(button).toHaveAccessibleName("Tools, 3 on");
+  await expect(button).toHaveAccessibleName("Tools, 6 on");
   await button.click();
   await expect(tools).toContainText("gone not reachable");
   await toggle("draw").uncheck();
   await page.keyboard.press("Escape");
   await expect(tools).toBeHidden();
   await say(page, "tools");
-  await expect(answers(page)).toContainText("has docs__report docs__fail.");
+  await expect(answers(page)).toContainText(
+    "has docs__report docs__fail media__make_image media__edit_image media__make_video.",
+  );
 
   await page.reload();
-  await expect(button).toHaveAccessibleName("Tools, 2 on");
+  await expect(button).toHaveAccessibleName("Tools, 5 on");
   await button.click();
   await toggle("docs").uncheck();
+  await toggle("media").uncheck();
   await expect(toggle("report")).toBeDisabled();
   await page.getByLabel("Message", { exact: true }).click();
   await expect(tools).toBeHidden();
@@ -276,7 +253,7 @@ test("switches tools off", async ({ page }) => {
   await expect(answers(page).last()).toContainText("has nothing.");
   // A new conversation has all of them.
   await list(page).getByRole("link", { name: "New chat" }).click();
-  await expect(button).toHaveAccessibleName("Tools, 3 on");
+  await expect(button).toHaveAccessibleName("Tools, 6 on");
 });
 
 test("a lost session leads to the login", async ({ page, context }) => {
