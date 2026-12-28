@@ -49,10 +49,13 @@ pub enum Failure {
     /// It does not exist, or belongs to someone else.
     NotFound,
     BadRequest,
+    /// The conversation gets an answer already.
+    Answering,
+    ModelNotFound,
 }
 
 impl Failure {
-    const fn code(self) -> &'static str {
+    pub const fn code(self) -> &'static str {
         match self {
             Self::Unavailable => "unavailable",
             Self::Failed => "failed",
@@ -68,6 +71,8 @@ impl Failure {
             Self::MissingHeader => "missing-header",
             Self::NotFound => "not-found",
             Self::BadRequest => "bad-request",
+            Self::Answering => "answering",
+            Self::ModelNotFound => "model-not-found",
         }
     }
 
@@ -77,7 +82,8 @@ impl Failure {
             Self::Failed | Self::Expired | Self::WrongPassword | Self::NotLoggedIn => {
                 StatusCode::UNAUTHORIZED
             }
-            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::NotFound | Self::ModelNotFound => StatusCode::NOT_FOUND,
+            Self::Answering => StatusCode::CONFLICT,
             Self::BadRequest => StatusCode::BAD_REQUEST,
             Self::TooManyAttempts => StatusCode::TOO_MANY_REQUESTS,
             Self::NoRole

@@ -125,6 +125,20 @@ impl Db {
         .context("changing a conversation")
     }
 
+    /// Sets the title of a conversation that has none.
+    pub(crate) async fn set_first_title(&self, user: i64, id: &str, title: &str) -> Result<()> {
+        sqlx::query(
+            "UPDATE conversations SET title = ? WHERE user_id = ? AND id = ? AND title = ''",
+        )
+        .bind(title)
+        .bind(user)
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .context("saving the title of a conversation")?;
+        Ok(())
+    }
+
     /// Whether there was such a conversation. Its items go with it.
     pub(crate) async fn delete_conversation(&self, user: i64, id: &str) -> Result<bool> {
         let deleted = sqlx::query("DELETE FROM conversations WHERE user_id = ? AND id = ?")
@@ -138,11 +152,7 @@ impl Db {
 
     /// Adds items at the end, all or none. False when the conversation is gone, for example because
     /// the user deleted it during an answer.
-    ///
-    /// # Errors
-    ///
-    /// When the database does not work.
-    pub async fn append_items(&self, user: i64, id: &str, items: &[Value]) -> Result<bool> {
+    pub(crate) async fn append_items(&self, user: i64, id: &str, items: &[Value]) -> Result<bool> {
         let now = now_ms();
         let mut tx = self.pool.begin().await.context("saving items")?;
         // First, so that the transaction begins with a write and waits for others.

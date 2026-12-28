@@ -21,6 +21,6 @@ Without the same `security.secret`, the API keys in the database cannot be read 
 
 ## Commands
 
-- `chat-bff serve` runs the server. It updates the database schema first, and stops on SIGTERM or Ctrl-C after running requests are finished.
+- `chat-bff serve` runs the server. It updates the database schema first, and stops on SIGTERM or Ctrl-C after running requests are finished. Running answers of models are stopped, and what they have so far is saved.
 - `chat-bff config check` reports what is wrong with the config, or prints it with defaults filled in and secrets masked.
 - `chat-bff healthcheck` succeeds when the server on this machine answers `GET /healthz`.

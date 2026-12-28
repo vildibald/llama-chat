@@ -15,9 +15,10 @@ For the web page, with its session cookie. Every request that changes something 
 | `GET /api/conversations` | The conversations of the user, the most recently active first. 50 at a time: `next` is the value of `?after=` for the next page, or null |
 | `POST /api/conversations` | Creates one, from `model` and optionally `title` |
 | `GET /api/conversations/{id}` | One with its `items` |
+| `POST /api/conversations/{id}/messages` | Sends a message to the model, see [chat.md](chat.md) |
 | `PATCH /api/conversations/{id}` | Changes `title`, `model` or both |
 | `DELETE /api/conversations/{id}` | Deletes one with everything in it |
 
-A title has at most 200 characters, and is empty until someone sets it. Items are messages, tool calls and their results, in the format of the input items of the Responses API. Times are Unix milliseconds.
+A title has at most 200 characters, and is empty until someone sets it or sends the first message. Items are messages, tool calls and their results, in the format of the input items of the Responses API. Times are Unix milliseconds.
 
 Errors look like `{"error": "not-found"}`. A conversation of another user is also just `not-found`.

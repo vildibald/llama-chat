@@ -1,4 +1,4 @@
-/** An error answer of the server, with a code from `Failure` in auth.rs. */
+/** An error answer of the server, with a code from `Failure` in auth.rs or `Problem` in chat.rs. */
 export class ApiError extends Error {
   constructor(readonly code: string) {
     super(code);
@@ -6,7 +6,7 @@ export class ApiError extends Error {
 }
 
 const texts: Record<string, string> = {
-  unavailable: "The login does not work right now. Try again later.",
+  unavailable: "This does not work right now. Try again later.",
   failed: "The single sign-on failed. Try again.",
   expired: "The login took too long. Try again.",
   "wrong-password": "The username or the password is wrong.",
@@ -20,6 +20,14 @@ const texts: Record<string, string> = {
     "Your API key “llama-chat” is disabled in llama-lb. Enable it there, or ask an admin.",
   "not-found": "This does not exist any more.",
   "bad-request": "The server did not accept this input.",
+  answering: "The model is still answering. Wait, or stop it first.",
+  "model-not-found":
+    "The model does not exist any more, or you may not use it. Choose another one.",
+  "model-busy": "All models are busy. Try again shortly.",
+  "model-failed": "The model could not answer.",
+  "too-many-steps":
+    "The model used its tools too often without an answer. Try again to let it go on.",
+  stopped: "The answer was stopped.",
   "not-logged-in": "Your session has ended. Log in again.",
 };
 

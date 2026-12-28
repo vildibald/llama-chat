@@ -2,6 +2,7 @@
 //! API keys never reach the browser.
 
 mod auth;
+mod chat;
 pub mod cli;
 pub mod config;
 mod conversations;
@@ -14,7 +15,9 @@ mod logging;
 mod models;
 mod oidc;
 pub mod server;
+mod sse;
 mod state;
 #[cfg(test)]
 mod testing;
+mod tools;
 mod web;

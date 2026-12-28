@@ -11,12 +11,18 @@ use crate::{auth::Failure, config::Secret};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 
+/// How long a stream may be silent. llama-lb gives up on a backend after 10 minutes by default, and
+/// its error says more.
+const SILENCE: Duration = Duration::from_mins(11);
+
 /// The name of the API keys that this server makes.
 const KEY_NAME: &str = "llama-chat";
 
 pub struct LlamaLb {
     url: String,
     http: reqwest::Client,
+    /// For answers of models, which can take as long as they need.
+    streams: reqwest::Client,
 }
 
 /// A user of llama-lb.
@@ -50,6 +56,18 @@ pub enum KeyError {
     Other(anyhow::Error),
 }
 
+/// Why a model gives no answer.
+#[derive(Debug)]
+pub enum AskError {
+    /// llama-lb does not take the key any more.
+    Refused,
+    ModelNotFound,
+    /// All slots are in use.
+    Busy,
+    /// With the message of llama-lb or the engine, which can be empty.
+    Other(String),
+}
+
 impl LlamaLb {
     pub fn new(url: &str) -> Result<Self> {
         Ok(Self {
@@ -60,6 +78,12 @@ impl LlamaLb {
                 .redirect(Policy::none())
                 .build()
                 .context("creating the HTTP client for llama-lb")?,
+            streams: reqwest::Client::builder()
+                .connect_timeout(TIMEOUT)
+                .read_timeout(SILENCE)
+                .redirect(Policy::none())
+                .build()
+                .context("creating the HTTP client for answers")?,
         })
     }
 
@@ -164,6 +188,37 @@ impl LlamaLb {
             StatusCode::OK => Ok(read(response).await?),
             StatusCode::UNAUTHORIZED => Err(KeyError::Refused),
             _ => Err(unexpected(response).await.into()),
+        }
+    }
+
+    /// Asks a model. With the id of the conversation, llama-lb stays with the backend that knows it.
+    pub async fn ask(
+        &self,
+        key: &Secret,
+        path: &str,
+        conversation: &str,
+        body: &Value,
+    ) -> Result<Response, AskError> {
+        let request = self.streams.post(self.at(path)).bearer_auth(key.expose());
+        let request = request
+            .header("x-session-affinity", conversation)
+            .json(body);
+        let response = send(request).await.map_err(|error| {
+            tracing::error!("{error:#}");
+            AskError::Other(String::new())
+        })?;
+        match response.status() {
+            status if status.is_success() => Ok(response),
+            StatusCode::UNAUTHORIZED => Err(AskError::Refused),
+            StatusCode::NOT_FOUND => Err(AskError::ModelNotFound),
+            StatusCode::TOO_MANY_REQUESTS => Err(AskError::Busy),
+            status => {
+                let text = response.text().await.unwrap_or_default();
+                let body: Value = serde_json::from_str(&text).unwrap_or_default();
+                let message = body["error"]["message"].as_str().unwrap_or_default();
+                tracing::warn!("llama-lb answered {path} with {status}: {message}");
+                Err(AskError::Other(message.to_owned()))
+            }
         }
     }
 

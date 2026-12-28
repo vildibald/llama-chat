@@ -1,0 +1,746 @@
+use std::sync::Mutex;
+
+use axum::http::StatusCode;
+use reqwest::Client;
+use tokio::{sync::Notify, time::timeout};
+
+use super::{completions::Completions, responses::Responses, *};
+use crate::{
+    config::Secret,
+    db::now_ms,
+    testing::{self, LlamaLbMock, Reply, TOKEN, TestApp, Then},
+    tools::{self, Tools},
+};
+
+const FORMATS: [Format; 2] = [Format::Responses, Format::Completions];
+
+/// Adds numbers, fails or never ends.
+#[derive(Default)]
+struct Stub {
+    calls: Arc<Mutex<Vec<(String, Value)>>>,
+    /// `wait` was called.
+    waiting: Arc<Notify>,
+    /// `wait` was cancelled.
+    cancelled: Arc<Notify>,
+}
+
+struct OnDrop(Arc<Notify>);
+
+impl Drop for OnDrop {
+    fn drop(&mut self) {
+        self.0.notify_one();
+    }
+}
+
+impl Tools for Stub {
+    fn list(&self) -> Vec<Tool> {
+        let tool = |name: &str| Tool {
+            name: name.into(),
+            description: format!("does {name}"),
+            parameters: json!({"type": "object"}),
+        };
+        ["add", "fail", "wait"].map(tool).into()
+    }
+
+    fn call<'a>(&'a self, name: &'a str, arguments: Map<String, Value>) -> tools::Call<'a> {
+        let sum: i64 = arguments.values().filter_map(Value::as_i64).sum();
+        let call = (name.to_owned(), arguments.into());
+        self.calls.lock().unwrap().push(call);
+        Box::pin(async move {
+            match name {
+                "add" => Output {
+                    text: sum.to_string(),
+                    is_error: false,
+                },
+                "wait" => {
+                    let _cancelled = OnDrop(Arc::clone(&self.cancelled));
+                    self.waiting.notify_one();
+                    std::future::pending().await
+                }
+                _ => Output::error("it broke"),
+            }
+        })
+    }
+}
+
+struct Setup {
+    llama_lb: LlamaLbMock,
+    app: TestApp,
+    url: String,
+    http: Client,
+    user: i64,
+    chat: String,
+}
+
+type Events = Vec<(String, Value)>;
+
+impl Setup {
+    /// With a conversation of ana, whose model has the format.
+    async fn new(format: Format) -> Self {
+        Self::with_tools(format, NONE).await
+    }
+
+    async fn with_tools(format: Format, tools: Option<Stub>) -> Self {
+        let llama_lb = LlamaLbMock::start().await;
+        let api = match format {
+            Format::Responses => json!(["openai", "responses"]),
+            Format::Completions => json!(["openai"]),
+        };
+        llama_lb.lock().models = Some(json!({"data": [{"id": "other"}, {"id": "m", "api": api}]}));
+        let mut app = testing::app(|config| config.llama_lb.url.clone_from(&llama_lb.url)).await;
+        if let Some(tools) = tools {
+            Arc::get_mut(&mut app.app).unwrap().tools = Box::new(tools);
+        }
+        let db = &app.app.db;
+        let mut user = 0;
+        for (id, name) in [(2, "ben"), (1, "ana")] {
+            user = db.ensure_user(id, name).await.unwrap();
+            db.add_session(name, user, now_ms() + 60_000).await.unwrap();
+        }
+        let token = Secret::new(TOKEN.to_owned());
+        keys::provision(&app.app, &token, user).await.unwrap();
+        let chat = db.add_conversation(user, "", "m").await.unwrap().id;
+        let url = testing::start(&app).await;
+        Self {
+            llama_lb,
+            app,
+            url,
+            http: Client::new(),
+            user,
+            chat,
+        }
+    }
+
+    fn reply(&self, body: String) {
+        self.reply_with(StatusCode::OK, body, Then::End);
+    }
+
+    fn reply_with(&self, status: StatusCode, body: String, then: Then) {
+        let reply = Reply { status, body, then };
+        self.llama_lb.lock().replies.push_back(reply);
+    }
+
+    async fn post(&self, who: &str, body: &Value) -> reqwest::Response {
+        let url = format!("{}/api/conversations/{}/messages", self.url, self.chat);
+        let request = self.http.post(url).json(body);
+        let request = request
+            .header("cookie", format!("llama_chat_session={who}"))
+            .header("x-requested-with", "llama-chat");
+        request.send().await.unwrap()
+    }
+
+    /// Sends a message and waits for the last event.
+    async fn send(&self, body: Value) -> Events {
+        let response = self.post("ana", &body).await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.headers()["content-type"], "text/event-stream");
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert_eq!(response.headers()["x-accel-buffering"], "no");
+        let text = timeout(Duration::from_secs(10), response.text()).await;
+        parse(&text.expect("the stream does not end").unwrap())
+    }
+
+    async fn say(&self, text: &str) -> Events {
+        self.send(json!({"text": text})).await
+    }
+
+    async fn refused(&self, who: &str, body: Value) -> (u16, String) {
+        let response = self.post(who, &body).await;
+        let status = response.status().as_u16();
+        let body: Value = response.json().await.unwrap();
+        (status, body["error"].as_str().unwrap().to_owned())
+    }
+
+    async fn items(&self) -> Vec<Value> {
+        self.app.app.db.items(self.user, &self.chat).await.unwrap()
+    }
+
+    /// Waits until no answer is running.
+    async fn settled(&self) {
+        let is_settled = async {
+            while !Lock::all(&self.app.app).is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let settled = timeout(Duration::from_secs(5), is_settled).await;
+        settled.expect("the answer does not stop");
+    }
+
+    /// What was sent to the model as input or messages.
+    fn asked(&self, at: usize) -> Value {
+        let body = self.llama_lb.lock().asked[at].body.clone();
+        let field = if body["input"].is_null() {
+            "messages"
+        } else {
+            "input"
+        };
+        body[field].clone()
+    }
+}
+
+const NONE: Option<Stub> = None;
+
+fn parse(stream: &str) -> Events {
+    let mut splitter = Splitter::default();
+    let events = splitter.push(stream.as_bytes()).into_iter();
+    let events = events.filter_map(|event| {
+        let data = serde_json::from_str(&data(&event)?).unwrap();
+        let text = String::from_utf8(event).unwrap();
+        let name = text.lines().find_map(|line| line.strip_prefix("event: "));
+        Some((name.unwrap().to_owned(), data))
+    });
+    events.collect()
+}
+
+fn names(events: &Events) -> Vec<&str> {
+    events.iter().map(|(name, _)| name.as_str()).collect()
+}
+
+fn joined(events: &Events, name: &str) -> String {
+    let events = events.iter().filter(|(found, _)| found == name);
+    events
+        .map(|(_, data)| data["delta"].as_str().unwrap())
+        .collect()
+}
+
+fn sse(events: &[Value]) -> String {
+    let events = events.iter().map(|event| format!("data: {event}\n\n"));
+    events.collect::<Vec<_>>().concat()
+}
+
+/// The beginning of an answer, in two pieces.
+fn partly(format: Format, text: &str) -> String {
+    let half = text.floor_char_boundary(text.len() / 2);
+    let halves = [&text[..half], &text[half..]];
+    sse(&match format {
+        Format::Responses => halves.map(|delta| {
+            json!({"type": "response.output_text.delta", "output_index": 1, "delta": delta})
+        }),
+        Format::Completions => {
+            halves.map(|delta| json!({"choices": [{"index": 0, "delta": {"content": delta}}]}))
+        }
+    })
+}
+
+/// A complete answer.
+fn said(format: Format, text: &str) -> String {
+    let end = match format {
+        Format::Responses => sse(&[
+            json!({"type": "response.completed", "response": {"output": [
+                {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "", "content":
+                    [{"type": "reasoning_text", "text": "Hm."}], "status": "completed"},
+                {"type": "message", "id": "msg_1", "role": "assistant", "status": "completed",
+                    "content": [{"type": "output_text", "text": text, "annotations": []}]},
+            ]}}),
+        ]),
+        Format::Completions => {
+            sse(&[
+                json!({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
+                json!({"choices": [], "usage": {"total_tokens": 9}}),
+            ]) + "data: [DONE]\n\n"
+        }
+    };
+    thought(format) + &partly(format, text) + &end
+}
+
+fn thought(format: Format) -> String {
+    sse(&[match format {
+        Format::Responses => {
+            json!({"type": "response.reasoning_text.delta", "output_index": 0, "delta": "Hm."})
+        }
+        Format::Completions => json!({"choices": [{"delta": {"reasoning_content": "Hm."}}]}),
+    }])
+}
+
+/// An answer that calls tools, each given by its name and its arguments.
+fn called(format: Format, calls: &[(&str, &str)]) -> String {
+    let calls = calls.iter().enumerate();
+    let end = match format {
+        Format::Responses => {
+            let calls = calls.map(|(i, (name, arguments))| {
+                json!({"type": "function_call", "id": format!("fc_{i}"), "status": "completed",
+                    "call_id": format!("c{i}"), "name": name, "arguments": arguments})
+            });
+            let reasoning = reasoning_item("Hm.");
+            let output: Vec<_> = std::iter::once(reasoning).chain(calls).collect();
+            sse(&[json!({"type": "response.completed", "response": {"output": output}})])
+        }
+        Format::Completions => {
+            let mut chunks = Vec::new();
+            for (i, (name, arguments)) in calls {
+                let half = arguments.len() / 2;
+                for call in [
+                    json!({"index": i, "id": format!("c{i}"), "type": "function",
+                        "function": {"name": name, "arguments": arguments[..half]}}),
+                    json!({"index": i, "function": {"arguments": arguments[half..]}}),
+                ] {
+                    chunks.push(json!({"choices": [{"delta": {"tool_calls": [call]}}]}));
+                }
+            }
+            chunks.push(json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}));
+            sse(&chunks)
+        }
+    };
+    thought(format) + &end
+}
+
+fn result(id: &str, output: &str) -> Value {
+    json!({"type": "function_call_output", "call_id": id, "output": output})
+}
+
+#[tokio::test]
+async fn streams_an_answer_and_remembers_it() {
+    for format in FORMATS {
+        let setup = Setup::new(format).await;
+        setup.reply(said(format, "Grüß dich 🦙!"));
+        let events = setup.say("  Hi\nthere ").await;
+        assert_eq!(names(&events), ["reasoning", "text", "text", "done"]);
+        assert_eq!(joined(&events, "reasoning"), "Hm.");
+        assert_eq!(joined(&events, "text"), "Grüß dich 🦙!");
+        let done = &events[3].1;
+        assert_eq!(done["cut_off"], false);
+        assert_eq!(done["conversation"]["title"], "Hi");
+        assert_eq!(
+            setup.items().await,
+            [
+                user_item("Hi\nthere"),
+                reasoning_item("Hm."),
+                text_item("Grüß dich 🦙!"),
+            ]
+        );
+
+        setup.reply(said(format, "Yes."));
+        let events = setup.say("Again?").await;
+        assert_eq!(events.last().unwrap().1["conversation"]["title"], "Hi");
+        let expected = match format {
+            Format::Responses => json!([
+                user_item("Hi\nthere"),
+                text_item("Grüß dich 🦙!"),
+                user_item("Again?"),
+            ]),
+            Format::Completions => json!([
+                {"role": "user", "content": "Hi\nthere"},
+                {"role": "assistant", "content": "Grüß dich 🦙!"},
+                {"role": "user", "content": "Again?"},
+            ]),
+        };
+        assert_eq!(setup.asked(1), expected);
+        let inner = setup.llama_lb.lock();
+        let asked = &inner.asked[1];
+        assert_eq!(asked.session, setup.chat);
+        assert_eq!(asked.body["model"], "m");
+        assert_eq!(asked.body["stream"], true);
+        assert_eq!(asked.body.get("tools"), None);
+        match format {
+            Format::Responses => {
+                assert_eq!(asked.path, "/v1/responses");
+                assert_eq!(asked.body["store"], false);
+            }
+            Format::Completions => assert_eq!(asked.path, "/v1/chat/completions"),
+        }
+        drop(inner);
+    }
+}
+
+#[tokio::test]
+async fn runs_tools_until_the_model_answers() {
+    for format in FORMATS {
+        let stub = Stub::default();
+        let calls = Arc::clone(&stub.calls);
+        let setup = Setup::with_tools(format, Some(stub)).await;
+        let two = [("add", r#"{"a":1,"b":2}"#), ("fail", "")];
+        setup.reply(called(format, &two));
+        setup.reply(said(format, "Three."));
+        let events = setup.say("1 + 2?").await;
+        assert_eq!(
+            names(&events),
+            [
+                "reasoning",
+                "tool_call",
+                "tool_result",
+                "tool_call",
+                "tool_result",
+                "reasoning",
+                "text",
+                "text",
+                "done"
+            ]
+        );
+        assert_eq!(
+            events[1].1,
+            json!({"id": "c0", "name": "add", "arguments": two[0].1})
+        );
+        let results = [
+            json!({"id": "c0", "output": "3", "is_error": false}),
+            json!({"id": "c1", "output": "it broke", "is_error": true}),
+        ];
+        assert_eq!([&events[2].1, &events[4].1], [&results[0], &results[1]]);
+        let ran = calls.lock().unwrap().clone();
+        assert_eq!(
+            ran,
+            [
+                ("add".into(), json!({"a": 1, "b": 2})),
+                ("fail".into(), json!({}))
+            ]
+        );
+        let mut history = vec![
+            user_item("1 + 2?"),
+            reasoning_item("Hm."),
+            call_item("c0", "add", two[0].1),
+            call_item("c1", "fail", "{}"),
+            result("c0", "3"),
+            result("c1", "it broke"),
+        ];
+        assert_eq!(setup.items().await[..6], history);
+
+        let expected = match format {
+            Format::Responses => json!(history),
+            Format::Completions => json!([
+                {"role": "user", "content": "1 + 2?"},
+                {"role": "assistant", "content": null, "tool_calls": [
+                    {"id": "c0", "type": "function", "function":
+                        {"name": "add", "arguments": two[0].1}},
+                    {"id": "c1", "type": "function", "function":
+                        {"name": "fail", "arguments": "{}"}},
+                ]},
+                {"role": "tool", "tool_call_id": "c0", "content": "3"},
+                {"role": "tool", "tool_call_id": "c1", "content": "it broke"},
+            ]),
+        };
+        assert_eq!(setup.asked(1), expected);
+        let tool = setup.llama_lb.lock().asked[0].body["tools"][0].clone();
+        let function = match format {
+            Format::Responses => &tool,
+            Format::Completions => &tool["function"],
+        };
+        assert_eq!(tool["type"], "function");
+        assert_eq!(function["name"], "add");
+        assert_eq!(function["parameters"], json!({"type": "object"}));
+
+        // Reasoning about an earlier message is not sent again.
+        setup.reply(said(format, "Yes."));
+        setup.say("Sure?").await;
+        if format == Format::Responses {
+            history.remove(1);
+            history.extend([text_item("Three."), user_item("Sure?")]);
+            assert_eq!(setup.asked(2), json!(history));
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_model_can_correct_a_wrong_call() {
+    for format in FORMATS {
+        let stub = Stub::default();
+        let calls = Arc::clone(&stub.calls);
+        let setup = Setup::with_tools(format, Some(stub)).await;
+        let wrong = [("add", r#"{"a":1"#), ("add", "[1]"), ("nope", "{}")];
+        setup.reply(called(format, &wrong));
+        setup.reply(said(format, "Sorry."));
+        let events = setup.say("Add").await;
+        assert_eq!(events.last().unwrap().0, "done");
+        assert_eq!(calls.lock().unwrap().len(), 0);
+        let items = setup.items().await;
+        assert_eq!(items[2], call_item("c0", "add", "{}"));
+        assert_eq!(items[3], call_item("c1", "add", "{}"));
+        for (item, part) in [(5, r#"{"a":1"#), (6, "not a JSON object"), (7, "no tool")] {
+            let output = items[item]["output"].as_str().unwrap();
+            assert!(output.contains(part), "{output}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_model_that_only_calls_tools_is_stopped() {
+    let format = Format::Completions;
+    let setup = Setup::with_tools(format, Some(Stub::default())).await;
+    for _ in 0..MAX_ROUNDS {
+        setup.reply(called(format, &[("add", "junk")]));
+    }
+    let events = setup.say("Go").await;
+    let last = ("error".to_owned(), json!({"error": "too-many-steps"}));
+    assert_eq!(events.last(), Some(&last));
+    assert_eq!(setup.llama_lb.lock().asked.len(), MAX_ROUNDS);
+
+    // It can go on from there.
+    setup.reply(said(format, "Done."));
+    let events = setup.send(json!({})).await;
+    assert_eq!(events.last().unwrap().0, "done");
+}
+
+#[tokio::test]
+async fn when_the_browser_leaves_the_model_stops_and_the_text_stays() {
+    for format in FORMATS {
+        let setup = Setup::new(format).await;
+        setup.reply_with(StatusCode::OK, partly(format, "Once upon"), Then::Hang);
+        let mut response = setup.post("ana", &json!({"text": "A story"})).await;
+        let mut seen = String::new();
+        while !seen.contains("upon") {
+            let chunk = response.chunk().await.unwrap().unwrap();
+            seen += str::from_utf8(&chunk).unwrap();
+        }
+        let again = setup.refused("ana", json!({"text": "More"})).await;
+        assert_eq!(again, (409, "answering".into()));
+
+        drop(response);
+        let left = timeout(Duration::from_secs(5), setup.llama_lb.left.notified()).await;
+        left.expect("the request goes on");
+        setup.settled().await;
+        let mut history = vec![user_item("A story"), text_item("Once upon")];
+        assert_eq!(setup.items().await, history);
+
+        setup.reply(said(format, "a time"));
+        setup.say("Go on").await;
+        history.push(user_item("Go on"));
+        let sent = setup.asked(1);
+        assert_eq!(sent.as_array().unwrap().len(), 3, "{sent}");
+        assert_eq!(setup.items().await[..3], history);
+    }
+}
+
+#[tokio::test]
+async fn when_the_browser_leaves_a_running_tool_is_cancelled() {
+    for format in FORMATS {
+        let stub = Stub::default();
+        let (waiting, cancelled) = (Arc::clone(&stub.waiting), Arc::clone(&stub.cancelled));
+        let calls = Arc::clone(&stub.calls);
+        let setup = Setup::with_tools(format, Some(stub)).await;
+        setup.reply(called(format, &[("wait", "{}"), ("add", "{}")]));
+        let response = setup.post("ana", &json!({"text": "Wait"})).await;
+        waiting.notified().await;
+        drop(response);
+        let cancelled = timeout(Duration::from_secs(5), cancelled.notified()).await;
+        cancelled.expect("the tool goes on");
+        setup.settled().await;
+        let items = setup.items().await;
+        let text = "The user cancelled this call.";
+        assert_eq!(items[4..], [result("c0", text), result("c1", text)]);
+        assert_eq!(calls.lock().unwrap().len(), 1, "the second tool never ran");
+        assert_eq!(setup.llama_lb.lock().asked.len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn a_stop_of_the_server_ends_answers() {
+    let setup = Setup::new(Format::Responses).await;
+    let body = partly(Format::Responses, "Once upon");
+    setup.reply_with(StatusCode::OK, body, Then::Hang);
+    let mut response = setup.post("ana", &json!({"text": "A story"})).await;
+    let mut seen = String::new();
+    while !seen.contains("upon") {
+        seen += str::from_utf8(&response.chunk().await.unwrap().unwrap()).unwrap();
+    }
+    let app = &setup.app.app;
+    app.stop.cancel();
+    app.answers.close();
+    let ended = timeout(Duration::from_secs(5), app.answers.wait()).await;
+    ended.expect("the answer goes on");
+    let rest = response.text().await.unwrap();
+    assert_eq!(parse(&rest).last().unwrap().1, json!({"error": "stopped"}));
+    assert_eq!(setup.items().await[1], text_item("Once upon"));
+}
+
+#[tokio::test]
+async fn errors_of_the_model_keep_what_was_said() {
+    for format in FORMATS {
+        let failure = match format {
+            Format::Responses => {
+                json!({"type": "response.failed", "response": {"error": {"message": "no memory"}}})
+            }
+            Format::Completions => json!({"error": {"message": "no memory"}}),
+        };
+        let start = || partly(format, "Well,");
+        for (body, then, message) in [
+            (start() + &sse(&[failure]), Then::End, "no memory"),
+            (start(), Then::End, ""),
+            (start(), Then::Break, ""),
+            (start() + "data: junk\n\n", Then::End, ""),
+        ] {
+            let setup = Setup::new(format).await;
+            setup.reply_with(StatusCode::OK, body, then);
+            let events = setup.say("Hi").await;
+            let mut expected = json!({"error": "model-failed"});
+            if !message.is_empty() {
+                expected["message"] = message.into();
+            }
+            assert_eq!(events.last().unwrap().1, expected);
+            let items = setup.items().await;
+            assert_eq!(items, [user_item("Hi"), text_item("Well,")]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_answer_can_be_cut_off() {
+    for format in FORMATS {
+        let end = match format {
+            Format::Responses => json!({"type": "response.incomplete", "response": {}}),
+            Format::Completions => json!({"choices": [{"delta": {}, "finish_reason": "length"}]}),
+        };
+        let setup = Setup::new(format).await;
+        setup.reply(partly(format, "Too long") + &sse(&[end]));
+        let events = setup.say("Hi").await;
+        assert_eq!(events.last().unwrap().1["cut_off"], true);
+        assert_eq!(setup.items().await[1], text_item("Too long"));
+    }
+}
+
+#[tokio::test]
+async fn a_message_without_an_answer_can_be_answered_later() {
+    for format in FORMATS {
+        let setup = Setup::new(format).await;
+        let error = |message: &str| json!({"error": {"message": message}}).to_string();
+        for (status, message, expected) in [
+            (429, "busy", json!({"error": "model-busy"})),
+            (404, "none", json!({"error": "model-not-found"})),
+            (
+                400,
+                "too long",
+                json!({"error": "model-failed", "message": "too long"}),
+            ),
+        ] {
+            let status = StatusCode::from_u16(status).unwrap();
+            setup.reply_with(status, error(message), Then::End);
+            let body = if status == 429 {
+                json!({"text": "Hi"})
+            } else {
+                json!({})
+            };
+            assert_eq!(setup.send(body).await, [("error".into(), expected)]);
+        }
+        assert_eq!(setup.items().await, [user_item("Hi")]);
+
+        // Roles have to alternate, so both messages become one.
+        setup.reply(said(format, "Yes?"));
+        setup.say("Hello?").await;
+        let expected = match format {
+            Format::Responses => json!([user_item("Hi\n\nHello?")]),
+            Format::Completions => json!([{"role": "user", "content": "Hi\n\nHello?"}]),
+        };
+        assert_eq!(setup.asked(3), expected);
+        let answered = setup.refused("ana", json!({})).await;
+        assert_eq!(answered, (400, "bad-request".into()));
+    }
+}
+
+#[tokio::test]
+async fn a_refused_key_ends_the_session() {
+    let setup = Setup::new(Format::Responses).await;
+    setup.reply_with(StatusCode::UNAUTHORIZED, String::new(), Then::End);
+    let events = setup.say("Hi").await;
+    assert_eq!(events[0].1, json!({"error": "not-logged-in"}));
+    let refused = setup.refused("ana", json!({"text": "Hi"})).await;
+    assert_eq!(refused, (401, "not-logged-in".into()));
+
+    // Already when looking for the model.
+    let setup = Setup::new(Format::Responses).await;
+    setup.llama_lb.lock().keys.clear();
+    let refused = setup.refused("ana", json!({"text": "Hi"})).await;
+    assert_eq!(refused, (401, "not-logged-in".into()));
+    assert_eq!(setup.items().await, Vec::<Value>::new());
+}
+
+#[tokio::test]
+async fn wrong_requests_send_nothing() {
+    let setup = Setup::new(Format::Responses).await;
+    for body in [json!({}), json!({"text": " \n"}), json!({"typo": 1})] {
+        let refused = setup.refused("ana", body.clone()).await;
+        assert_eq!(refused, (400, "bad-request".into()), "{body}");
+    }
+    let hi = || json!({"text": "Hi"});
+    let refused = setup.refused("ben", hi()).await;
+    assert_eq!(refused, (404, "not-found".into()));
+    let refused = setup.refused("nobody", hi()).await;
+    assert_eq!(refused, (401, "not-logged-in".into()));
+    setup.llama_lb.lock().models = Some(json!({"data": []}));
+    let refused = setup.refused("ana", hi()).await;
+    assert_eq!(refused, (404, "model-not-found".into()));
+    assert_eq!(setup.items().await, Vec::<Value>::new());
+    assert!(setup.llama_lb.lock().asked.is_empty());
+    assert!(Lock::all(&setup.app.app).is_empty());
+}
+
+#[tokio::test]
+async fn a_conversation_can_be_deleted_during_an_answer() {
+    let stub = Stub::default();
+    let waiting = Arc::clone(&stub.waiting);
+    let format = Format::Completions;
+    let setup = Setup::with_tools(format, Some(stub)).await;
+    let body = partly(format, "Well");
+    setup.reply_with(StatusCode::OK, called(format, &[("wait", "{}")]), Then::End);
+    setup.reply(body);
+    let response = setup.post("ana", &json!({"text": "Hi"})).await;
+    waiting.notified().await;
+    let db = &setup.app.app.db;
+    assert!(
+        db.delete_conversation(setup.user, &setup.chat)
+            .await
+            .unwrap()
+    );
+    drop(response);
+    setup.settled().await;
+    assert_eq!(setup.items().await, Vec::<Value>::new());
+    assert_eq!(setup.llama_lb.lock().asked.len(), 1);
+}
+
+#[test]
+fn chooses_the_format() {
+    let models = json!({"data": [
+        {"id": "old"}, {"id": "chat", "api": ["openai", "anthropic"]},
+        {"id": "both", "api": ["openai", "responses"]},
+    ]});
+    for (model, format) in [
+        ("old", Some(Format::Completions)),
+        ("chat", Some(Format::Completions)),
+        ("both", Some(Format::Responses)),
+        ("none", None),
+    ] {
+        assert_eq!(Format::of(model, &models), format, "{model}");
+    }
+}
+
+#[test]
+fn reads_the_differences_between_engines() {
+    // No id, no position, and reasoning under another name together with text.
+    let mut reader = Completions::default();
+    let delta = json!({"reasoning": "r", "content": "t", "tool_calls": [
+        {"function": {"name": "a", "arguments": ""}}, {"function": {"name": "b"}},
+    ]});
+    let chunk = json!({"error": null, "choices": [{"delta": delta}]});
+    let pieces = reader.read(&chunk).unwrap();
+    assert_eq!(pieces.len(), 2);
+    let items = reader.items();
+    assert_eq!(items[0], reasoning_item("r"));
+    assert_eq!(
+        (&items[2]["name"], &items[3]["name"]),
+        (&json!("a"), &json!("b"))
+    );
+    let id = |at: usize| items[at]["call_id"].as_str().unwrap().to_owned();
+    assert!(id(2).starts_with("call_") && id(2) != id(3));
+
+    // The last event does not repeat the items.
+    let mut reader = Responses::default();
+    let sealed = json!({"type": "reasoning", "id": "x", "encrypted_content": "abc"});
+    for event in [
+        json!({"type": "response.output_item.done", "output_index": 0, "item": sealed}),
+        json!({"type": "response.output_text.delta", "output_index": 1, "delta": "Hi"}),
+        json!({"type": "response.completed", "response": {"output": []}}),
+    ] {
+        reader.read(&event).unwrap();
+    }
+    assert_eq!(reader.end(), Some(End::Finished));
+    let reasoning =
+        json!({"type": "reasoning", "summary": [], "content": [], "encrypted_content": "abc"});
+    assert_eq!(reader.items(), [reasoning, text_item("Hi")]);
+    let error = reader.read(&json!({"type": "error", "message": "flat"}));
+    assert_eq!(error.unwrap_err(), "flat");
+}
+
+#[test]
+fn titles_are_short() {
+    assert_eq!(title(" One\r\ntwo"), "One");
+    let long = title(&"ä".repeat(61));
+    assert_eq!(long.chars().count(), 60);
+    assert!(long.ends_with('…'));
+    assert_eq!(title(&"ä".repeat(60)), "ä".repeat(60));
+}

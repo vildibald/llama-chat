@@ -13,7 +13,7 @@ use tokio::{
     signal::unix::{SignalKind, signal},
 };
 
-use crate::{auth, conversations, models, state::App, web};
+use crate::{auth, chat, conversations, models, state::App, web};
 
 /// All routes.
 pub(crate) fn app(app: Arc<App>) -> Router {
@@ -21,6 +21,7 @@ pub(crate) fn app(app: Arc<App>) -> Router {
         .merge(auth::routes(&app))
         .merge(models::routes(&app))
         .merge(conversations::routes(&app))
+        .merge(chat::routes(&app))
         .with_state(app)
         .route("/healthz", get(|| async { "ok" }))
         .merge(web::routes())
@@ -36,7 +37,8 @@ fn without_delay(listener: TcpListener) -> TapIo<TcpListener, fn(&mut TcpStream)
     })
 }
 
-/// Serves until SIGTERM or Ctrl-C, then lets running requests finish.
+/// Serves until SIGTERM or Ctrl-C, then lets running requests finish. Answers of models end at once,
+/// and what they have is saved.
 pub(crate) async fn serve(addr: SocketAddr, state: Arc<App>) -> Result<()> {
     // Handlers are installed before listening, so a signal during startup is not lost. As PID 1 in
     // a container, the process would ignore SIGTERM without one.
@@ -46,14 +48,20 @@ pub(crate) async fn serve(addr: SocketAddr, state: Arc<App>) -> Result<()> {
         .await
         .with_context(|| format!("listening on {addr}"))?;
     tracing::info!(%addr, "listening");
-    serve_until(listener, app(state), async move {
+    let stopping = Arc::clone(&state);
+    let served = serve_until(listener, app(Arc::clone(&state)), async move {
         tokio::select! {
             _ = terminate.recv() => {}
             _ = interrupt.recv() => {}
         }
         tracing::info!("shutting down");
+        stopping.stop.cancel();
     })
-    .await
+    .await;
+    // Also those whose browser has left. After this, the database closes.
+    state.answers.close();
+    state.answers.wait().await;
+    served
 }
 
 async fn serve_until(
