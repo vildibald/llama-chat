@@ -8,7 +8,7 @@ You need Rust 1.94 or newer, Node 24 or newer with npm, Python 3 and `make`.
 | `make run-dev` | Runs the server on port 8070 with a throwaway secret and a database in `data/`. It expects llama-lb on port 8080, or at `LLAMA_LB_URL` |
 | `make lint` | Checks formatting, lints and types |
 | `make test` | Builds the web page and runs all tests except those in a browser |
-| `make test-e2e` | Tests the page in Chromium, with the real server and a stand-in for llama-lb. The first run downloads about 130 MB |
+| `make test-e2e` | Tests the page in Chromium, with the real server and stand-ins for llama-lb and an MCP server. The first run downloads about 130 MB |
 | `make fmt` | Formats Rust and web code |
 
 `make lint` and `make test` must pass before every commit, and `make test-e2e` when the page or the API changes.

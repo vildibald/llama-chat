@@ -11,6 +11,7 @@ import { MARKDOWN } from "./answers.ts";
 interface Question {
   model: string;
   messages: { role: string; content: string }[];
+  tools?: { function: { name: string } }[];
 }
 
 /** By the name of the user. */
@@ -49,9 +50,24 @@ async function answer(
     response.write(`data: ${JSON.stringify({ choices: [choice] })}\n\n`);
   };
   send({ delta: { reasoning_content: "Let me see." } });
+  // "use a b" calls these tools of the server docs.
+  if (text.startsWith("use ")) {
+    const names = text.split(" ").slice(1);
+    names.forEach((name, index) => {
+      const call = { name: `docs__${name}`, arguments: '{"a":1}' };
+      const calls = [{ index, id: `call-${index}`, function: call }];
+      send({ delta: { tool_calls: calls } });
+    });
+    send({ delta: {}, finish_reason: "tool_calls" });
+    response.end("data: [DONE]\n\n");
+    return;
+  }
   let words: string[];
   if (text.startsWith("slow")) {
     words = Array.from({ length: 300 }, (_, i) => `word${i} \n\n`);
+  } else if (text === "tools") {
+    const names = question.tools?.map((tool) => tool.function.name);
+    words = [`has ${names?.join(" ") ?? "nothing"}.`];
   } else if (text === "markdown") {
     words = MARKDOWN.split(/(?<= )/);
   } else {

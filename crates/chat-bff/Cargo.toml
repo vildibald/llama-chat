@@ -23,6 +23,8 @@ clap = { version = "4.6", features = ["derive", "env"] }
 hkdf = "0.13"
 # Checks the ID tokens of single sign-on. aws_lc_rs is already in the tree via rustls.
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
+# Calls the tools of MCP servers.
+mcp-client = { path = "../mcp-client" }
 # Nonces and the ids of sessions.
 rand = "0.10"
 # Requests to llama-lb and to the provider of single sign-on.
@@ -37,8 +39,8 @@ serde_path_to_error = "0.1"
 serde_yaml_ng = "0.10"
 sha2 = "0.11"
 # SQLite is bundled. macros: only for `migrate!`; queries are checked at run time, so builds need
-# no DATABASE_URL.
-sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros"] }
+# no DATABASE_URL. json: lists in a column.
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "json"] }
 # signal: graceful shutdown on SIGTERM and Ctrl-C.
 tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 # The events of an answer on their way to the browser.
@@ -53,6 +55,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 url = { version = "2.5", features = ["serde"] }
 
 [dev-dependencies]
+# The server side, only for a test server.
+rmcp = { version = "3.17", default-features = false, features = ["server", "transport-streamable-http-server"] }
 tempfile = "3"
 
 [lints]

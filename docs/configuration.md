@@ -8,7 +8,7 @@ In every text value, `${VAR}` is replaced with an environment variable, which mu
 |---|---|---|
 | `server.listen` | `0.0.0.0:8070` | Address and port |
 | `server.public_url` | none | Address in the browser, without a path. Needed for `oidc` |
-| `server.log_format` | `json` | `json` or `pretty`. The variable `RUST_LOG` sets the level, `info` by default |
+| `server.log_format` | `json` | `json` or `pretty`. The variable `RUST_LOG` sets the level, `rmcp=off,info` by default |
 | `database.path` | `/data/llama-chat.sqlite` | SQLite file. Created if missing, but its directory must exist. Do not use the file of llama-lb |
 | `security.secret` | required | At least 32 random bytes as base64, from `openssl rand -base64 32`. Encrypts API keys in the database |
 | `security.session_hours` | `12` | How long a login lasts |
@@ -16,6 +16,10 @@ In every text value, `${VAR}` is replaced with an environment variable, which mu
 | `oidc.issuer` | none | Address of the provider for [single sign-on](login.md), the same as in llama-lb. Without `oidc`, users log in with their password of llama-lb |
 | `oidc.client_id`, `oidc.client_secret` | required | Of the client at the provider |
 | `oidc.name` | `Single sign-on` | Text of the login button |
+| `mcp_servers.<name>.url` | required | Address of an MCP server whose [tools](tools.md) the models may call. The name has up to 20 characters: `a-z`, `0-9` and `-` |
+| `mcp_servers.<name>.headers` | none | Sent with every request, such as `Authorization` |
+| `mcp_servers.<name>.timeout_secs` | `60` | For connecting and for each call |
+| `mcp_servers.<name>.enabled` | `true` | `false` leaves the server out |
 
 Without the same `security.secret`, the API keys in the database cannot be read any more. Users then get new ones at the next login.
 

@@ -3,13 +3,15 @@ use std::sync::Mutex;
 use axum::http::StatusCode;
 use reqwest::Client;
 use tokio::{sync::Notify, time::timeout};
+use tokio_util::sync::CancellationToken;
 
 use super::{completions::Completions, responses::Responses, *};
 use crate::{
     config::Secret,
     db::now_ms,
-    testing::{self, LlamaLbMock, Reply, TOKEN, TestApp, Then},
-    tools::{self, Tools},
+    mcp::McpTools,
+    testing::{self, LlamaLbMock, McpMock, Reply, TOKEN, TestApp, Then},
+    tools::{self, Server, Tools},
 };
 
 const FORMATS: [Format; 2] = [Format::Responses, Format::Completions];
@@ -33,13 +35,18 @@ impl Drop for OnDrop {
 }
 
 impl Tools for Stub {
-    fn list(&self) -> Vec<Tool> {
+    fn servers(&self) -> Vec<Server> {
         let tool = |name: &str| Tool {
             name: name.into(),
+            title: name.into(),
             description: format!("does {name}"),
             parameters: json!({"type": "object"}),
         };
-        ["add", "fail", "wait"].map(tool).into()
+        vec![Server {
+            name: "stub".into(),
+            online: true,
+            tools: ["add", "fail", "wait"].map(tool).into(),
+        }]
     }
 
     fn call<'a>(&'a self, name: &'a str, arguments: Map<String, Value>) -> tools::Call<'a> {
@@ -50,7 +57,7 @@ impl Tools for Stub {
             match name {
                 "add" => Output {
                     text: sum.to_string(),
-                    is_error: false,
+                    ..Output::default()
                 },
                 "wait" => {
                     let _cancelled = OnDrop(Arc::clone(&self.cancelled));
@@ -80,7 +87,7 @@ impl Setup {
         Self::with_tools(format, NONE).await
     }
 
-    async fn with_tools(format: Format, tools: Option<Stub>) -> Self {
+    async fn with_tools(format: Format, tools: Option<impl Tools + 'static>) -> Self {
         let llama_lb = LlamaLbMock::start().await;
         let api = match format {
             Format::Responses => json!(["openai", "responses"]),
@@ -99,7 +106,7 @@ impl Setup {
         }
         let token = Secret::new(TOKEN.to_owned());
         keys::provision(&app.app, &token, user).await.unwrap();
-        let chat = db.add_conversation(user, "", "m").await.unwrap().id;
+        let chat = db.add_conversation(user, "", "m", &[]).await.unwrap().id;
         let url = testing::start(&app).await;
         Self {
             llama_lb,
@@ -149,6 +156,16 @@ impl Setup {
         let status = response.status().as_u16();
         let body: Value = response.json().await.unwrap();
         (status, body["error"].as_str().unwrap().to_owned())
+    }
+
+    async fn get(&self, who: &str, path: &str) -> reqwest::Response {
+        let request = self.http.get(format!("{}{path}", self.url));
+        let request = request.header("cookie", format!("llama_chat_session={who}"));
+        request.send().await.unwrap()
+    }
+
+    async fn file(&self, who: &str, id: &str) -> reqwest::Response {
+        self.get(who, &format!("/api/files/{id}")).await
     }
 
     async fn items(&self) -> Vec<Value> {
@@ -288,6 +305,13 @@ fn result(id: &str, output: &str) -> Value {
     json!({"type": "function_call_output", "call_id": id, "output": output})
 }
 
+/// As it is stored. The model does not get the mark.
+fn failed(id: &str, output: &str) -> Value {
+    let mut item = result(id, output);
+    item[EXTRA] = json!({"files": [], "is_error": true});
+    item
+}
+
 #[tokio::test]
 async fn streams_an_answer_and_remembers_it() {
     for format in FORMATS {
@@ -371,8 +395,8 @@ async fn runs_tools_until_the_model_answers() {
             json!({"id": "c0", "name": "add", "arguments": two[0].1})
         );
         let results = [
-            json!({"id": "c0", "output": "3", "is_error": false}),
-            json!({"id": "c1", "output": "it broke", "is_error": true}),
+            json!({"id": "c0", "output": "3", "files": [], "is_error": false}),
+            json!({"id": "c1", "output": "it broke", "files": [], "is_error": true}),
         ];
         assert_eq!([&events[2].1, &events[4].1], [&results[0], &results[1]]);
         let ran = calls.lock().unwrap().clone();
@@ -391,7 +415,9 @@ async fn runs_tools_until_the_model_answers() {
             result("c0", "3"),
             result("c1", "it broke"),
         ];
-        assert_eq!(setup.items().await[..6], history);
+        let mut stored = history.clone();
+        stored[5] = failed("c1", "it broke");
+        assert_eq!(setup.items().await[..6], stored);
 
         let expected = match format {
             Format::Responses => json!(history),
@@ -514,7 +540,7 @@ async fn when_the_browser_leaves_a_running_tool_is_cancelled() {
         setup.settled().await;
         let items = setup.items().await;
         let text = "The user cancelled this call.";
-        assert_eq!(items[4..], [result("c0", text), result("c1", text)]);
+        assert_eq!(items[4..], [failed("c0", text), failed("c1", text)]);
         assert_eq!(calls.lock().unwrap().len(), 1, "the second tool never ran");
         assert_eq!(setup.llama_lb.lock().asked.len(), 1);
     }
@@ -768,4 +794,159 @@ fn titles_are_short() {
     assert_eq!(long.chars().count(), 60);
     assert!(long.ends_with('…'));
     assert_eq!(title(&"ä".repeat(60)), "ä".repeat(60));
+}
+
+/// With the servers `docs` and `web`, whose tools are known already.
+#[allow(
+    clippy::significant_drop_tightening,
+    reason = "connections that live until the end of their test hold up nothing"
+)]
+async fn with_servers(format: Format) -> (Setup, McpMock, McpMock) {
+    let docs = McpMock::start(&["picture", "page"]).await;
+    let web = McpMock::start(&["search", "fail"]).await;
+    let servers = [("docs", &docs), ("web", &web)];
+    let config = servers.map(|(name, mock)| (name.to_owned(), mock.config.clone()));
+    let tools = McpTools::start(&config.into(), &CancellationToken::new()).unwrap();
+    let all_online = async {
+        while !tools.servers().iter().all(|server| server.online) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let online = timeout(Duration::from_secs(10), all_online).await;
+    online.expect("the servers are not found");
+    let setup = Setup::with_tools(format, Some(tools)).await;
+    (setup, docs, web)
+}
+
+#[tokio::test]
+async fn results_of_mcp_servers_reach_the_model_and_files_the_user() {
+    for format in FORMATS {
+        let (setup, docs, _web) = with_servers(format).await;
+        let calls = [
+            ("docs__picture", r#"{"n":1}"#),
+            ("web__fail", "{}"),
+            ("docs__page", "{}"),
+        ];
+        setup.reply(called(format, &calls));
+        setup.reply(said(format, "Look."));
+        let events = setup.say("Draw").await;
+        assert_eq!(events.last().unwrap().0, "done");
+        assert_eq!(docs.lock().calls[0].1, json!({"n": 1}));
+        let results: Vec<_> = events
+            .iter()
+            .filter(|(name, _)| name == "tool_result")
+            .map(|(_, data)| data)
+            .collect();
+        let picture = &results[0]["files"][0];
+        assert_eq!(picture["name"], "picture-1.png");
+        assert_eq!(
+            (&picture["mime"], &picture["size"]),
+            (&json!("image/png"), &json!(3))
+        );
+        assert_eq!(results[1]["is_error"], true);
+
+        // The model gets the text, and nothing that is only for the page.
+        let sent = setup.asked(1).to_string();
+        for part in ["Drawn.", "You cannot see it.", "it broke"] {
+            assert!(sent.contains(part), "{sent}");
+        }
+        assert!(
+            !sent.contains("llama_chat") && !sent.contains("QUJD"),
+            "{sent}"
+        );
+        let items = setup.items().await;
+        let stored: Vec<_> = items.iter().map(|item| &item[EXTRA]).collect();
+        assert_eq!(stored[5]["files"], results[0]["files"]);
+        assert_eq!(stored[6]["is_error"], true);
+
+        let id = |result: usize| results[result]["files"][0]["id"].as_str().unwrap();
+        let shown = setup.file("ana", id(0)).await;
+        assert_eq!(shown.status(), 200);
+        let headers = shown.headers().clone();
+        assert_eq!(headers["content-type"], "image/png");
+        assert_eq!(
+            headers["content-disposition"],
+            "inline; filename*=UTF-8''picture-1.png"
+        );
+        assert_eq!(headers["x-content-type-options"], "nosniff");
+        assert_eq!(
+            headers["content-security-policy"],
+            "default-src 'none'; sandbox"
+        );
+        assert_eq!(shown.bytes().await.unwrap(), "ABC");
+        let page = setup.file("ana", id(2)).await;
+        assert_eq!(page.headers()["content-type"], "application/octet-stream");
+        assert_eq!(
+            page.headers()["content-disposition"],
+            "attachment; filename*=UTF-8''My%20page.html"
+        );
+        assert_eq!(setup.file("ben", id(0)).await.status(), 404);
+        assert_eq!(setup.file("nobody", id(0)).await.status(), 401);
+    }
+}
+
+#[tokio::test]
+async fn files_go_with_their_answer_and_their_conversation() {
+    let format = Format::Completions;
+    let (setup, ..) = with_servers(format).await;
+    let mut ids = Vec::new();
+    for body in [
+        json!({"text": "One"}),
+        json!({"text": "Two"}),
+        json!({"again": true}),
+    ] {
+        setup.reply(called(format, &[("docs__picture", "{}")]));
+        setup.reply(said(format, "Look."));
+        let events = setup.send(body).await;
+        let result = events.iter().find(|(name, _)| name == "tool_result");
+        let id = &result.unwrap().1["files"][0]["id"];
+        ids.push(id.as_str().unwrap().to_owned());
+    }
+    let mut found = Vec::new();
+    for id in &ids {
+        found.push(setup.file("ana", id).await.status().as_u16());
+    }
+    assert_eq!(found, [200, 404, 200]);
+    let db = &setup.app.app.db;
+    db.delete_conversation(setup.user, &setup.chat)
+        .await
+        .unwrap();
+    assert_eq!(setup.file("ana", &ids[0]).await.status(), 404);
+    assert_eq!(setup.file("ana", &ids[2]).await.status(), 404);
+}
+
+#[tokio::test]
+async fn tools_can_be_switched_off() {
+    let format = Format::Responses;
+    let (setup, docs, _web) = with_servers(format).await;
+    let list = setup.get("ana", "/api/tools").await;
+    assert_eq!(setup.get("nobody", "/api/tools").await.status(), 401);
+    let list: Value = list.json().await.unwrap();
+    let server = &list["servers"][0];
+    assert_eq!(
+        (&server["name"], &server["online"]),
+        (&json!("docs"), &json!(true))
+    );
+    let expected = json!({
+        "name": "docs__picture", "title": "picture", "description": "does picture",
+    });
+    assert_eq!(server["tools"][0], expected);
+
+    let off = ["docs".to_owned(), "web__fail".to_owned()];
+    let db = &setup.app.app.db;
+    let changed = db.change_conversation(setup.user, &setup.chat, None, None, Some(&off));
+    changed.await.unwrap().unwrap();
+    setup.reply(called(format, &[("docs__picture", "{}")]));
+    setup.reply(said(format, "No."));
+    setup.say("Draw").await;
+    let sent = setup.llama_lb.lock().asked[0].body["tools"].clone();
+    let names: Vec<_> = sent
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| &tool["name"])
+        .collect();
+    assert_eq!(names, ["web__search"]);
+    assert!(setup.asked(1).to_string().contains("There is no tool"));
+    assert_eq!(docs.lock().calls, []);
 }

@@ -1,21 +1,47 @@
-//! What the model can call. There are no tools yet: MCP servers will provide them.
+//! What the model can call, and `GET /api/tools`. The tools come from [`crate::mcp`].
 
-use std::pin::Pin;
+use std::{pin::Pin, sync::Arc};
 
-use serde_json::{Map, Value};
+use axum::{Json, Router, extract::State, middleware, routing::get};
+use serde::Serialize;
+use serde_json::{Map, Value, json};
 
-#[derive(Debug, Clone)]
+use crate::{auth, state::App};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Tool {
+    /// For the model. Begins with the name of the server.
     pub name: String,
+    /// For the user.
+    pub title: String,
     pub description: String,
     /// The JSON schema of the arguments.
+    #[serde(skip)]
     pub parameters: Value,
 }
 
-/// What the model gets to read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Server {
+    pub name: String,
+    /// Without a connection, there are no tools.
+    pub online: bool,
+    pub tools: Vec<Tool>,
+}
+
+/// Something else than text that a tool returned.
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct File {
+    pub name: String,
+    pub mime: String,
+    pub content: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Output {
+    /// What the model gets to read.
     pub text: String,
+    /// Only for the user.
+    pub files: Vec<File>,
     pub is_error: bool,
 }
 
@@ -23,6 +49,7 @@ impl Output {
     pub fn error(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
+            files: Vec::new(),
             is_error: true,
         }
     }
@@ -31,20 +58,31 @@ impl Output {
 pub type Call<'a> = Pin<Box<dyn Future<Output = Output> + Send + 'a>>;
 
 pub trait Tools: Send + Sync {
-    fn list(&self) -> Vec<Tool>;
+    fn servers(&self) -> Vec<Server>;
 
     /// Runs one of the listed tools. Dropping the future cancels it.
     fn call<'a>(&'a self, name: &'a str, arguments: Map<String, Value>) -> Call<'a>;
 }
 
-pub struct NoTools;
+/// The tools without those that are off, by their own name or that of their server.
+pub fn switched_on(servers: Vec<Server>, off: &[String]) -> Vec<Tool> {
+    let servers = servers
+        .into_iter()
+        .filter(|server| !off.contains(&server.name));
+    let tools = servers.flat_map(|server| server.tools);
+    tools.filter(|tool| !off.contains(&tool.name)).collect()
+}
 
-impl Tools for NoTools {
-    fn list(&self) -> Vec<Tool> {
-        Vec::new()
-    }
+pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
+    Router::new()
+        .route("/api/tools", get(list))
+        .route_layer(middleware::from_fn_with_state(
+            Arc::clone(app),
+            auth::require_session,
+        ))
+        .layer(middleware::from_fn(auth::guard))
+}
 
-    fn call<'a>(&'a self, name: &'a str, _: Map<String, Value>) -> Call<'a> {
-        Box::pin(async move { Output::error(format!("there is no tool {name:?}")) })
-    }
+async fn list(State(app): State<Arc<App>>) -> Json<Value> {
+    Json(json!({"servers": app.tools.servers()}))
 }

@@ -1,6 +1,7 @@
 //! SQLite storage.
 
 mod conversations;
+mod files;
 
 use std::{
     path::Path,
@@ -16,6 +17,7 @@ use sqlx::{
 };
 
 pub use conversations::{Conversation, Cursor};
+pub use files::FileInfo;
 
 #[derive(Debug, Clone)]
 pub struct Db {

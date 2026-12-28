@@ -23,3 +23,12 @@ llama_lb:
 #   client_id: llama-chat
 #   client_secret: ${OIDC_CLIENT_SECRET}
 #   name: Single sign-on             # text of the button
+
+# Servers whose tools the models may call without asking, see docs/tools.md.
+# mcp_servers:
+#   docs:                            # the name, a-z, 0-9 and -
+#     url: http://chat-docs:8090/mcp
+#     headers:
+#       Authorization: Bearer ${MCP_DOCS_KEY}
+#     timeout_secs: 60               # for connecting and for each call
+#     enabled: true

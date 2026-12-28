@@ -2,6 +2,9 @@ use tracing_subscriber::EnvFilter;
 
 use crate::config::LogFormat;
 
+/// rmcp logs each failed attempt to connect as an error, and mcp.rs says when a server goes.
+const DEFAULT: &str = "rmcp=off,info";
+
 /// Logs to stdout; `RUST_LOG` overrides the level.
 pub fn init(format: LogFormat) {
     let env = std::env::var("RUST_LOG").ok();
@@ -13,12 +16,12 @@ pub fn init(format: LogFormat) {
     }
 }
 
-/// The filter for the `RUST_LOG` value, falling back to `info` when it is
+/// The filter for the `RUST_LOG` value, falling back to the default when it is
 /// unset or does not parse.
 fn filter_for(value: Option<&str>) -> EnvFilter {
     value.map_or_else(
-        || EnvFilter::new("info"),
-        |value| EnvFilter::try_new(value).unwrap_or_else(|_| EnvFilter::new("info")),
+        || EnvFilter::new(DEFAULT),
+        |value| EnvFilter::try_new(value).unwrap_or_else(|_| EnvFilter::new(DEFAULT)),
     )
 }
 
@@ -28,8 +31,8 @@ mod tests {
 
     #[test]
     fn filter_for_falls_back_to_info_when_unset_or_invalid() {
-        assert_eq!(format!("{}", filter_for(None)), "info");
-        assert_eq!(format!("{}", filter_for(Some("foo=notalevel"))), "info");
+        assert_eq!(format!("{}", filter_for(None)), DEFAULT);
+        assert_eq!(format!("{}", filter_for(Some("foo=notalevel"))), DEFAULT);
     }
 
     #[test]

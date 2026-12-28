@@ -1,14 +1,16 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
-  import type { Chat } from "./chats.svelte";
+  import Tools from "./Tools.svelte";
+  import type { Chats } from "./chats.svelte";
 
   interface Props {
-    chat: Chat;
-    models: string[];
+    chats: Chats;
     onsend: () => void;
   }
 
-  let { chat, models, onsend }: Props = $props();
+  let { chats, onsend }: Props = $props();
+  const chat = $derived(chats.open);
+  const models = $derived(chats.models);
   let input = $state<HTMLTextAreaElement>();
   /** The model of an old conversation can be gone. */
   const isKnown = $derived(models.includes(chat.model));
@@ -66,10 +68,13 @@
           <option value={model}>{model}</option>
         {/each}
       </select>
+      {#if chats.servers.length > 0}
+        <Tools {chats} />
+      {/if}
       {#if chat.answering}
         <button
           type="button"
-          class="icon primary"
+          class="icon primary send"
           aria-label="Stop"
           title="Stop"
           onclick={() => chat.stop()}
@@ -78,7 +83,7 @@
         </button>
       {:else}
         <button
-          class="icon primary"
+          class="icon primary send"
           aria-label="Send"
           title="Send"
           disabled={!chat.draft.trim() || !chat.model}
@@ -96,6 +101,8 @@
   }
 
   .box {
+    /* The list of the tools lies above it. */
+    position: relative;
     max-width: 46rem;
     margin: 0 auto;
     padding: 0.5rem;
@@ -126,8 +133,12 @@
 
   .row {
     display: flex;
-    justify-content: space-between;
+    align-items: center;
     gap: 0.5rem;
+  }
+
+  .send {
+    margin-left: auto;
   }
 
   select {

@@ -126,7 +126,7 @@
       {/if}
     </div>
   </div>
-  <Composer {chat} models={chats.models} onsend={send} />
+  <Composer {chats} onsend={send} />
 </main>
 
 <style>

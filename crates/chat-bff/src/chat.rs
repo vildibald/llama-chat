@@ -28,17 +28,19 @@ use tokio_stream::{StreamExt, wrappers::ReceiverStream};
 use crate::{
     auth::{self, Failure, Session},
     config::Secret,
-    db::{Conversation, User},
+    db::{Conversation, FileInfo, User},
     keys,
     llama_lb::{AskError, KeyError},
     sse::{Splitter, data},
     state::App,
-    tools::{Output, Tool},
+    tools::{self, File, Output, Tool},
 };
 
 /// How often the model may call tools before it has to answer.
 const MAX_ROUNDS: usize = 20;
 const MAX_TITLE_CHARS: usize = 60;
+/// What only the web page needs to know about an item.
+const EXTRA: &str = "llama_chat";
 /// How often the browser gets a sign of life. Proxies often give up after a minute.
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
 
@@ -301,7 +303,8 @@ struct Turn {
 impl Turn {
     /// The last event.
     async fn run(mut self) -> Result<Event, Problem> {
-        let tools = self.app.tools.list();
+        let servers = self.app.tools.servers();
+        let tools = tools::switched_on(servers, &self.conversation.tools_off);
         for _ in 0..MAX_ROUNDS {
             let mut reader = self.format.reader();
             // Whatever does not win is dropped, and with it the request to llama-lb.
@@ -417,7 +420,11 @@ impl Turn {
         let mut results = Vec::new();
         for call in calls {
             let shown = json!({"id": call.id, "name": call.name, "arguments": call.arguments});
-            let output = tokio::select! {
+            let Output {
+                text,
+                files,
+                is_error,
+            } = tokio::select! {
                 biased;
                 _ = self.stopped() => Output::error("The user cancelled this call."),
                 output = async {
@@ -425,16 +432,36 @@ impl Turn {
                     self.run_tool(tools, call).await
                 } => output,
             };
+            // First, so that the browser can load them as soon as it knows of them.
+            let files = self.keep(files).await;
             if !self.is_stopped() {
-                let (text, is_error) = (&output.text, output.is_error);
-                let shown = json!({"id": call.id, "output": text, "is_error": is_error});
+                let shown =
+                    json!({"id": call.id, "output": text, "files": files, "is_error": is_error});
                 self.send("tool_result", shown).await;
             }
-            results.push(json!({
-                "type": "function_call_output", "call_id": call.id, "output": output.text,
-            }));
+            let mut item =
+                json!({"type": "function_call_output", "call_id": call.id, "output": text});
+            if is_error || !files.is_empty() {
+                item[EXTRA] = json!({"files": files, "is_error": is_error});
+            }
+            results.push(item);
         }
         results
+    }
+
+    /// Saves the files of a tool. One that cannot be saved is missing, but the answer goes on.
+    async fn keep(&self, files: Vec<File>) -> Vec<FileInfo> {
+        let mut kept = Vec::new();
+        for file in files {
+            let (db, id) = (&self.app.db, &self.conversation.id);
+            match db.add_file(self.user.id, id, &file).await {
+                Ok(Some(info)) => kept.push(info),
+                // The user has deleted the conversation, which `save` will notice.
+                Ok(None) => {}
+                Err(error) => tracing::error!("a file of a tool is lost: {error:#}"),
+            }
+        }
+        kept
     }
 
     async fn run_tool(&self, tools: &[Tool], call: &Call) -> Output {
@@ -532,7 +559,11 @@ fn history(items: &[Value]) -> Vec<Value> {
             *last = user_item(&format!("{}\n\n{}", text_of(last), text_of(item)));
             continue;
         }
-        history.push(item.clone());
+        let mut item = item.clone();
+        if let Some(fields) = item.as_object_mut() {
+            fields.remove(EXTRA);
+        }
+        history.push(item);
     }
     history
 }

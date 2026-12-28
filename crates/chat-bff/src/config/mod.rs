@@ -4,10 +4,12 @@ mod secret;
 mod yaml;
 
 use std::{
+    collections::BTreeMap,
     net::{Ipv4Addr, SocketAddr},
     path::PathBuf,
 };
 
+use axum::http::{HeaderName, HeaderValue};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use url::{Host, Url};
@@ -16,6 +18,7 @@ pub use secret::Secret;
 pub use yaml::load;
 
 const MIN_SECRET_BYTES: usize = 32;
+const MAX_MCP_NAME: usize = 20;
 
 /// The whole configuration, in the shape of the YAML file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +33,9 @@ pub struct Config {
     /// Unset: users log in with their password of llama-lb.
     #[serde(default)]
     pub oidc: Option<Oidc>,
+    /// The servers whose tools the models may call, by name.
+    #[serde(default)]
+    pub mcp_servers: BTreeMap<String, McpServer>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +115,52 @@ fn default_oidc_name() -> String {
     "Single sign-on".to_owned()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpServer {
+    pub url: String,
+    /// Sent with every request, such as `Authorization`.
+    #[serde(default)]
+    pub headers: BTreeMap<String, Secret>,
+    /// For connecting and for each call.
+    #[serde(default = "default_mcp_timeout")]
+    pub timeout_secs: u32,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+const fn default_mcp_timeout() -> u32 {
+    60
+}
+
+const fn default_true() -> bool {
+    true
+}
+
+impl McpServer {
+    fn problems(&self, name: &str, out: &mut Vec<String>) {
+        let field = format!("mcp_servers.{name}");
+        // The names of tools begin with it. Without `_`, its end is always clear.
+        let is_allowed = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-';
+        if !(1..=MAX_MCP_NAME).contains(&name.len()) || !name.bytes().all(is_allowed) {
+            out.push(format!(
+                "{field}: a name has 1 to {MAX_MCP_NAME} characters: a-z, 0-9 and -"
+            ));
+        }
+        check_http(&format!("{field}.url"), &self.url, out);
+        if self.timeout_secs == 0 {
+            out.push(format!("{field}.timeout_secs: must be at least 1"));
+        }
+        for (header, value) in &self.headers {
+            if HeaderName::from_bytes(header.as_bytes()).is_err() {
+                out.push(format!("{field}.headers: {header:?} is not a valid name"));
+            } else if HeaderValue::from_str(value.expose()).is_err() {
+                out.push(format!("{field}.headers.{header}: not a valid value"));
+            }
+        }
+    }
+}
+
 impl Config {
     /// Every problem found, as messages for the operator. Empty when the config is usable.
     #[must_use]
@@ -129,10 +181,9 @@ impl Config {
         if self.security.session_hours == 0 {
             out.push("security.session_hours: must be at least 1".to_owned());
         }
-        match Url::parse(&self.llama_lb.url) {
-            Ok(url) if matches!(url.scheme(), "http" | "https") => {}
-            Ok(_) => out.push("llama_lb.url: must be an http or https URL".to_owned()),
-            Err(error) => out.push(format!("llama_lb.url: {error}")),
+        check_http("llama_lb.url", &self.llama_lb.url, &mut out);
+        for (name, server) in &self.mcp_servers {
+            server.problems(name, &mut out);
         }
         if let Some(url) = &self.server.public_url {
             // Browsers keep the cookie of the session only then.
@@ -159,6 +210,14 @@ impl Config {
             }
         }
         out
+    }
+}
+
+fn check_http(field: &str, value: &str, out: &mut Vec<String>) {
+    match Url::parse(value) {
+        Ok(url) if matches!(url.scheme(), "http" | "https") => {}
+        Ok(_) => out.push(format!("{field}: must be an http or https URL")),
+        Err(error) => out.push(format!("{field}: {error}")),
     }
 }
 

@@ -1,10 +1,23 @@
+/** What a tool returned besides text. */
+export interface FileInfo {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+}
+
 /** The events of an answer, see docs/chat.md. */
 export type AnswerEvent =
   | { name: "text" | "reasoning"; data: { delta: string } }
   | { name: "tool_call"; data: { id: string; name: string; arguments: string } }
   | {
       name: "tool_result";
-      data: { id: string; output: string; is_error: boolean };
+      data: {
+        id: string;
+        output: string;
+        files: FileInfo[];
+        is_error: boolean;
+      };
     }
   | { name: "done"; data: { conversation: Summary; cut_off: boolean } }
   | { name: "error"; data: { error: string; message?: string } };
@@ -15,6 +28,8 @@ export interface Summary {
   /** Empty before the first message. */
   title: string;
   model: string;
+  /** The names of the servers and tools that the user has switched off. */
+  tools_off: string[];
   created_at: number;
   updated_at: number;
 }

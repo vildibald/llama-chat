@@ -1,4 +1,4 @@
-import type { AnswerEvent } from "./events.ts";
+import type { AnswerEvent, FileInfo } from "./events.ts";
 
 /** What is stored of a conversation: input items of the Responses API. */
 export interface Item {
@@ -10,6 +10,8 @@ export interface Item {
   name?: string;
   arguments?: string;
   output?: string;
+  /** Only for this page. The model does not get it. */
+  llama_chat?: { files: FileInfo[]; is_error: boolean };
 }
 
 export interface ToolPart {
@@ -19,6 +21,7 @@ export interface ToolPart {
   arguments: string;
   /** Null while the tool runs. */
   output: string | null;
+  files: FileInfo[];
   failed: boolean;
 }
 
@@ -55,7 +58,8 @@ export function toEntries(items: Item[]): Entry[] {
     } else if (item.type === "function_call") {
       parts().push(tool(item.call_id, item.name, item.arguments));
     } else if (item.type === "function_call_output") {
-      finish(parts(), item.call_id ?? "", item.output ?? "", false);
+      const { files = [], is_error = false } = item.llama_chat ?? {};
+      finish(parts(), item.call_id ?? "", item.output ?? "", files, is_error);
     }
   }
   return entries;
@@ -72,6 +76,7 @@ function tool(id = "", name = "", input = ""): ToolPart {
     name,
     arguments: input,
     output: null,
+    files: [],
     failed: false,
   };
 }
@@ -81,11 +86,13 @@ function finish(
   parts: Part[],
   id: string,
   output: string,
+  files: FileInfo[],
   failed: boolean,
 ): void {
   for (const part of parts) {
     if (part.kind === "tool" && part.id === id && part.output === null) {
       part.output = output;
+      part.files = files;
       part.failed = failed;
       return;
     }
@@ -105,8 +112,8 @@ export function addEvent(parts: Part[], event: AnswerEvent): void {
     const { id, name, arguments: input } = event.data;
     parts.push(tool(id, name, input));
   } else if (event.name === "tool_result") {
-    const { id, output, is_error } = event.data;
-    finish(parts, id, output, is_error);
+    const { id, output, files, is_error } = event.data;
+    finish(parts, id, output, files, is_error);
   }
 }
 

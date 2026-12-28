@@ -1,15 +1,17 @@
 //! A server for tests, with stand-ins for llama-lb and the single sign-on provider.
 
 mod llama_lb;
+mod mcp;
 mod provider;
 
-use std::{net::SocketAddr, sync::Arc};
+use std::{collections::BTreeMap, net::SocketAddr, sync::Arc};
 
 use axum::Router;
 use tempfile::TempDir;
 use tokio::net::TcpListener;
 
 pub use llama_lb::{KEY, LlamaLbMock, Reply, TOKEN, Then};
+pub use mcp::McpMock;
 pub use provider::ProviderMock;
 
 use crate::{
@@ -45,6 +47,7 @@ pub async fn app(edit: impl FnOnce(&mut Config)) -> TestApp {
             url: "http://127.0.0.1:1".into(),
         },
         oidc: None,
+        mcp_servers: BTreeMap::new(),
     };
     edit(&mut config);
     assert_eq!(config.problems(), Vec::<String>::new());

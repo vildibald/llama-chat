@@ -30,13 +30,21 @@ const result = (id: string, output: string): Item => ({
   output,
 });
 
+const file = { id: "f", name: "a.png", mime: "image/png", size: 3 };
+
 const events: AnswerEvent[] = [
   { name: "reasoning", data: { delta: "H" } },
   { name: "reasoning", data: { delta: "m" } },
   { name: "tool_call", data: { id: "1", name: "add", arguments: "{}" } },
-  { name: "tool_result", data: { id: "1", output: "3", is_error: false } },
+  {
+    name: "tool_result",
+    data: { id: "1", output: "3", files: [], is_error: false },
+  },
   { name: "tool_call", data: { id: "1", name: "sub", arguments: "{}" } },
-  { name: "tool_result", data: { id: "1", output: "4", is_error: false } },
+  {
+    name: "tool_result",
+    data: { id: "1", output: "4", files: [file], is_error: true },
+  },
   { name: "text", data: { delta: "Thr" } },
   { name: "text", data: { delta: "ee" } },
 ];
@@ -57,7 +65,7 @@ test("stored items and live events look the same", () => {
     call("1", "add"),
     result("1", "3"),
     call("1", "sub"),
-    result("1", "4"),
+    { ...result("1", "4"), llama_chat: { files: [file], is_error: true } },
     says("assistant", "Three"),
     says("user", "Thanks"),
   ];

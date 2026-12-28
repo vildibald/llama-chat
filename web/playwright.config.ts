@@ -25,6 +25,7 @@ export default defineConfig({
   },
   webServer: [
     { command: "node e2e/llama-lb.ts", url: "http://127.0.0.1:18080/healthz" },
+    { command: "node e2e/mcp.ts", url: "http://127.0.0.1:18090/healthz" },
     {
       command:
         "../target/debug/chat-bff --config e2e/config.yaml serve > /dev/null",
