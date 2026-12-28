@@ -14,6 +14,7 @@ mod keys;
 mod llama_lb;
 mod logging;
 mod mcp;
+mod media;
 mod models;
 mod oidc;
 pub mod server;

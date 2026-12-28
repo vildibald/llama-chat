@@ -1,0 +1,679 @@
+//! Pictures and videos in conversations.
+
+use axum::http::StatusCode;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use reqwest::multipart::{Form, Part};
+
+use super::*;
+use crate::{media::jobs, testing::Made};
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\nmine";
+const MADE: &[u8] = b"\x89PNG\r\n\x1a\nmade";
+const MP4: &[u8] = b"\0\0\0\x18ftypisom and so on";
+
+/// `m` can see pictures, `blind` cannot.
+async fn setup(format: Format) -> Setup {
+    let setup = Setup::new(format).await;
+    let api = match format {
+        Format::Responses => json!(["responses"]),
+        Format::Completions => json!(["openai"]),
+    };
+    let model = |id: &str, input: Value, output: &str, capabilities: Value| {
+        json!({"id": id, "api": api, "input_modalities": input, "output_modalities": [output],
+            "capabilities": capabilities})
+    };
+    let both = json!(["text", "image"]);
+    let mut lb = setup.llama_lb.lock();
+    lb.models = Some(json!({"data": [
+        model("m", both.clone(), "text", Value::Null),
+        model("blind", json!(["text"]), "text", Value::Null),
+        model("painter", both.clone(), "image", json!({"image_generation": true, "image_edit": true})),
+        model("upscaler", both.clone(), "image", json!({"image_edit": true})),
+        model("filmer", both, "video", json!({"video_generation": true})),
+    ]}));
+    lb.media.pictures = Some(pictures(1));
+    lb.media.file = Some((StatusCode::OK, MP4.to_vec()));
+    drop(lb);
+    setup
+}
+
+fn pictures(count: usize) -> (StatusCode, Value) {
+    let picture = json!({"b64_json": STANDARD.encode(MADE)});
+    (StatusCode::OK, json!({"data": vec![picture; count]}))
+}
+
+fn state(state: Value) -> (StatusCode, Value) {
+    (StatusCode::OK, state)
+}
+
+impl Setup {
+    /// Sends a message with files.
+    async fn upload(&self, message: &Value, files: &[&[u8]]) -> reqwest::Response {
+        let mut form = Form::new().text("message", message.to_string());
+        for file in files {
+            let part = Part::bytes(file.to_vec()).file_name("C:\\me/my cat.JPG");
+            form = form.part("file", part.mime_str("text/html").unwrap());
+        }
+        let url = format!("{}/api/conversations/{}/messages", self.url, self.chat);
+        let request = self.http.post(url).multipart(form);
+        let request = request
+            .header("cookie", "llama_chat_session=ana")
+            .header("x-requested-with", "llama-chat");
+        request.send().await.unwrap()
+    }
+
+    async fn upload_ok(&self, message: Value, files: &[&[u8]]) -> Events {
+        let response = self.upload(&message, files).await;
+        assert_eq!(response.status(), 200);
+        parse(&response.text().await.unwrap())
+    }
+
+    fn made(&self) -> Vec<Made> {
+        self.llama_lb.lock().media.made.clone()
+    }
+
+    async fn video(&self, who: &str, id: &str) -> (u16, Value) {
+        let response = self.get(who, &format!("/api/videos/{id}")).await;
+        (response.status().as_u16(), response.json().await.unwrap())
+    }
+
+    /// Waits until a video has this status.
+    async fn video_until(&self, id: &str, status: &str) -> Value {
+        let reached = async {
+            loop {
+                let (_, video) = self.video("ana", id).await;
+                if video["status"] == status {
+                    return video;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let reached = timeout(Duration::from_secs(5), reached).await;
+        reached.unwrap_or_else(|_| panic!("the video is never {status}"))
+    }
+
+    async fn until_cancelled(&self) {
+        let cancelled = async {
+            while self.llama_lb.lock().media.cancelled.is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let cancelled = timeout(Duration::from_secs(5), cancelled).await;
+        cancelled.expect("the video is not cancelled");
+        assert_eq!(self.llama_lb.lock().media.cancelled, ["video_1"]);
+    }
+
+    /// Starts a video by the switch and returns its id.
+    async fn film(&self) -> String {
+        let order = json!({"kind": "video", "model": "filmer", "seconds": 5});
+        let events = self.send(json!({"text": "Waves", "media": order})).await;
+        assert_eq!(names(&events), ["media", "done"]);
+        events[0].1["videos"][0].as_str().unwrap().to_owned()
+    }
+}
+
+fn id_of(files: &Value, at: usize) -> String {
+    files["files"][at]["id"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn the_switch_sends_the_text_to_an_image_model() {
+    for format in FORMATS {
+        let setup = setup(format).await;
+        setup.llama_lb.lock().media.pictures = Some(pictures(2));
+        let order = json!({"kind": "image", "model": "painter", "size": "1024x768", "n": 2});
+        let events = setup.send(json!({"text": " A cat ", "media": order})).await;
+        assert_eq!(names(&events), ["media", "done"]);
+        assert_eq!(events[1].1["conversation"]["title"], "A cat");
+        let expected = Made {
+            path: "/v1/images/generations".into(),
+            fields: json!({"model": "painter", "prompt": "A cat", "size": "1024x768", "n": 2}),
+            files: vec![],
+        };
+        assert_eq!(setup.made(), std::slice::from_ref(&expected));
+        let old = id_of(&events[0].1, 1);
+        let shown = setup.file("ana", &old).await;
+        assert_eq!(shown.headers()["content-type"], "image/png");
+        assert_eq!(shown.bytes().await.unwrap(), MADE);
+
+        // Once more, with the same model and options.
+        let events = setup.send(json!({"again": true})).await;
+        assert_eq!(setup.made(), [expected.clone(), expected]);
+        assert_eq!(setup.file("ana", &old).await.status(), 404);
+        assert_eq!(setup.items().await.len(), 2);
+
+        // The chat model gets to know about it, but nothing for the page.
+        setup.reply(said(format, "Nice."));
+        let last = setup.say("Do you like it?").await;
+        assert_eq!(last.last().unwrap().0, "done");
+        let asked = setup.asked(0);
+        assert_eq!(asked.as_array().unwrap().len(), 3);
+        let note = "[The model painter made picture 1, picture 2 for this message.]";
+        assert!(asked[1].to_string().contains(note), "{asked}");
+        assert_eq!(asked[1]["role"], "assistant");
+        assert!(!asked.to_string().contains("llama_chat"), "{asked}");
+        assert_eq!(
+            setup.file("ana", &id_of(&events[0].1, 0)).await.status(),
+            200
+        );
+    }
+}
+
+#[tokio::test]
+async fn pictures_can_be_sent_and_used_again() {
+    let setup = setup(Format::Completions).await;
+    let order = json!({"kind": "image", "model": "upscaler"});
+    let message = json!({"media": order});
+    let events = setup.upload_ok(message, &[PNG]).await;
+    assert_eq!(names(&events), ["question", "media", "done"]);
+    // Name and type follow from the content.
+    let file = &events[0].1["files"][0];
+    assert_eq!(
+        (&file["name"], &file["mime"]),
+        (&json!("my cat.png"), &json!("image/png"))
+    );
+    assert_eq!(events[2].1["conversation"]["title"], "Picture");
+    let sent = |name: &str, content: &[u8]| (name.into(), "image/png".into(), content.to_vec());
+    let first = Made {
+        path: "/v1/images/edits".into(),
+        fields: json!({"model": "upscaler"}),
+        files: vec![sent("image", PNG)],
+    };
+    assert_eq!(setup.made(), std::slice::from_ref(&first));
+
+    // The picture of the user stays when the answer is replaced.
+    let mine = id_of(&events[0].1, 0);
+    let events = setup.send(json!({"again": true})).await;
+    assert_eq!(setup.made(), [first.clone(), first]);
+    assert_eq!(setup.file("ana", &mine).await.bytes().await.unwrap(), PNG);
+
+    let made = id_of(&events[0].1, 0);
+    let order = json!({"kind": "image", "model": "painter"});
+    let message = json!({"text": "Mix", "media": order, "pictures": [made, mine]});
+    setup.upload_ok(message, &[PNG]).await;
+    let last = setup.made().pop().unwrap();
+    assert_eq!(last.fields, json!({"model": "painter", "prompt": "Mix"}));
+    let names = ["image[]"; 3];
+    let contents = [MADE, PNG, PNG];
+    let expected: Vec<_> = names
+        .iter()
+        .zip(contents)
+        .map(|(n, c)| sent(n, c))
+        .collect();
+    assert_eq!(last.files, expected);
+}
+
+#[tokio::test]
+async fn a_chat_model_sees_attached_pictures() {
+    for format in FORMATS {
+        let setup = setup(format).await;
+        setup.reply(said(format, "A cat."));
+        let events = setup
+            .upload_ok(json!({"text": "What is it?"}), &[PNG, PNG])
+            .await;
+        assert_eq!(events[0].0, "question");
+        assert_eq!(events.last().unwrap().0, "done");
+        let url = format!("data:image/png;base64,{}", STANDARD.encode(PNG));
+        let text = "What is it?\n\n[The user has attached picture 1.]\n\
+                    [The user has attached picture 2.]";
+        let content = match format {
+            Format::Responses => {
+                let picture = json!({"type": "input_image", "image_url": url, "detail": "auto"});
+                json!([{"type": "input_text", "text": text}, picture, picture])
+            }
+            Format::Completions => {
+                let picture = json!({"type": "image_url", "image_url": {"url": url}});
+                json!([{"type": "text", "text": text}, picture, picture])
+            }
+        };
+        assert_eq!(setup.asked(0)[0]["content"], content);
+
+        let db = &setup.app.app.db;
+        let change = db.change_conversation(setup.user, &setup.chat, None, Some("blind"), None);
+        change.await.unwrap().unwrap();
+        setup.reply(said(format, "I do not know."));
+        setup.say("Sure?").await;
+        let asked = setup.asked(1).to_string();
+        assert!(
+            asked.contains("attached picture 2. You cannot see it."),
+            "{asked}"
+        );
+        assert!(!asked.contains("base64"), "{asked}");
+    }
+}
+
+#[tokio::test]
+async fn pictures_of_messages_without_an_answer_are_not_lost() {
+    for format in FORMATS {
+        let setup = setup(format).await;
+        for _ in 0..2 {
+            setup.reply_with(StatusCode::BAD_GATEWAY, String::new(), Then::End);
+        }
+        setup.reply(said(format, "Two."));
+        setup.upload_ok(json!({"text": "One"}), &[PNG]).await;
+        setup.upload_ok(json!({"text": "Two"}), &[MADE]).await;
+        setup.say("How many?").await;
+        let asked = setup.asked(2);
+        assert_eq!(asked.as_array().unwrap().len(), 1);
+        let asked = asked.to_string();
+        assert_eq!(asked.matches("data:image/png").count(), 2, "{asked}");
+        assert!(asked.contains("picture 2.]\\n\\nHow many?"), "{asked}");
+    }
+}
+
+#[tokio::test]
+async fn only_the_newest_pictures_are_sent() {
+    let format = Format::Responses;
+    let setup = setup(format).await;
+    for _ in 0..3 {
+        setup.reply(said(format, "Ok."));
+        setup.upload_ok(json!({"text": "Look"}), &[PNG; 4]).await;
+    }
+    let asked = setup.asked(2).to_string();
+    assert_eq!(asked.matches("data:image/png").count(), 10);
+    for number in 1..=12 {
+        let hidden = format!("picture {number}. You cannot see it.");
+        assert_eq!(
+            asked.contains(&hidden),
+            [3, 4].contains(&number),
+            "{number}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn wrong_messages_change_nothing() {
+    let setup = setup(Format::Responses).await;
+    let image = json!({"kind": "image", "model": "painter"});
+    for (message, files, expected) in [
+        (
+            json!({"text": "a"}),
+            &[&b"<svg>"[..]][..],
+            (415, "not-a-picture"),
+        ),
+        (json!({"text": "a"}), &[PNG; 5], (400, "bad-request")),
+        (json!({"again": true}), &[PNG], (400, "bad-request")),
+        (json!({"nope": true}), &[PNG], (400, "bad-request")),
+        (
+            json!({"text": "a", "pictures": ["x"]}),
+            &[],
+            (400, "bad-request"),
+        ),
+        (
+            json!({"text": " ", "media": image}),
+            &[],
+            (400, "bad-request"),
+        ),
+        (
+            json!({"text": "a", "media": {"kind": "video", "model": "painter"}}),
+            &[],
+            (404, "model-not-found"),
+        ),
+        (
+            json!({"text": "a", "media": {"kind": "image", "model": "m"}}),
+            &[],
+            (404, "model-not-found"),
+        ),
+    ] {
+        let response = setup.upload(&message, files).await;
+        let status = response.status().as_u16();
+        let body: Value = response.json().await.unwrap();
+        assert_eq!(
+            (status, body["error"].as_str().unwrap()),
+            expected,
+            "{message}"
+        );
+    }
+    let mut large = PNG.to_vec();
+    large.resize(MAX_UPLOAD + (2 << 20), 0);
+    let response = setup.upload(&json!({"text": "a"}), &[&large]).await;
+    assert_eq!(response.status(), 413);
+    assert_eq!(setup.items().await, Vec::<Value>::new());
+    assert_eq!(setup.made(), []);
+
+    // A picture of someone else, or from another conversation.
+    setup.reply(said(Format::Responses, "Ok."));
+    let events = setup.upload_ok(json!({"text": "Look"}), &[PNG]).await;
+    let id = id_of(&events[0].1, 0);
+    assert_eq!(setup.file("ben", &id).await.status(), 404);
+    let db = &setup.app.app.db;
+    let other = db.add_conversation(setup.user, "", "m", &[]).await.unwrap();
+    let url = format!("{}/api/conversations/{}/messages", setup.url, other.id);
+    let request = setup
+        .http
+        .post(url)
+        .json(&json!({"text": "a", "pictures": [id]}));
+    let request = request
+        .header("cookie", "llama_chat_session=ana")
+        .header("x-requested-with", "llama-chat");
+    assert_eq!(request.send().await.unwrap().status(), 400);
+}
+
+#[tokio::test]
+async fn errors_of_a_media_model_can_be_tried_again() {
+    let setup = setup(Format::Responses).await;
+    let error = json!({"error": {"message": "size too large"}});
+    let order = json!({"kind": "image", "model": "painter"});
+    let ask = json!({"text": "A cat", "media": order});
+    let empty = json!({"data": []});
+    for (status, body, expected) in [
+        (
+            StatusCode::BAD_REQUEST,
+            error,
+            json!({"error": "model-failed", "message": "size too large"}),
+        ),
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            json!({}),
+            json!({"error": "model-busy"}),
+        ),
+        (StatusCode::OK, empty, json!({"error": "model-failed"})),
+    ] {
+        setup.llama_lb.lock().media.pictures = Some((status, body));
+        let is_first = setup.items().await.is_empty();
+        let events = setup
+            .send(if is_first { ask.clone() } else { json!({}) })
+            .await;
+        assert_eq!(events, [("error".to_owned(), expected)]);
+        assert_eq!(setup.items().await.len(), 1);
+    }
+    setup.llama_lb.lock().media.pictures = Some(pictures(1));
+    assert_eq!(names(&setup.send(json!({})).await), ["media", "done"]);
+}
+
+#[tokio::test]
+async fn leaving_stops_the_image_model() {
+    let setup = setup(Format::Responses).await;
+    setup.llama_lb.lock().media.pictures = None;
+    let order = json!({"kind": "image", "model": "painter"});
+    let ask = json!({"text": "A cat", "media": order});
+    let response = setup.post("ana", &ask).await;
+    let begun = async {
+        while setup.made().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    timeout(Duration::from_secs(5), begun).await.unwrap();
+    drop(response);
+    let left = timeout(Duration::from_secs(5), setup.llama_lb.left.notified()).await;
+    left.expect("the request goes on");
+    setup.settled().await;
+    assert_eq!(setup.items().await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_chat_model_makes_and_edits_pictures() {
+    for format in FORMATS {
+        let setup = setup(format).await;
+        let first = r#"{"prompt": "A cat", "format": "portrait"}"#;
+        let edit = |n: u8, model: &str| {
+            format!(r#"{{"pictures": [{n}], "prompt": "Darker", "model": "{model}"}}"#)
+        };
+        let (wrong, no_model, good) = (edit(3, "painter"), edit(2, "m"), edit(2, "painter"));
+        setup.reply(called(format, &[("media__make_image", first)]));
+        let edits = [&wrong, &no_model, &good].map(|input| ("media__edit_image", input.as_str()));
+        setup.reply(called(format, &edits));
+        setup.reply(said(format, "Here."));
+        let events = setup.upload_ok(json!({"text": "Draw"}), &[PNG]).await;
+        assert_eq!(events.last().unwrap().0, "done");
+        let results = events.iter().filter(|(name, _)| name == "tool_result");
+        let results: Vec<_> = results.map(|(_, data)| data).collect();
+        let failed: Vec<_> = results.iter().map(|data| &data["is_error"]).collect();
+        assert_eq!(failed, [false, true, true, false]);
+        assert_eq!(results[0]["files"][0]["name"], "picture-1.png");
+        assert_eq!(results[0].get("videos"), None);
+        let output = |at: usize| results[at]["output"].as_str().unwrap();
+        assert!(output(1).contains("There is no picture 3. This conversation has 2"));
+        assert!(output(2).contains("one of these: painter, upscaler."));
+
+        let made = setup.made();
+        assert_eq!(made.len(), 2);
+        let expected = json!({"model": "painter", "prompt": "A cat", "size": "832x1216"});
+        assert_eq!(made[0].fields, expected);
+        assert_eq!(
+            made[1].fields,
+            json!({"model": "painter", "prompt": "Darker"})
+        );
+        assert_eq!(made[1].files[0].2, MADE);
+        // The model learns the number.
+        let asked = setup.asked(1).to_string();
+        assert!(asked.contains("is picture 2.]"), "{asked}");
+    }
+}
+
+#[tokio::test]
+async fn the_built_in_tools_depend_on_the_models() {
+    let setup = setup(Format::Responses).await;
+    let list: Value = setup.get("ana", "/api/tools").await.json().await.unwrap();
+    let names = |list: &Value| {
+        let tools = list["servers"][0]["tools"].as_array().into_iter().flatten();
+        tools
+            .map(|tool| tool["title"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(list["servers"][0]["name"], "media");
+    assert_eq!(names(&list), ["make_image", "edit_image", "make_video"]);
+    setup.reply(said(Format::Responses, "Ok."));
+    setup.say("Hi").await;
+    let sent = setup.llama_lb.lock().asked[0].body["tools"].clone();
+    // The model has to choose only where there is a choice.
+    assert_eq!(sent[0]["parameters"]["properties"].get("model"), None);
+    let choice = &sent[1]["parameters"]["properties"]["model"]["enum"];
+    assert_eq!(*choice, json!(["painter", "upscaler"]));
+
+    let off = ["media".to_owned()];
+    let db = &setup.app.app.db;
+    let changed = db.change_conversation(setup.user, &setup.chat, None, None, Some(&off));
+    changed.await.unwrap().unwrap();
+    setup.reply(said(Format::Responses, "Ok."));
+    setup.say("Hi").await;
+    assert_eq!(setup.llama_lb.lock().asked[1].body.get("tools"), None);
+
+    let abilities: Value = setup.get("ana", "/api/models").await.json().await.unwrap();
+    assert_eq!(abilities["data"][0]["can"], json!(["chat", "see"]));
+    assert_eq!(abilities["data"][3]["can"], json!(["edit_image"]));
+
+    setup.llama_lb.lock().models = Some(json!({"data": [{"id": "m"}]}));
+    let list: Value = setup.get("ana", "/api/tools").await.json().await.unwrap();
+    assert_eq!(list, json!({"servers": []}));
+}
+
+#[tokio::test]
+async fn a_video_is_followed_until_its_file_is_stored() {
+    let setup = setup(Format::Responses).await;
+    setup.llama_lb.lock().media.states = [
+        state(json!({"status": "queued"})),
+        (StatusCode::BAD_GATEWAY, json!({})),
+        state(json!({"status": "in_progress", "progress": 42.7})),
+    ]
+    .into();
+    let id = setup.film().await;
+    let made = &setup.made()[0];
+    assert_eq!(made.path, "/v1/videos");
+    assert_eq!(
+        made.fields,
+        json!({"model": "filmer", "prompt": "Waves", "seconds": 5})
+    );
+    let running = setup.video_until(&id, "running").await;
+    assert_eq!(
+        (&running["progress"], &running["file"]),
+        (&json!(42), &Value::Null)
+    );
+    assert_eq!(setup.video("ben", &id).await.0, 404);
+
+    // The conversation is not blocked meanwhile.
+    setup.reply(said(Format::Responses, "Ok."));
+    assert_eq!(setup.say("Hi").await.last().unwrap().0, "done");
+    let asked = setup.asked(0).to_string();
+    assert!(
+        asked.contains("[The model filmer made a video for this message.]"),
+        "{asked}"
+    );
+
+    setup.llama_lb.lock().media.states = [state(json!({"status": "completed"}))].into();
+    let done = setup.video_until(&id, "done").await;
+    let file = &done["file"];
+    assert_eq!(
+        (&file["mime"], &file["size"], &done["progress"]),
+        (&json!("video/mp4"), &json!(MP4.len()), &json!(100))
+    );
+    let path = format!("/api/files/{}", file["id"].as_str().unwrap());
+    let request = setup.http.get(format!("{}{path}", setup.url));
+    let request = request.header("cookie", "llama_chat_session=ana");
+    let part = request.header("range", "bytes=4-7").send().await.unwrap();
+    assert_eq!(part.status(), 206);
+    assert_eq!(
+        part.headers()["content-range"],
+        format!("bytes 4-7/{}", MP4.len())
+    );
+    assert_eq!(part.headers()["content-type"], "video/mp4");
+    assert_eq!(part.bytes().await.unwrap(), "ftyp");
+    let whole = setup.get("ana", &path).await;
+    assert_eq!(whole.headers()["accept-ranges"], "bytes");
+    assert_eq!(whole.bytes().await.unwrap(), MP4);
+    assert_eq!(setup.llama_lb.lock().media.cancelled, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_video_survives_a_restart() {
+    let setup = setup(Format::Responses).await;
+    let id = setup.film().await;
+    let app = &setup.app.app;
+    app.stop.cancel();
+    app.answers.close();
+    timeout(Duration::from_secs(5), app.answers.wait())
+        .await
+        .unwrap();
+    setup.llama_lb.lock().media.states = [state(json!({"status": "completed"}))].into();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(setup.video("ana", &id).await.1["file"], Value::Null);
+
+    // The same database, with a new server.
+    let next = testing::app_with(app.db.clone(), |config| {
+        config.llama_lb.url.clone_from(&setup.llama_lb.url);
+    });
+    jobs::resume(&next).await.unwrap();
+    let done = setup.video_until(&id, "done").await;
+    assert_eq!(done["file"]["name"], "video.mp4");
+    assert_eq!(setup.llama_lb.lock().media.cancelled, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_video_can_be_cancelled() {
+    let setup = setup(Format::Responses).await;
+    let id = setup.film().await;
+    let delete = async |who: &str| {
+        let request = setup.http.delete(format!("{}/api/videos/{id}", setup.url));
+        let request = request
+            .header("cookie", format!("llama_chat_session={who}"))
+            .header("x-requested-with", "llama-chat");
+        request.send().await.unwrap().status().as_u16()
+    };
+    assert_eq!(delete("ben").await, 404);
+    assert_eq!(delete("ana").await, 204);
+    let (_, video) = setup.video("ana", &id).await;
+    assert_eq!(
+        (&video["status"], &video["error"]),
+        (&json!("failed"), &json!("cancelled"))
+    );
+    setup.until_cancelled().await;
+}
+
+#[tokio::test]
+async fn a_video_that_nobody_wants_is_cancelled() {
+    for replaced in [false, true] {
+        let setup = setup(Format::Responses).await;
+        let id = setup.film().await;
+        if replaced {
+            let start = (StatusCode::TOO_MANY_REQUESTS, json!({}));
+            setup.llama_lb.lock().media.start = Some(start);
+            let events = setup.send(json!({"again": true})).await;
+            assert_eq!(events[0].1["error"], "model-busy");
+        } else {
+            let db = &setup.app.app.db;
+            let deleted = db.delete_conversation(setup.user, &setup.chat).await;
+            assert!(deleted.unwrap());
+        }
+        setup.until_cancelled().await;
+        assert_eq!(setup.video("ana", &id).await.0, 404);
+    }
+}
+
+#[tokio::test]
+async fn says_why_there_is_no_video() {
+    let gone = (StatusCode::NOT_FOUND, Vec::new());
+    let of = |error: Value| state(json!({"status": "failed", "error": error}));
+    for (state, file, code, message) in [
+        (
+            of(json!({"code": "backend_lost"})),
+            None,
+            "video-lost",
+            Value::Null,
+        ),
+        (
+            of(json!({"code": "x", "message": "no memory"})),
+            None,
+            "model-failed",
+            json!("no memory"),
+        ),
+        (
+            (StatusCode::NOT_FOUND, json!({})),
+            None,
+            "video-lost",
+            Value::Null,
+        ),
+        (
+            (StatusCode::UNAUTHORIZED, json!({})),
+            None,
+            "video-lost",
+            Value::Null,
+        ),
+        (
+            state(json!({"status": "completed"})),
+            Some(gone),
+            "video-expired",
+            Value::Null,
+        ),
+    ] {
+        let setup = setup(Format::Responses).await;
+        {
+            let mut lb = setup.llama_lb.lock();
+            lb.media.states = [state].into();
+            if file.is_some() {
+                lb.media.file = file;
+            }
+        }
+        let id = setup.film().await;
+        let video = setup.video_until(&id, "failed").await;
+        assert_eq!(
+            (&video["error"], &video["message"]),
+            (&json!(code), &message)
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_chat_model_starts_a_video() {
+    let format = Format::Completions;
+    let setup = setup(format).await;
+    setup.llama_lb.lock().media.states = [state(json!({"status": "completed"}))].into();
+    let input = r#"{"prompt": "It walks", "pictures": [1], "seconds": 900}"#;
+    setup.reply(called(format, &[("media__make_video", input)]));
+    setup.reply(said(format, "Wait."));
+    let events = setup.upload_ok(json!({"text": "Film it"}), &[PNG]).await;
+    let result = events.iter().find(|(name, _)| name == "tool_result");
+    let id = result.unwrap().1["videos"][0].as_str().unwrap();
+    let made = &setup.made()[0];
+    let expected = json!({"model": "filmer", "prompt": "It walks", "seconds": "60"});
+    assert_eq!(made.fields, expected);
+    assert_eq!(
+        made.files,
+        [("first_frame".into(), "image/png".into(), PNG.to_vec())]
+    );
+    setup.video_until(id, "done").await;
+    let items = setup.items().await;
+    let stored = items
+        .iter()
+        .find(|item| item["type"] == "function_call_output");
+    assert_eq!(stored.unwrap()[EXTRA]["videos"], json!([id]));
+}

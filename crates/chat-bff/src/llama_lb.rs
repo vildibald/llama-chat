@@ -3,11 +3,15 @@
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
-use reqwest::{RequestBuilder, Response, StatusCode, redirect::Policy};
+use reqwest::{
+    Method, RequestBuilder, Response, StatusCode,
+    multipart::{Form, Part},
+    redirect::Policy,
+};
 use serde::{Deserialize, de::DeserializeOwned};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
-use crate::{auth::Failure, config::Secret};
+use crate::{auth::Failure, config::Secret, tools::File};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -61,7 +65,8 @@ pub enum KeyError {
 pub enum AskError {
     /// llama-lb does not take the key any more.
     Refused,
-    ModelNotFound,
+    /// The model, or the video.
+    NotFound,
     /// All slots are in use.
     Busy,
     /// With the message of llama-lb or the engine, which can be empty.
@@ -203,23 +208,60 @@ impl LlamaLb {
         let request = request
             .header("x-session-affinity", conversation)
             .json(body);
-        let response = send(request).await.map_err(|error| {
-            tracing::error!("{error:#}");
-            AskError::Other(String::new())
-        })?;
-        match response.status() {
-            status if status.is_success() => Ok(response),
-            StatusCode::UNAUTHORIZED => Err(AskError::Refused),
-            StatusCode::NOT_FOUND => Err(AskError::ModelNotFound),
-            StatusCode::TOO_MANY_REQUESTS => Err(AskError::Busy),
-            status => {
-                let text = response.text().await.unwrap_or_default();
-                let body: Value = serde_json::from_str(&text).unwrap_or_default();
-                let message = body["error"]["message"].as_str().unwrap_or_default();
-                tracing::warn!("llama-lb answered {path} with {status}: {message}");
-                Err(AskError::Other(message.to_owned()))
-            }
+        checked(path, request).await
+    }
+
+    /// Asks a model for pictures or a video. Files make the request a form.
+    pub async fn make(
+        &self,
+        key: &Secret,
+        path: &str,
+        fields: Map<String, Value>,
+        files: Vec<(&'static str, File)>,
+    ) -> Result<Response, AskError> {
+        let request = self.streams.post(self.at(path)).bearer_auth(key.expose());
+        if files.is_empty() {
+            return checked(path, request.json(&fields)).await;
         }
+        let mut form = Form::new();
+        for (name, value) in fields {
+            let text = value.as_str().map(str::to_owned);
+            form = form.text(name, text.unwrap_or_else(|| value.to_string()));
+        }
+        for (name, file) in files {
+            let part = Part::bytes(file.content).file_name(file.name);
+            let part = part.mime_str(&file.mime);
+            form = form.part(
+                name,
+                part.map_err(|error| AskError::Other(error.to_string()))?,
+            );
+        }
+        checked(path, request.multipart(form)).await
+    }
+
+    /// The state of a video. The id has to be plain, see [`crate::media`].
+    pub async fn video(&self, key: &Secret, id: &str) -> Result<Value, AskError> {
+        let path = format!("/v1/videos/{id}");
+        let request = self.http.get(self.at(&path)).bearer_auth(key.expose());
+        let response = checked(&path, request).await?;
+        read(response).await.map_err(|error| {
+            tracing::warn!("{error:#}");
+            AskError::Other(String::new())
+        })
+    }
+
+    pub async fn video_file(&self, key: &Secret, id: &str) -> Result<Response, AskError> {
+        let path = format!("/v1/videos/{id}/content");
+        let request = self.streams.get(self.at(&path)).bearer_auth(key.expose());
+        checked(&path, request).await
+    }
+
+    /// Stops a video, or deletes a finished one.
+    pub async fn cancel_video(&self, key: &Secret, id: &str) -> Result<(), AskError> {
+        let path = format!("/v1/videos/{id}");
+        let request = self.http.request(Method::DELETE, self.at(&path));
+        checked(&path, request.bearer_auth(key.expose())).await?;
+        Ok(())
     }
 
     fn at(&self, path: &str) -> String {
@@ -240,6 +282,39 @@ struct Token {
 
 async fn send(request: RequestBuilder) -> Result<Response> {
     request.send().await.context("asking llama-lb")
+}
+
+/// Sends a request to a model. Only a success is an answer.
+async fn checked(path: &str, request: RequestBuilder) -> Result<Response, AskError> {
+    let response = send(request).await.map_err(|error| {
+        tracing::error!("{error:#}");
+        AskError::Other(String::new())
+    })?;
+    match response.status() {
+        status if status.is_success() => Ok(response),
+        StatusCode::UNAUTHORIZED => Err(AskError::Refused),
+        StatusCode::NOT_FOUND | StatusCode::GONE => Err(AskError::NotFound),
+        StatusCode::TOO_MANY_REQUESTS => Err(AskError::Busy),
+        status => {
+            let text = response.text().await.unwrap_or_default();
+            let body: Value = serde_json::from_str(&text).unwrap_or_default();
+            let message = body["error"]["message"].as_str().unwrap_or_default();
+            tracing::warn!("llama-lb answered {path} with {status}: {message}");
+            Err(AskError::Other(message.to_owned()))
+        }
+    }
+}
+
+/// The body of an answer, or None if it is longer than allowed.
+pub async fn read_up_to(mut response: Response, limit: usize) -> Result<Option<Vec<u8>>> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.context("reading from llama-lb")? {
+        if body.len() + chunk.len() > limit {
+            return Ok(None);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(Some(body))
 }
 
 async fn answer<T: DeserializeOwned>(request: RequestBuilder) -> Result<T> {

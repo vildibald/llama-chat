@@ -4,9 +4,10 @@
 use anyhow::{Context, Result};
 use serde::Serialize;
 use serde_json::Value;
-use sqlx::{FromRow, types::Json};
+use sqlx::{AssertSqlSafe, FromRow, types::Json};
 
-use super::{Db, now_ms, random_id};
+use super::{Db, FileInfo, files, now_ms, random_id};
+use crate::tools::File;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, FromRow)]
 pub struct Conversation {
@@ -147,20 +148,26 @@ impl Db {
         Ok(())
     }
 
-    /// Removes everything after the last message of the user, also the files of its tools.
+    /// Removes everything after the last message of the user, also what was made for it.
     pub(crate) async fn remove_last_answer(&self, user: i64, id: &str) -> Result<()> {
         let mut tx = self.pool.begin().await.context("removing an answer")?;
-        sqlx::query(
-            "DELETE FROM files WHERE message_id =
-                 (SELECT max(items.id) FROM items
-                  JOIN conversations ON conversations.id = conversation_id
-                  WHERE user_id = ? AND conversation_id = ? AND item ->> 'role' = 'user')",
-        )
-        .bind(user)
-        .bind(id)
-        .execute(&mut *tx)
-        .await
-        .context("removing the files of an answer")?;
+        for made in [
+            "DELETE FROM videos WHERE",
+            "DELETE FROM files WHERE NOT uploaded AND",
+        ] {
+            let delete = format!(
+                "{made} message_id =
+                     (SELECT max(items.id) FROM items
+                      JOIN conversations ON conversations.id = conversation_id
+                      WHERE user_id = ? AND conversation_id = ? AND item ->> 'role' = 'user')"
+            );
+            sqlx::query(AssertSqlSafe(delete))
+                .bind(user)
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .context("removing the files of an answer")?;
+        }
         sqlx::query(
             "DELETE FROM items
              WHERE conversation_id = (SELECT id FROM conversations WHERE user_id = ?1 AND id = ?2)
@@ -189,6 +196,29 @@ impl Db {
     /// Adds items at the end, all or none. False when the conversation is gone, for example because
     /// the user deleted it during an answer.
     pub(crate) async fn append_items(&self, user: i64, id: &str, items: &[Value]) -> Result<bool> {
+        self.append(user, id, items, &[]).await
+    }
+
+    /// Adds a message of the user with the files that came with it. False as above.
+    pub(crate) async fn add_message(
+        &self,
+        user: i64,
+        id: &str,
+        item: &Value,
+        files: &[(FileInfo, File)],
+    ) -> Result<bool> {
+        self.append(user, id, std::slice::from_ref(item), files)
+            .await
+    }
+
+    /// The files belong to the last item.
+    async fn append(
+        &self,
+        user: i64,
+        id: &str,
+        items: &[Value],
+        files: &[(FileInfo, File)],
+    ) -> Result<bool> {
         let now = now_ms();
         let mut tx = self.pool.begin().await.context("saving items")?;
         // First, so that the transaction begins with a write and waits for others.
@@ -203,14 +233,21 @@ impl Db {
         if touched.rows_affected() == 0 {
             return Ok(false);
         }
+        let mut last = 0;
         for item in items {
-            sqlx::query("INSERT INTO items (conversation_id, item, created_at) VALUES (?, ?, ?)")
-                .bind(id)
-                .bind(item.to_string())
-                .bind(now)
-                .execute(&mut *tx)
-                .await
-                .context("saving an item")?;
+            let added = sqlx::query(
+                "INSERT INTO items (conversation_id, item, created_at) VALUES (?, ?, ?)",
+            )
+            .bind(id)
+            .bind(item.to_string())
+            .bind(now)
+            .execute(&mut *tx)
+            .await
+            .context("saving an item")?;
+            last = added.last_insert_rowid();
+        }
+        for (info, file) in files {
+            files::insert(&mut tx, last, info, file, true).await?;
         }
         tx.commit().await.context("saving items")?;
         Ok(true)

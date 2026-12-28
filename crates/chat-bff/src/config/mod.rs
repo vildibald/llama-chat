@@ -14,6 +14,8 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use url::{Host, Url};
 
+use crate::media;
+
 pub use secret::Secret;
 pub use yaml::load;
 
@@ -145,6 +147,11 @@ impl McpServer {
         if !(1..=MAX_MCP_NAME).contains(&name.len()) || !name.bytes().all(is_allowed) {
             out.push(format!(
                 "{field}: a name has 1 to {MAX_MCP_NAME} characters: a-z, 0-9 and -"
+            ));
+        }
+        if name == media::SERVER {
+            out.push(format!(
+                "{field}: this name belongs to the built-in tools, choose another"
             ));
         }
         check_http(&format!("{field}.url"), &self.url, out);

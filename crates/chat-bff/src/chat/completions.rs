@@ -27,7 +27,7 @@ fn messages(history: &[Value]) -> Vec<Value> {
     for item in history {
         match item["type"].as_str().unwrap_or_default() {
             "message" => {
-                messages.push(json!({"role": item["role"], "content": text_of(item)}));
+                messages.push(json!({"role": item["role"], "content": content(item)}));
             }
             "function_call" => {
                 // All calls of one answer belong into one message, together with its text.
@@ -59,6 +59,21 @@ fn messages(history: &[Value]) -> Vec<Value> {
         }
     }
     messages
+}
+
+/// Only text, unless there are pictures: some engines know nothing else.
+fn content(item: &Value) -> Value {
+    let text = text_of(item);
+    let parts = item["content"].as_array().into_iter().flatten();
+    let pictures = parts.filter(|part| part["type"] == "input_image");
+    let pictures: Vec<_> = pictures
+        .map(|part| json!({"type": "image_url", "image_url": {"url": part["image_url"]}}))
+        .collect();
+    if pictures.is_empty() {
+        return text.into();
+    }
+    let text = json!({"type": "text", "text": text});
+    std::iter::once(text).chain(pictures).collect()
 }
 
 #[derive(Default)]

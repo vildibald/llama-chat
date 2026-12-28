@@ -24,7 +24,8 @@ pub struct App {
     pub tools: Box<dyn Tools>,
     /// The conversations that are getting an answer.
     pub answering: StdMutex<HashSet<String>>,
-    /// The running answers. They go on after the browser has left, to save what they have.
+    /// The running answers, which go on after the browser has left to save what they have, and the
+    /// tasks that follow videos.
     pub answers: TaskTracker,
     /// Ends the running answers when the server stops.
     pub stop: CancellationToken,

@@ -1,5 +1,7 @@
 <script lang="ts">
+  import Files from "./Files.svelte";
   import ToolCall from "./ToolCall.svelte";
+  import type { FileInfo } from "./events";
   import { answerText, type Entry } from "./items";
   import { render } from "./markdown";
 
@@ -8,10 +10,17 @@
     answering: boolean;
     /** Only for the last answer. */
     onagain?: (() => void) | undefined;
+    /** Attaches a picture to the next message. */
+    onuse: (file: FileInfo) => void;
   }
 
-  let { entry, answering, onagain }: Props = $props();
+  let { entry, answering, onagain, onuse }: Props = $props();
   let copied = $state(false);
+  /** Text comes bit by bit, which shows that something happens. */
+  const isDone = $derived(
+    entry.role === "assistant" &&
+      ["text", "media"].includes(entry.parts.at(-1)?.kind ?? ""),
+  );
 
   async function copy(): Promise<void> {
     if (entry.role === "assistant") {
@@ -39,7 +48,21 @@
 </script>
 
 {#if entry.role === "user"}
-  <article class="user" aria-label="You">{entry.text}</article>
+  <article class="user" aria-label="You">
+    {#if entry.pictures.length > 0}
+      <div class="pictures">
+        {#each entry.pictures as { url, name, file } (url)}
+          <div>
+            <img src={url} alt={name} />
+            {#if file}
+              <button onclick={() => onuse(file)}>Use</button>
+            {/if}
+          </div>
+        {/each}
+      </div>
+    {/if}
+    {#if entry.text}<div class="text">{entry.text}</div>{/if}
+  </article>
 {:else}
   <article class="answer" aria-label="Answer" aria-busy={answering}>
     {#each entry.parts as part, index (index)}
@@ -55,11 +78,13 @@
           </summary>
           <div class="reasoning">{part.text}</div>
         </details>
+      {:else if part.kind === "media"}
+        <Files files={part.files} videos={part.videos} {onuse} />
       {:else}
-        <ToolCall {part} />
+        <ToolCall {part} {onuse} />
       {/if}
     {/each}
-    {#if answering && entry.parts.at(-1)?.kind !== "text"}
+    {#if answering && !isDone}
       <span class="waiting" role="status" aria-label="The model is working"
       ></span>
     {/if}
@@ -83,8 +108,28 @@
     padding: 0.6rem 1rem;
     border-radius: 10px;
     background: var(--track);
+  }
+
+  .text {
     overflow-wrap: anywhere;
     white-space: pre-wrap;
+  }
+
+  .pictures {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .pictures + .text {
+    margin-top: 0.5rem;
+  }
+
+  img {
+    display: block;
+    max-width: 100%;
+    max-height: 12rem;
+    border-radius: 6px;
   }
 
   .answer {
@@ -115,7 +160,8 @@
     gap: 0.25rem;
   }
 
-  .actions button {
+  .actions button,
+  .pictures button {
     padding: 0.15rem 0.5rem;
     border-color: transparent;
     background: none;
@@ -123,7 +169,8 @@
     font-size: 13px;
   }
 
-  .actions button:hover {
+  .actions button:hover,
+  .pictures button:hover {
     border-color: var(--axis);
     color: var(--ink);
   }

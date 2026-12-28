@@ -2,6 +2,7 @@
 
 mod conversations;
 mod files;
+mod videos;
 
 use std::{
     path::Path,
@@ -18,6 +19,7 @@ use sqlx::{
 
 pub use conversations::{Conversation, Cursor};
 pub use files::FileInfo;
+pub use videos::{Unfinished, Video};
 
 #[derive(Debug, Clone)]
 pub struct Db {

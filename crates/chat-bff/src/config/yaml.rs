@@ -274,6 +274,10 @@ mod tests {
                 "mcp_servers.My_docs: a name has 1 to 20 characters: a-z, 0-9 and -",
             ),
             (
+                "{media: {url: 'http://a'}}",
+                "mcp_servers.media: this name belongs to the built-in tools, choose another",
+            ),
+            (
                 "{a: {url: 'stdio://a'}}",
                 "mcp_servers.a.url: must be an http or https URL",
             ),

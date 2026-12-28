@@ -7,6 +7,6 @@
 /web/dist
 /web/node_modules
 /web/test-results
-# A test against a real llama-lb, with a personal key.
-/smoke.local.mjs
+# Tests against a real llama-lb, with a personal key.
+/smoke*.local.mjs
 /smoke-out

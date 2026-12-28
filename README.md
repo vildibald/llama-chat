@@ -6,6 +6,7 @@ A chat for self-hosted models behind [llama-lb](https://github.com/vildibald/lla
 - [Login and single sign-on](docs/login.md)
 - [Conversations](docs/conversations.md)
 - [Answers of the model](docs/chat.md)
+- [Images and videos](docs/media.md)
 - [Tools from MCP servers](docs/tools.md)
 - [Office documents](docs/documents.md)
 - [Building and development](docs/building.md)

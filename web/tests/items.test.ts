@@ -70,9 +70,9 @@ test("stored items and live events look the same", () => {
     says("user", "Thanks"),
   ];
   assert.deepEqual(toEntries(items), [
-    { role: "user", text: "Hi" },
+    { role: "user", text: "Hi", pictures: [] },
     { role: "assistant", parts: live },
-    { role: "user", text: "Thanks" },
+    { role: "user", text: "Thanks", pictures: [] },
   ]);
   assert.equal(live.length, 4);
   assert.equal(answerText(live), "Three");
@@ -99,4 +99,23 @@ test("a stop cancels only tools that still run", () => {
       ["Cancelled.", true],
     ],
   );
+});
+
+test("pictures and videos of messages and answers", () => {
+  const items: Item[] = [
+    { ...says("user", "Mix"), llama_chat: { files: [file] } },
+    { ...says("assistant", ""), llama_chat: { files: [file], videos: [] } },
+    says("user", "Film"),
+    call("1", "media__make_video"),
+    { ...result("1", "ok"), llama_chat: { files: [], videos: ["v"] } },
+  ];
+  const [asked, answer, , filmed] = toEntries(items);
+  const pictures = [{ url: "/api/files/f", name: "a.png", file }];
+  assert.deepEqual(asked, { role: "user", text: "Mix", pictures });
+  const live: Part[] = [];
+  addEvent(live, { name: "media", data: { files: [file], videos: [] } });
+  assert.deepEqual(answer, { role: "assistant", parts: live });
+  assert.equal(answerText(live), "");
+  const part = filmed?.role === "assistant" ? filmed.parts[0] : undefined;
+  assert.deepEqual(part?.kind === "tool" && part.videos, ["v"]);
 });

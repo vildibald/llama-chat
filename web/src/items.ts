@@ -1,5 +1,8 @@
 import type { AnswerEvent, FileInfo } from "./events.ts";
 
+export const fileUrl = (id: string): string =>
+  `/api/files/${encodeURIComponent(id)}`;
+
 /** What is stored of a conversation: input items of the Responses API. */
 export interface Item {
   type: string;
@@ -11,7 +14,11 @@ export interface Item {
   arguments?: string;
   output?: string;
   /** Only for this page. The model does not get it. */
-  llama_chat?: { files: FileInfo[]; is_error: boolean };
+  llama_chat?: {
+    files?: FileInfo[];
+    videos?: string[];
+    is_error?: boolean;
+  };
 }
 
 export interface ToolPart {
@@ -22,17 +29,34 @@ export interface ToolPart {
   /** Null while the tool runs. */
   output: string | null;
   files: FileInfo[];
+  /** The ids of videos. */
+  videos: string[];
   failed: boolean;
 }
 
 export type Part =
   | { kind: "text"; text: string }
   | { kind: "reasoning"; text: string }
+  | { kind: "media"; files: FileInfo[]; videos: string[] }
   | ToolPart;
+
+/** A picture of the user. It has no file until the server has stored it. */
+export interface Shown {
+  url: string;
+  name: string;
+  file?: FileInfo;
+}
+
+export const shown = (file: FileInfo): Shown => ({
+  url: fileUrl(file.id),
+  name: file.name,
+  file,
+});
 
 /** A message as it is shown. */
 export type Entry =
-  { role: "user"; text: string } | { role: "assistant"; parts: Part[] };
+  | { role: "user"; text: string; pictures: Shown[] }
+  | { role: "assistant"; parts: Part[] };
 
 export function toEntries(items: Item[]): Entry[] {
   const entries: Entry[] = [];
@@ -47,7 +71,11 @@ export function toEntries(items: Item[]): Entry[] {
   };
   for (const item of items) {
     if (item.type === "message" && item.role === "user") {
-      entries.push({ role: "user", text: textOf(item.content) });
+      const pictures = (item.llama_chat?.files ?? []).map(shown);
+      entries.push({ role: "user", text: textOf(item.content), pictures });
+    } else if (item.type === "message" && item.llama_chat) {
+      const { files = [], videos = [] } = item.llama_chat;
+      parts().push({ kind: "media", files, videos });
     } else if (item.type === "message") {
       parts().push({ kind: "text", text: textOf(item.content) });
     } else if (item.type === "reasoning") {
@@ -58,8 +86,13 @@ export function toEntries(items: Item[]): Entry[] {
     } else if (item.type === "function_call") {
       parts().push(tool(item.call_id, item.name, item.arguments));
     } else if (item.type === "function_call_output") {
-      const { files = [], is_error = false } = item.llama_chat ?? {};
-      finish(parts(), item.call_id ?? "", item.output ?? "", files, is_error);
+      const { files, videos, is_error } = item.llama_chat ?? {};
+      finish(parts(), item.call_id ?? "", {
+        output: item.output ?? "",
+        files: files ?? [],
+        videos: videos ?? [],
+        failed: is_error ?? false,
+      });
     }
   }
   return entries;
@@ -77,6 +110,7 @@ function tool(id = "", name = "", input = ""): ToolPart {
     arguments: input,
     output: null,
     files: [],
+    videos: [],
     failed: false,
   };
 }
@@ -85,15 +119,11 @@ function tool(id = "", name = "", input = ""): ToolPart {
 function finish(
   parts: Part[],
   id: string,
-  output: string,
-  files: FileInfo[],
-  failed: boolean,
+  result: Pick<ToolPart, "output" | "files" | "videos" | "failed">,
 ): void {
   for (const part of parts) {
     if (part.kind === "tool" && part.id === id && part.output === null) {
-      part.output = output;
-      part.files = files;
-      part.failed = failed;
+      Object.assign(part, result);
       return;
     }
   }
@@ -112,8 +142,10 @@ export function addEvent(parts: Part[], event: AnswerEvent): void {
     const { id, name, arguments: input } = event.data;
     parts.push(tool(id, name, input));
   } else if (event.name === "tool_result") {
-    const { id, output, files, is_error } = event.data;
-    finish(parts, id, output, files, is_error);
+    const { id, output, files, videos = [], is_error } = event.data;
+    finish(parts, id, { output, files, videos, failed: is_error });
+  } else if (event.name === "media") {
+    parts.push({ kind: "media", ...event.data });
   }
 }
 
