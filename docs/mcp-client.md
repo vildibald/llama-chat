@@ -1,6 +1,6 @@
 # MCP client
 
-`crates/mcp-client` connects to MCP servers over streamable HTTP, lists their tools and calls them. It answers [issue #4](https://github.com/vildibald/llama-chat/issues/4): `rmcp` 3.17, the version that llama-lb uses, is enough, so nothing has to be upgraded.
+`crates/mcp-client` connects to MCP servers over streamable HTTP, lists their tools and calls them. It answers [issue #4](https://github.com/vildibald/llama-chat/issues/4): `rmcp` 3.17, the version that llama-lb uses, is enough, so nothing has to be upgraded. How llama-chat uses it is in [tools.md](tools.md).
 
 ## Version and features
 

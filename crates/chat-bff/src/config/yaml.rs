@@ -249,4 +249,48 @@ mod tests {
             assert_eq!(problems(url, rest), [expected]);
         }
     }
+
+    #[test]
+    fn checks_the_mcp_servers() {
+        let config = |servers: &str| {
+            let text = format!(
+                "security: {{secret: {SECRET}}}\nllama_lb: {{url: 'http://a'}}\nmcp_servers: {servers}"
+            );
+            parse(&text, |_| None).unwrap()
+        };
+        let good =
+            config("{my-docs: {url: 'http://a/mcp', headers: {Authorization: Bearer 0123456789}}}");
+        assert_eq!(good.problems(), Vec::<String>::new());
+        let server = &good.mcp_servers["my-docs"];
+        assert_eq!((server.timeout_secs, server.enabled), (60, true));
+        let shown = serde_yaml_ng::to_string(&good).unwrap();
+        assert!(
+            shown.contains("****6789") && !shown.contains("Bearer"),
+            "{shown}"
+        );
+        for (servers, expected) in [
+            (
+                "{My_docs: {url: 'http://a'}}",
+                "mcp_servers.My_docs: a name has 1 to 20 characters: a-z, 0-9 and -",
+            ),
+            (
+                "{a: {url: 'stdio://a'}}",
+                "mcp_servers.a.url: must be an http or https URL",
+            ),
+            (
+                "{a: {url: 'http://a', timeout_secs: 0}}",
+                "mcp_servers.a.timeout_secs: must be at least 1",
+            ),
+            (
+                "{a: {url: 'http://a', headers: {'a b': c}}}",
+                "mcp_servers.a.headers: \"a b\" is not a valid name",
+            ),
+            (
+                "{a: {url: 'http://a', headers: {b: \"secret\\n\"}}}",
+                "mcp_servers.a.headers.b: not a valid value",
+            ),
+        ] {
+            assert_eq!(config(servers).problems(), [expected]);
+        }
+    }
 }

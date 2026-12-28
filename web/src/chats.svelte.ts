@@ -18,6 +18,8 @@ export class Chat {
   id = $state<string | null>(null);
   title = $state("");
   model = $state("");
+  /** The names of the servers and tools that are switched off. */
+  toolsOff = $state<string[]>([]);
   entries = $state<Entry[]>([]);
   loading = $state(false);
   answering = $state(false);
@@ -38,9 +40,10 @@ export class Chat {
     this.id = id;
     this.loading = true;
     try {
-      const { title, model, items } = await api.getConversation(id);
+      const { title, model, tools_off, items } = await api.getConversation(id);
       this.title = title;
       this.model = model;
+      this.toolsOff = tools_off;
       this.entries = toEntries(items);
       this.problem = null;
     } catch (error) {
@@ -117,6 +120,23 @@ export class Chat {
     }
   }
 
+  /** Switches a server or a tool on or off, from the next message on. */
+  async switchTool(name: string, on: boolean): Promise<void> {
+    const before = this.toolsOff;
+    const others = before.filter((other) => other !== name);
+    const after = on ? others : [...others, name];
+    this.toolsOff = after;
+    if (this.id === null) {
+      return;
+    }
+    try {
+      await api.changeConversation(this.id, { tools_off: after });
+    } catch (error) {
+      this.toolsOff = before;
+      this.fail(error);
+    }
+  }
+
   fail(error: unknown): void {
     this.problem = { text: api.explain(error), detail: "" };
     this.#chats.checkSession(error);
@@ -157,7 +177,7 @@ export class Chat {
   }
 
   async #create(): Promise<string> {
-    const created = await api.createConversation(this.model);
+    const created = await api.createConversation(this.model, this.toolsOff);
     this.id = created.id;
     this.#chats.created(this, created);
     return created.id;
@@ -202,6 +222,8 @@ export class Chats {
   list = $state<Summary[]>([]);
   next = $state<string | null>(null);
   models = $state<string[]>([]);
+  /** The servers with tools, without a connection as well. */
+  servers = $state<api.ToolServer[]>([]);
   open = $state<Chat>(new Chat(this));
   /** Why the list or the models are missing. */
   problem = $state("");
@@ -216,16 +238,27 @@ export class Chats {
 
   async load(): Promise<void> {
     try {
-      const [models, page] = await Promise.all([
+      const [models, page, servers] = await Promise.all([
         api.getModels(),
         api.getConversations(),
+        api.getTools(),
       ]);
+      this.servers = servers;
       this.models = models;
       this.list = page.items;
       this.next = page.next;
       if (!this.open.model && this.open.id === null) {
         this.open.model = this.#usualModel();
       }
+    } catch (error) {
+      this.#report(error);
+    }
+  }
+
+  /** Servers come and go. */
+  async loadTools(): Promise<void> {
+    try {
+      this.servers = await api.getTools();
     } catch (error) {
       this.#report(error);
     }

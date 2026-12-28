@@ -1,5 +1,3 @@
-import { DatabaseSync } from "node:sqlite";
-
 import { expect, test as base, type Page } from "@playwright/test";
 
 /** Logged in as a user that no other test has. */
@@ -218,26 +216,67 @@ test("shows Markdown and nothing dangerous", async ({ page }) => {
   expect(violations).toEqual([]);
 });
 
-test("shows the calls of tools", async ({ page }) => {
-  await say(page, "Hi");
-  await expect(answers(page)).toContainText("Hi");
-  const id = page.url().split("/").at(-1) ?? "";
-  // There are no tools yet, so they are only in the database.
-  const db = new DatabaseSync(process.env["E2E_DB"] ?? "", { timeout: 5000 });
-  const insert = db.prepare(
-    "INSERT INTO items (conversation_id, item, created_at) VALUES (?, ?, 0)",
-  );
-  for (const item of [
-    { type: "function_call", call_id: "1", name: "add", arguments: '{"a":1}' },
-    { type: "function_call_output", call_id: "1", output: "<b>3</b>" },
-  ]) {
-    insert.run(id, JSON.stringify(item));
-  }
-  db.close();
+test("runs tools and shows what they return", async ({ page }) => {
+  await say(page, "use draw report fail");
+  const answer = answers(page);
+  // The model gets the text of the last one.
+  await expect(answer).toContainText("no paper, time");
+  const check = async (): Promise<void> => {
+    const picture = answer.getByRole("img", { name: "picture-1.png" });
+    await expect(picture).toBeVisible();
+    const width = picture.evaluate((img: HTMLImageElement) => img.naturalWidth);
+    expect(await width).toBe(1);
+    await expect(
+      answer.locator("details", { hasText: "docs › fail" }),
+    ).toContainText("failed");
+    await expect(
+      answer.locator("details", { hasText: "docs › draw" }),
+    ).toContainText("done");
+  };
+  await check();
   await page.reload();
-  await page.getByText("add", { exact: true }).click();
-  await expect(answers(page)).toContainText('"a": 1');
-  await expect(answers(page)).toContainText("<b>3</b>");
+  await check();
+
+  await answer.getByText("docs › draw").click();
+  await expect(answer).toContainText('"a": 1');
+  await expect(answer).toContainText("You cannot see it.");
+
+  const link = answer.getByRole("link", { name: /My report\.html 1 kB/ });
+  const started = page.waitForEvent("download");
+  await link.click();
+  expect((await started).suggestedFilename()).toBe("My report.html");
+  // Also without `download`, it does not run as a page.
+  const response = await page.request.get(
+    (await link.getAttribute("href")) ?? "",
+  );
+  expect(response.headers()["content-type"]).toBe("application/octet-stream");
+});
+
+test("switches tools off", async ({ page }) => {
+  const button = page.getByRole("button", { name: /^Tools/ });
+  const tools = page.getByRole("group", { name: "Tools" });
+  const toggle = (name: string) => tools.getByRole("checkbox", { name });
+  await expect(button).toHaveAccessibleName("Tools, 3 on");
+  await button.click();
+  await expect(tools).toContainText("gone not reachable");
+  await toggle("draw").uncheck();
+  await page.keyboard.press("Escape");
+  await expect(tools).toBeHidden();
+  await say(page, "tools");
+  await expect(answers(page)).toContainText("has docs__report docs__fail.");
+
+  await page.reload();
+  await expect(button).toHaveAccessibleName("Tools, 2 on");
+  await button.click();
+  await toggle("docs").uncheck();
+  await expect(toggle("report")).toBeDisabled();
+  await page.getByLabel("Message", { exact: true }).click();
+  await expect(tools).toBeHidden();
+  await say(page, "tools");
+  await expect(answers(page).last()).toContainText("has nothing.");
+  // A new conversation has all of them.
+  await list(page).getByRole("link", { name: "New chat" }).click();
+  await expect(button).toHaveAccessibleName("Tools, 3 on");
 });
 
 test("a lost session leads to the login", async ({ page, context }) => {
@@ -266,6 +305,9 @@ test.describe("on a phone", () => {
     await expect(page.getByRole("article").first()).toBeInViewport({
       ratio: 1,
     });
+    await page.getByRole("button", { name: /^Tools/ }).click();
+    const tools = page.getByRole("group", { name: "Tools" });
+    await expect(tools).toBeInViewport({ ratio: 1 });
     await expect(list(page)).toBeHidden();
     await page.getByRole("button", { name: "Conversations" }).click();
     await list(page).getByRole("link", { name: "New chat" }).click();

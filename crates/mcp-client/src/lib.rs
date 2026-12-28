@@ -13,6 +13,8 @@ use rmcp::{
 };
 use tokio::time::timeout;
 
+pub use rmcp::model;
+
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 /// Files arrive as base64, for which the 16 MiB of rmcp are too little.
 const DEFAULT_MAX_RESPONSE: usize = 64 << 20;
@@ -48,6 +50,17 @@ pub enum Error {
     Timeout(Duration),
     #[error("the request to the MCP server failed: {0}")]
     Request(#[from] ServiceError),
+}
+
+impl Error {
+    /// What the server gave as the reason, if it works and only refuses this request.
+    #[must_use]
+    pub fn refusal(&self) -> Option<&str> {
+        match self {
+            Self::Request(ServiceError::McpError(error)) => Some(&error.message),
+            _ => None,
+        }
+    }
 }
 
 /// A connection on which the handshake is done.

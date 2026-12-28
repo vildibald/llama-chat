@@ -110,6 +110,23 @@ export async function getModels(): Promise<string[]> {
   return models.map((model) => model.id);
 }
 
+export interface ToolServer {
+  name: string;
+  /** Without a connection, there are no tools. */
+  online: boolean;
+  tools: { name: string; title: string; description: string }[];
+}
+
+export async function getTools(): Promise<ToolServer[]> {
+  const list = (await (await request("/api/tools")).json()) as {
+    servers: ToolServer[];
+  };
+  return list.servers;
+}
+
+export const fileUrl = (id: string): string =>
+  `/api/files/${encodeURIComponent(id)}`;
+
 export async function login(username: string, password: string): Promise<void> {
   const body = { username, password };
   await request("/auth/login", { method: "POST", body });
@@ -131,8 +148,11 @@ export async function getConversations(after?: string): Promise<Page> {
   return (await response.json()) as Page;
 }
 
-export async function createConversation(model: string): Promise<Summary> {
-  const sent: Sent = { method: "POST", body: { model } };
+export async function createConversation(
+  model: string,
+  tools_off: string[],
+): Promise<Summary> {
+  const sent: Sent = { method: "POST", body: { model, tools_off } };
   return (await (await request("/api/conversations", sent)).json()) as Summary;
 }
 
@@ -147,7 +167,7 @@ export async function getConversation(
 
 export async function changeConversation(
   id: string,
-  body: { title?: string; model?: string },
+  body: { title?: string; model?: string; tools_off?: string[] },
 ): Promise<Summary> {
   const response = await request(at(id), { method: "PATCH", body });
   return (await response.json()) as Summary;

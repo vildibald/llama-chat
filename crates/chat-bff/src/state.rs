@@ -7,12 +7,8 @@ use tokio::sync::Mutex;
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use crate::{
-    config::Config,
-    crypto::Keys,
-    db::Db,
-    llama_lb::LlamaLb,
-    oidc::Provider,
-    tools::{NoTools, Tools},
+    config::Config, crypto::Keys, db::Db, llama_lb::LlamaLb, mcp::McpTools, oidc::Provider,
+    tools::Tools,
 };
 
 pub struct App {
@@ -35,7 +31,9 @@ pub struct App {
 }
 
 impl App {
+    /// Needs a runtime, because it begins to connect to the MCP servers.
     pub fn new(config: &Config, db: Db) -> Result<Self> {
+        let stop = CancellationToken::new();
         Ok(Self {
             db,
             keys: Keys::derive(&config.security.secret)?,
@@ -43,10 +41,10 @@ impl App {
             oidc: Provider::from_config(config)?,
             session_secs: i64::from(config.security.session_hours) * 3600,
             provisioning: Mutex::default(),
-            tools: Box::new(NoTools),
+            tools: Box::new(McpTools::start(&config.mcp_servers, &stop)?),
             answering: StdMutex::default(),
             answers: TaskTracker::new(),
-            stop: CancellationToken::new(),
+            stop,
         })
     }
 }

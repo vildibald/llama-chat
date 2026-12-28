@@ -20,6 +20,8 @@ use crate::{
 
 const PAGE: u32 = 50;
 const MAX_TITLE_CHARS: usize = 200;
+const MAX_TOOLS_OFF: usize = 1000;
+const MAX_TOOL_BYTES: usize = 64;
 
 type Body<T> = Result<Json<T>, JsonRejection>;
 
@@ -33,6 +35,8 @@ struct ListQuery {
 struct New {
     model: String,
     title: Option<String>,
+    #[serde(default)]
+    tools_off: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -40,6 +44,7 @@ struct New {
 struct Change {
     model: Option<String>,
     title: Option<String>,
+    tools_off: Option<Vec<String>>,
 }
 
 #[derive(Serialize)]
@@ -96,8 +101,10 @@ async fn create(
     let Json(new) = body.map_err(|_| Failure::BadRequest)?;
     let title = new.title.as_deref().map(check_title).transpose()?;
     let model = check_model(&new.model)?;
+    let off = check_off(new.tools_off)?;
     let title = title.unwrap_or_default();
-    let created = app.db.add_conversation(user.id, title, model).await?;
+    let created = app.db.add_conversation(user.id, title, model, &off);
+    let created = created.await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
 
@@ -124,7 +131,9 @@ async fn change(
     let Json(change) = body.map_err(|_| Failure::BadRequest)?;
     let title = change.title.as_deref().map(check_title).transpose()?;
     let model = change.model.as_deref().map(check_model).transpose()?;
-    let changed = app.db.change_conversation(user.id, &id, title, model);
+    let off = change.tools_off.map(check_off).transpose()?;
+    let db = &app.db;
+    let changed = db.change_conversation(user.id, &id, title, model, off.as_deref());
     changed.await?.map(Json).ok_or(Failure::NotFound)
 }
 
@@ -151,6 +160,15 @@ fn check_model(model: &str) -> Result<&str, Failure> {
     (!model.is_empty())
         .then_some(model)
         .ok_or(Failure::BadRequest)
+}
+
+/// The names may be unknown, because a server can be away for a while.
+fn check_off(mut names: Vec<String>) -> Result<Vec<String>, Failure> {
+    names.sort();
+    names.dedup();
+    let is_name = |name: &String| (1..=MAX_TOOL_BYTES).contains(&name.len());
+    let is_valid = names.len() <= MAX_TOOLS_OFF && names.iter().all(is_name);
+    is_valid.then_some(names).ok_or(Failure::BadRequest)
 }
 
 #[cfg(test)]
@@ -227,6 +245,19 @@ mod tests {
         assert_eq!(changed["title"], "Travel plans");
         assert_eq!(changed["model"], "m2");
         assert_eq!(changed["updated_at"], chat["updated_at"]);
+
+        assert_eq!(chat["tools_off"], json!([]));
+        let body = json!({"tools_off": ["b__x", "a", "a"]});
+        let (_, changed) = setup.ask("ana", Method::PATCH, &path, body).await;
+        assert_eq!(changed["tools_off"], json!(["a", "b__x"]));
+        let body = json!({"title": "Travel plans"});
+        let (_, changed) = setup.ask("ana", Method::PATCH, &path, body).await;
+        assert_eq!(changed["tools_off"], json!(["a", "b__x"]));
+        for names in [json!([""]), json!(["x".repeat(65)]), json!("a")] {
+            let body = json!({"tools_off": names});
+            let (status, _) = setup.ask("ana", Method::PATCH, &path, body).await;
+            assert_eq!(status, 400);
+        }
 
         let item = json!({"type": "message", "role": "user", "content": "Hi \u{1f999}"});
         let db = &setup.app.app.db;
