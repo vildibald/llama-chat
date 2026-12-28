@@ -1,20 +1,52 @@
 //! The part of llama-lb that this server uses.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::{
+    collections::VecDeque,
+    io,
+    sync::{Arc, Mutex, MutexGuard},
+};
 
 use axum::{
     Json, Router,
+    body::Body,
     extract::{Path, State},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
 };
 use serde_json::{Value, json};
+use tokio::sync::{Notify, mpsc};
+use tokio_stream::wrappers::ReceiverStream;
 
 /// The token of a login. Must never reach the browser.
 pub const TOKEN: &str = "token-of-llama-lb";
 /// Every API key begins with this.
 pub const KEY: &str = "sk-llb-";
+
+/// An answer of a model.
+pub struct Reply {
+    pub status: StatusCode,
+    pub body: String,
+    pub then: Then,
+}
+
+/// What happens after the body of a [`Reply`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Then {
+    End,
+    /// The model goes on without saying anything, until the client leaves.
+    Hang,
+    /// The connection breaks.
+    Break,
+}
+
+/// A request to a model.
+pub struct Asked {
+    pub path: String,
+    /// `x-session-affinity`.
+    pub session: String,
+    pub body: Value,
+}
 
 #[derive(Default)]
 pub struct Inner {
@@ -33,6 +65,11 @@ pub struct Inner {
     pub forwarded_for: String,
     /// ID tokens that were exchanged.
     pub id_tokens: Vec<String>,
+    /// The list of models, in place of one that tells the key.
+    pub models: Option<Value>,
+    /// The next answers of models.
+    pub replies: VecDeque<Reply>,
+    pub asked: Vec<Asked>,
 }
 
 type Shared = Arc<Mutex<Inner>>;
@@ -40,6 +77,8 @@ type Shared = Arc<Mutex<Inner>>;
 pub struct LlamaLbMock {
     pub url: String,
     inner: Shared,
+    /// A client left during [`Then::Hang`].
+    pub left: Arc<Notify>,
 }
 
 impl LlamaLbMock {
@@ -49,6 +88,11 @@ impl LlamaLbMock {
             let mut inner = inner.lock().unwrap();
             (inner.id, inner.username) = (7, "ana".into());
         }
+        let left = Arc::new(Notify::new());
+        let models_app = Router::new()
+            .route("/v1/responses", post(ask))
+            .route("/v1/chat/completions", post(ask))
+            .with_state((Arc::clone(&inner), Arc::clone(&left)));
         let app = Router::new()
             .route("/admin/api/login", post(login))
             .route("/admin/api/oidc-token", post(exchange))
@@ -56,9 +100,10 @@ impl LlamaLbMock {
             .route("/admin/api/my/keys", get(keys).post(create))
             .route("/admin/api/my/keys/{id}", delete(remove))
             .route("/v1/models", get(models))
-            .with_state(Arc::clone(&inner));
+            .with_state(Arc::clone(&inner))
+            .merge(models_app);
         let url = super::spawn(app).await;
-        Self { url, inner }
+        Self { url, inner, left }
     }
 
     pub fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -164,9 +209,50 @@ async fn models(State(inner): State<Shared>, headers: HeaderMap) -> Response {
     let id = bearer.strip_prefix(&format!("Bearer {KEY}")).unwrap();
     let is_valid = |key: &Value| key["id"] == id && key["enabled"] == true;
     let is_known = inner.keys.iter().any(is_valid);
+    let models = inner.models.clone();
     drop(inner);
     if !is_known {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    Json(json!({"object": "list", "data": [{"id": format!("model-of-{id}")}]})).into_response()
+    let own = || json!({"object": "list", "data": [{"id": format!("model-of-{id}")}]});
+    Json(models.unwrap_or_else(own)).into_response()
+}
+
+/// Sends the next reply in pieces of a few bytes.
+async fn ask(
+    State((inner, left)): State<(Shared, Arc<Notify>)>,
+    uri: Uri,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let reply = {
+        let mut inner = inner.lock().unwrap();
+        inner.asked.push(Asked {
+            path: uri.path().to_owned(),
+            session: headers["x-session-affinity"].to_str().unwrap().to_owned(),
+            body,
+        });
+        inner.replies.pop_front().expect("no reply is left")
+    };
+    let (chunks, received) = mpsc::channel::<io::Result<Vec<u8>>>(1);
+    tokio::spawn(async move {
+        for chunk in reply.body.as_bytes().chunks(7) {
+            let _ = chunks.send(Ok(chunk.to_vec())).await;
+        }
+        match reply.then {
+            Then::End => {}
+            Then::Hang => {
+                chunks.closed().await;
+                left.notify_one();
+            }
+            Then::Break => {
+                let _ = chunks.send(Err(io::Error::other("broken"))).await;
+            }
+        }
+    });
+    (
+        reply.status,
+        Body::from_stream(ReceiverStream::new(received)),
+    )
+        .into_response()
 }

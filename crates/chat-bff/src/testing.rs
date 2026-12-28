@@ -9,7 +9,7 @@ use axum::Router;
 use tempfile::TempDir;
 use tokio::net::TcpListener;
 
-pub use llama_lb::{KEY, LlamaLbMock, TOKEN};
+pub use llama_lb::{KEY, LlamaLbMock, Reply, TOKEN, Then};
 pub use provider::ProviderMock;
 
 use crate::{

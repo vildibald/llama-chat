@@ -1,9 +1,19 @@
 //! What the handlers share.
 
+use std::{collections::HashSet, sync::Mutex as StdMutex};
+
 use anyhow::Result;
 use tokio::sync::Mutex;
+use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
-use crate::{config::Config, crypto::Keys, db::Db, llama_lb::LlamaLb, oidc::Provider};
+use crate::{
+    config::Config,
+    crypto::Keys,
+    db::Db,
+    llama_lb::LlamaLb,
+    oidc::Provider,
+    tools::{NoTools, Tools},
+};
 
 pub struct App {
     pub db: Db,
@@ -15,6 +25,13 @@ pub struct App {
     /// Held while the API key of a user is looked up or made, so that two logins at the same time
     /// do not make two.
     pub provisioning: Mutex<()>,
+    pub tools: Box<dyn Tools>,
+    /// The conversations that are getting an answer.
+    pub answering: StdMutex<HashSet<String>>,
+    /// The running answers. They go on after the browser has left, to save what they have.
+    pub answers: TaskTracker,
+    /// Ends the running answers when the server stops.
+    pub stop: CancellationToken,
 }
 
 impl App {
@@ -26,6 +43,10 @@ impl App {
             oidc: Provider::from_config(config)?,
             session_secs: i64::from(config.security.session_hours) * 3600,
             provisioning: Mutex::default(),
+            tools: Box::new(NoTools),
+            answering: StdMutex::default(),
+            answers: TaskTracker::new(),
+            stop: CancellationToken::new(),
         })
     }
 }
