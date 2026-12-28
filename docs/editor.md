@@ -1,14 +1,17 @@
 # Picture editor
 
-The editor is at `/editor`, with a link at the top of the sidebar. It has its own list of pictures, which do not belong to a conversation. Everything in it happens in the browser, without a model.
+The editor is at `/editor`, with a link at the top of the sidebar. It has its own list of pictures, which do not belong to a conversation. The tools work in the browser. Only [Change with a model](#models) and a new picture from a description need a model.
 
-A picture begins as a file (button, drop or paste), as an empty canvas, or with **Edit** below a picture in a conversation or on an attachment. PNG, JPEG and WebP are possible, with 20 MB. Pictures with more than 4096 pixels on a side are made smaller.
+A picture begins as a file (button, drop or paste), with **Create a picture**, or with **Edit** below a picture in a conversation or on an attachment. PNG, JPEG and WebP are possible, with 20 MB. Pictures with more than 4096 pixels on a side are made smaller.
+
+**Create a picture** asks for a size and for an optional description. With one, a model makes the picture; without one, it is empty.
 
 ## Tools
 
 | Tool | Key | |
 |---|---|---|
 | Move | `H` | Also with the space bar, the middle button or two fingers |
+| Change with a model | `M` | Marks what a model may change, see [below](#models) |
 | Brush | `B` | Color, opacity, size and soft edge. `[` and `]` change the size |
 | Eraser | `E` | Makes the picture transparent |
 | Blur | `U` | For faces, names and number plates |
@@ -23,6 +26,22 @@ A picture begins as a file (button, drop or paste), as an empty canvas, or with 
 - **The blur** is made of the averages of large squares, whose size is the strength. Details that are smaller cannot be brought back from the result. Older versions still have them, and so does the picture in the conversation it came from.
 - Ctrl+Z undoes and Ctrl+Shift+Z does it again. How far back that goes depends on the size of the picture. Ctrl+S saves.
 - The wheel moves the picture, and zooms with Ctrl.
+
+## Models
+
+The tool is there if the user has a model with `edit_image`, see [media.md](media.md#api).
+
+1. Mark what may change. **Take away from the mark** corrects it. Without a mark, the whole picture changes.
+2. Choose a model, describe the change and press **Go**. It can be cancelled, also in the engine.
+3. Drag over the picture to compare before and after. **Keep** saves the result as a version and can be undone.
+
+What happens with a mark:
+
+- The model gets the mark with its surroundings, enlarged to about a megapixel if it is small. Transparent parts, such as an erased hole, become white for it.
+- If `/v1/models` of llama-lb lists `mask` for the model, it also gets a mask. Any other model sees only the picture, so the description should name what to change, such as "Replace the blue cup with an apple".
+- The mark grows by a few pixels and gets a soft edge, through which the result is laid back. **Nothing outside of it changes.**
+
+Without a mark, the picture keeps its size. Models work with up to about 2 megapixels, so large pictures lose details; mark a part to avoid that. Models that can only change pictures, such as upscalers, need no description and decide about the size, up to 4096 pixels on a side. They get at most 2048.
 
 ## Saving
 
@@ -45,6 +64,11 @@ For the web page, with its session cookie. The body of a new picture or version 
 | `DELETE /api/pictures/{id}` | Deletes it with all versions |
 | `POST /api/pictures/{id}/versions` | Adds a version |
 | `GET /api/pictures/{id}/versions/{version}` | The content |
+| `POST /api/pictures/generate` | A model makes or changes a picture, see below |
 | `DELETE /api/pictures/{id}/versions/{version}` | Deletes a version. The first one is refused with 400 |
 
 Errors have the same codes as for [messages](chat.md): `too-large`, `not-a-picture` and `storage-full`.
+
+`POST /api/pictures/generate` takes a form with `order`, which is JSON with `model`, `prompt` and `size` (both optional for changes), and with the files `picture` and `mask`. What is transparent in the mask may change. It is ignored if the model takes none. Nothing is stored.
+
+The answer is a stream of events, like that of a [message](chat.md). Each `part` has a piece of the base64 of the picture in `content`, and `picture` comes last with its `mime`. If it fails, there is an `error` with the same codes. Closing the connection cancels the work.

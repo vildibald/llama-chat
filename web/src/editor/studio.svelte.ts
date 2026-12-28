@@ -3,11 +3,10 @@ import type { Chat, Chats } from "../chats.svelte";
 import { TYPES } from "../pictures";
 import { route } from "../route.svelte";
 import { Board } from "./board";
+import { Change, MAX_SIDE } from "./change.svelte";
 import { Drawing, Options } from "./drawing.svelte";
 import { within, type Size } from "./geometry";
 
-/** More would be too much memory for a phone, and for a request. */
-export const MAX_SIDE = 4096;
 /** See pictures.rs. */
 const MAX_BYTES = 20 << 20;
 /** Photos with more as PNG are saved as JPEG. */
@@ -38,16 +37,20 @@ export class Studio {
     null,
   );
   readonly options = new Options();
+  readonly change: Change;
 
   readonly #chats: Chats;
   #origin: Origin | null = null;
+  #saving: Promise<boolean> | null = null;
 
   constructor(chats: Chats) {
     this.#chats = chats;
+    this.change = new Change(chats);
   }
 
   get changed(): boolean {
-    return this.drawing?.changed ?? false;
+    // A result has taken time, so it does not just get lost.
+    return (this.drawing?.changed ?? false) || this.change.result !== null;
   }
 
   /** The address of what is open. */
@@ -120,6 +123,29 @@ export class Studio {
     });
   }
 
+  /** Begins with a picture that a model makes from a text. */
+  async make(prompt: string, size: Size): Promise<void> {
+    const picture = await this.change.make(prompt, size);
+    if (!picture || !(await this.#mayClose())) {
+      return;
+    }
+    this.#close();
+    route.replace(this.path);
+    await this.#try(async () => {
+      const board = new Board(picture, size);
+      this.#open(board, toName(prompt));
+      await this.#store(await encode(board));
+    });
+  }
+
+  /** Puts the result of a model into the picture. It took time, so it is saved at once. */
+  async keep(): Promise<void> {
+    if (this.drawing) {
+      this.change.apply(this.drawing);
+      await this.save();
+    }
+  }
+
   /** Begins with an empty picture. Without a color, it is transparent. */
   async create(size: Size, color: string | null): Promise<void> {
     if (!(await this.#mayClose())) {
@@ -148,8 +174,8 @@ export class Studio {
     if (!drawing || this.busy) {
       return false;
     }
-    return this.#try(async () => {
-      drawing.finish();
+    this.#saving = this.#try(async () => {
+      this.#finish(drawing);
       const content = await encode(drawing.board);
       // What is drawn while it is being saved is a new change.
       drawing.changed = false;
@@ -160,6 +186,7 @@ export class Studio {
         throw error;
       }
     });
+    return this.#saving;
   }
 
   async openVersion(version: number): Promise<void> {
@@ -220,7 +247,7 @@ export class Studio {
     if (!drawing) {
       return;
     }
-    drawing.finish();
+    this.#finish(drawing);
     if (this.changed && !(await this.save())) {
       return;
     }
@@ -248,7 +275,7 @@ export class Studio {
   async download(): Promise<void> {
     const { drawing } = this;
     if (drawing) {
-      drawing.finish();
+      this.#finish(drawing);
       await this.#try(async () => {
         const file = await this.#file(drawing);
         const link = document.createElement("a");
@@ -267,12 +294,20 @@ export class Studio {
     return new File([content], name, { type: content.type });
   }
 
+  /** Applies what the user already sees. */
+  #finish(drawing: Drawing): void {
+    this.change.apply(drawing);
+    drawing.finish();
+  }
+
   #open(board: Board, name: string): void {
+    this.change.reset();
     this.drawing = new Drawing(board, this.options);
     this.name = name;
   }
 
   #close(): void {
+    this.change.reset();
     this.drawing = null;
     this.id = null;
     this.name = "";
@@ -317,6 +352,8 @@ export class Studio {
   }
 
   async #mayClose(): Promise<boolean> {
+    // Large pictures take a moment, and are no longer changed after it.
+    await this.#saving;
     if (!this.changed) {
       return true;
     }
@@ -342,6 +379,14 @@ export class Studio {
       this.busy = false;
     }
   }
+}
+
+/** The beginning of a text, without half a word. */
+function toName(text: string): string {
+  const line = text.trim().split("\n")[0] ?? "";
+  return line.length <= 40
+    ? line
+    : line.slice(0, 41).replace(/\s*\S*$/, "") || line.slice(0, 40);
 }
 
 /** Reads a picture, and makes it smaller if it is too large. */

@@ -23,6 +23,9 @@ export type AnswerEvent =
     }
   /** The pictures that came with the message, as the server has stored them. */
   | { name: "question"; data: { files: FileInfo[] } }
+  /** For the editor: base64 that has to be joined, and then its type. */
+  | { name: "part"; data: { content: string } }
+  | { name: "picture"; data: { mime: string } }
   /** From a model for pictures or videos. */
   | { name: "media"; data: { files: FileInfo[]; videos: string[] } }
   | { name: "done"; data: { conversation: Summary; cut_off: boolean } }

@@ -2,6 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { adjust, UNCHANGED } from "../src/editor/adjust.ts";
+import {
+  cutAround,
+  markedRect,
+  sizeForModel,
+  soften,
+  toMask,
+} from "../src/editor/area.ts";
 import { Blur } from "../src/editor/blur.ts";
 import { fromHex, readCode, toCode, toHex } from "../src/editor/colors.ts";
 import {
@@ -219,4 +226,71 @@ test("steps can be undone and done again", () => {
   const large = new History<number>(1, () => 5);
   large.add(1);
   assert.equal(large.canUndo, true);
+});
+
+test("a cut-out has surroundings and stays inside of the picture", () => {
+  const picture = { width: 2000, height: 1000 };
+  // Large marks get half of their length on each side.
+  assert.deepEqual(
+    cutAround({ x: 800, y: 400, width: 400, height: 200 }, picture),
+    { x: 600, y: 200, width: 800, height: 600 },
+  );
+  // Small ones get enough to see where they are, also at the border.
+  assert.deepEqual(
+    cutAround({ x: 0, y: 990, width: 10, height: 10 }, picture),
+    {
+      x: 0,
+      y: 616,
+      width: 384,
+      height: 384,
+    },
+  );
+  const tiny = { width: 200, height: 100 };
+  assert.deepEqual(cutAround({ x: 5, y: 5, width: 5, height: 5 }, tiny), {
+    x: 0,
+    y: 0,
+    ...tiny,
+  });
+});
+
+test("models get sizes that they can work with", () => {
+  for (const [width, height, expected] of [
+    [1216, 832, [1216, 832]],
+    [1536, 1536, [1536, 1536]],
+    [384, 384, [1024, 1024]],
+    [4096, 4096, [1536, 1536]],
+    [200, 100, [1440, 736]],
+    [4096, 10, [2048, 32]],
+  ] as const) {
+    const size = sizeForModel({ width, height });
+    assert.deepEqual([size.width, size.height], expected);
+  }
+});
+
+test("the result covers the mark and fades out before the cut-out ends", () => {
+  const picture = { width: 600, height: 500 };
+  const mark = new Uint8Array(600 * 500);
+  assert.equal(markedRect(mark, picture), null);
+  for (let y = 200; y < 300; y++) {
+    mark.fill(255, y * 600 + 250, y * 600 + 350);
+  }
+  const marked = markedRect(mark, picture);
+  assert.deepEqual(marked, { x: 250, y: 200, width: 100, height: 100 });
+  assert.ok(marked);
+  const cut = cutAround(marked, picture);
+  const cover = soften(mark, picture, marked, cut);
+  const at = (x: number, y: number): number =>
+    cover[(y - cut.y) * cut.width + x - cut.x] ?? -1;
+  assert.equal(at(250, 200), 255);
+  // It grows by 4 pixels and fades over 6.
+  assert.equal(at(246, 250), 255);
+  assert.ok(at(243, 250) > 0 && at(243, 250) < 255);
+  assert.equal(at(239, 250), 0);
+  assert.equal(at(cut.x, cut.y), 0);
+
+  // What may change is transparent, and includes all that is laid back.
+  const mask = toMask(cover);
+  cover.forEach((value, index) =>
+    assert.equal(mask[index * 4 + 3], value > 0 ? 0 : 255),
+  );
 });

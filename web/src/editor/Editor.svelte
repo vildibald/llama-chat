@@ -15,6 +15,7 @@
 
   const TOOLS: { tool: Tool; name: string; icon: IconName; key: string }[] = [
     { tool: "move", name: "Move", icon: "move", key: "h" },
+    { tool: "mark", name: "Change with a model", icon: "magic", key: "m" },
     { tool: "brush", name: "Brush", icon: "brush", key: "b" },
     { tool: "eraser", name: "Eraser", icon: "eraser", key: "e" },
     { tool: "blur", name: "Blur", icon: "blur", key: "u" },
@@ -28,6 +29,13 @@
     { tool: "resize", name: "Resize and turn", icon: "resize", key: "s" },
     { tool: "adjust", name: "Adjust colors", icon: "adjust", key: "j" },
   ];
+
+  const { change } = $derived(studio);
+  const tools = $derived(
+    TOOLS.filter(
+      ({ tool }) => tool !== "mark" || change.models("edit").length > 0,
+    ),
+  );
 
   $effect(() => {
     if (studio.asking) {
@@ -58,7 +66,7 @@
       if (key === "s") {
         event.preventDefault();
         void studio.save();
-      } else if (!isTyping && (key === "z" || key === "y")) {
+      } else if (!isTyping && !change.blocks && (key === "z" || key === "y")) {
         event.preventDefault();
         if (key === "y" || event.shiftKey) {
           drawing.redo();
@@ -68,7 +76,7 @@
       }
       return;
     }
-    if (isTyping || event.altKey) {
+    if (isTyping || event.altKey || change.blocks) {
       return;
     }
     const { options } = drawing;
@@ -76,11 +84,11 @@
       drawing.cancel();
       drawing.discard();
     } else if ((key === "[" || key === "]") && hasTip(options.tool)) {
-      const next = options.size * (key === "]" ? 1.25 : 0.8);
+      const next = options.tip * (key === "]" ? 1.25 : 0.8);
       const step = key === "]" ? Math.ceil(next) : Math.floor(next);
-      options.size = Math.min(MAX_TIP, Math.max(1, step));
+      options.tip = Math.min(MAX_TIP, Math.max(1, step));
     } else {
-      const found = TOOLS.find((entry) => entry.key === key);
+      const found = tools.find((entry) => entry.key === key);
       if (found && found.tool !== options.tool) {
         drawing.choose(found.tool);
       }
@@ -125,7 +133,7 @@
           class="icon"
           aria-label="Undo"
           title="Undo (Ctrl+Z)"
-          disabled={!drawing.canUndo}
+          disabled={!drawing.canUndo || change.blocks}
           onclick={() => drawing.undo()}
         >
           <Icon name="undo" />
@@ -134,7 +142,7 @@
           class="icon"
           aria-label="Redo"
           title="Redo (Ctrl+Shift+Z)"
-          disabled={!drawing.canRedo}
+          disabled={!drawing.canRedo || change.blocks}
           onclick={() => drawing.redo()}
         >
           <Icon name="redo" />
@@ -202,20 +210,21 @@
   {#if drawing}
     <div class="work">
       <div class="tools" role="toolbar" aria-label="Tools">
-        {#each TOOLS as { tool, name, icon, key } (tool)}
+        {#each tools as { tool, name, icon, key } (tool)}
           <button
             class={{ icon: true, chosen: drawing.options.tool === tool }}
             aria-label={name}
             title="{name} ({key.toUpperCase()})"
             aria-pressed={drawing.options.tool === tool}
+            disabled={change.blocks}
             onclick={() => drawing.choose(tool)}
           >
             <Icon name={icon} />
           </button>
         {/each}
       </div>
-      <Canvas bind:this={canvas} {drawing} />
-      <aside><ToolOptions {drawing} /></aside>
+      <Canvas bind:this={canvas} {drawing} {change} />
+      <aside><ToolOptions {drawing} {studio} /></aside>
     </div>
   {:else if studio.busy}
     <p class="note" role="status">Loading…</p>

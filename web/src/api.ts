@@ -12,7 +12,11 @@ export { fileUrl };
 
 /** An error answer of the server, with a code from `Failure` in auth.rs or `Problem` in chat.rs. */
 export class ApiError extends Error {
-  constructor(readonly code: string) {
+  constructor(
+    readonly code: string,
+    /** From the engine. */
+    readonly detail = "",
+  ) {
     super(code);
   }
 }
@@ -57,7 +61,11 @@ const texts: Record<string, string> = {
 };
 
 export function explain(error: unknown): string {
-  return explainCode(error instanceof ApiError ? error.code : "");
+  if (!(error instanceof ApiError)) {
+    return explainCode("");
+  }
+  const text = explainCode(error.code);
+  return error.detail ? `${text} ${error.detail}` : text;
 }
 
 export function explainCode(code: string): string {
@@ -315,6 +323,45 @@ export async function deleteVersion(
 ): Promise<void> {
   const path = `${pictureAt(id)}/versions/${version}`;
   await request(path, { method: "DELETE" });
+}
+
+/** What a model shall make for the editor, see `Wanted` in pictures/generate.rs. */
+export interface Wanted {
+  model: string;
+  prompt: string;
+  size?: string;
+}
+
+/** Makes a picture, or changes the given one. What is transparent in the mask may change. */
+export async function generate(
+  order: Wanted,
+  picture: Blob | null,
+  mask: Blob | null,
+  signal: AbortSignal,
+): Promise<Blob> {
+  const body = new FormData();
+  body.append("order", JSON.stringify(order));
+  if (picture) {
+    body.append("picture", picture);
+  }
+  if (mask) {
+    body.append("mask", mask);
+  }
+  const sent: Sent = { method: "POST", body, signal };
+  const response = await request(`${PICTURES}/generate`, sent);
+  if (response.body) {
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    for await (const { name, data } of readEvents(response.body)) {
+      if (name === "part") {
+        parts.push(Uint8Array.from(atob(data.content), (c) => c.charCodeAt(0)));
+      } else if (name === "picture") {
+        return new Blob(parts, { type: data.mime });
+      } else if (name === "error") {
+        throw new ApiError(data.error, data.message);
+      }
+    }
+  }
+  throw new ApiError("connection");
 }
 
 /** The content of a file of a conversation. */

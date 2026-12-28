@@ -30,6 +30,8 @@ pub enum Ability {
     See,
     MakeImage,
     EditImage,
+    /// It also takes a mask, which tells what to change.
+    Mask,
     MakeVideo,
 }
 
@@ -55,6 +57,8 @@ pub fn abilities(model: &Value) -> Vec<Ability> {
     } else {
         has("input_modalities", "image") && !output("video")
     };
+    // Without it, a mask would do nothing, or be an error.
+    let takes_mask = known.is_some_and(|known| known.get("mask") == Some(&json!(true)));
     let all = [
         (is_chat, Ability::Chat),
         (is_chat && has("input_modalities", "image"), Ability::See),
@@ -63,6 +67,7 @@ pub fn abilities(model: &Value) -> Vec<Ability> {
             Ability::MakeImage,
         ),
         (output("image") && edits, Ability::EditImage),
+        (output("image") && edits && takes_mask, Ability::Mask),
         (makes_video, Ability::MakeVideo),
     ];
     let all = all.into_iter().filter(|(has, _)| *has);
@@ -150,13 +155,15 @@ impl Order {
     }
 }
 
-/// Makes pictures from a text, or changes the given ones. Dropping the future cancels it.
+/// Makes pictures from a text, or changes the given ones. Dropping the future cancels it. What is
+/// transparent in the mask may change.
 pub async fn make_pictures(
     llama_lb: &LlamaLb,
     key: &Secret,
     order: &Order,
     prompt: &str,
     pictures: Vec<File>,
+    mask: Option<File>,
 ) -> Result<Vec<File>, AskError> {
     let path = if pictures.is_empty() {
         "/v1/images/generations"
@@ -169,7 +176,8 @@ pub async fn make_pictures(
     } else {
         "image[]"
     };
-    let files = pictures.into_iter().map(|file| (name, file)).collect();
+    let pictures = pictures.into_iter().map(|file| (name, file));
+    let files = pictures.chain(mask.map(|mask| ("mask", mask))).collect();
     let made = llama_lb.make(key, path, order.fields(prompt), files);
     let body = read_up_to(made.await?, MAX_ANSWER).await;
     let body: Value = body

@@ -1,6 +1,6 @@
 /** What a model can do, see `Ability` in media.rs. */
 export type Ability =
-  "chat" | "see" | "make_image" | "edit_image" | "make_video";
+  "chat" | "see" | "make_image" | "edit_image" | "mask" | "make_video";
 
 export interface Model {
   id: string;

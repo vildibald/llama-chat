@@ -8,7 +8,6 @@ mod responses;
 use std::{
     collections::HashSet,
     sync::{Arc, MutexGuard, PoisonError},
-    time::Duration,
 };
 
 use axum::{
@@ -18,24 +17,21 @@ use axum::{
     },
     http::{StatusCode, header},
     middleware,
-    response::{
-        IntoResponse, Response,
-        sse::{self, KeepAlive, Sse},
-    },
+    response::Response,
     routing::post,
 };
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc::{self, Sender};
-use tokio_stream::{StreamExt, wrappers::ReceiverStream};
 
 use self::pictures::Seen;
 use crate::{
     auth::{self, Failure, Session},
     config::Secret,
     db::{Conversation, FileInfo, User},
+    events::{self, Event, Problem},
     keys,
-    llama_lb::{AskError, KeyError},
+    llama_lb::KeyError,
     media::{self, Ability, Kind, Order},
     skills::{self, Offer},
     sse::{Splitter, data},
@@ -52,9 +48,6 @@ const EXTRA: &str = "llama_chat";
 /// longer by a third.
 const MAX_UPLOAD: usize = 20 << 20;
 const MAX_FILE_NAME_CHARS: usize = 100;
-/// How often the browser gets a sign of life. Proxies often give up after a minute.
-const KEEP_ALIVE: Duration = Duration::from_secs(15);
-
 /// A new part of an answer.
 #[derive(Debug, PartialEq, Eq)]
 enum Piece {
@@ -158,7 +151,7 @@ async fn read(request: Request) -> Result<(Message, Vec<File>), Failure> {
     Ok((message.ok_or(Failure::BadRequest)?, files))
 }
 
-fn too_large_or_bad(status: StatusCode) -> Failure {
+pub fn too_large_or_bad(status: StatusCode) -> Failure {
     if status == StatusCode::PAYLOAD_TOO_LARGE {
         Failure::TooLarge
     } else {
@@ -283,10 +276,7 @@ async fn send(
         drop(lock);
         let _ = events.send(last).await;
     });
-    let stream = ReceiverStream::new(received).map(Event::into_sse);
-    let stream = Sse::new(stream).keep_alive(KeepAlive::new().interval(KEEP_ALIVE));
-    // Otherwise nginx collects the events before it sends them on.
-    Ok(([("x-accel-buffering", "no")], stream).into_response())
+    Ok(events::respond(received))
 }
 
 /// A new message as it is stored. None if the last one is meant.
@@ -358,72 +348,6 @@ impl Drop for Lock {
     }
 }
 
-/// For the browser.
-#[derive(Debug)]
-struct Event {
-    name: &'static str,
-    data: Value,
-}
-
-impl Event {
-    #[allow(
-        clippy::unnecessary_wraps,
-        reason = "axum wants a stream that can fail"
-    )]
-    fn into_sse(self) -> Result<sse::Event, axum::Error> {
-        Ok(sse::Event::default()
-            .event(self.name)
-            .data(self.data.to_string()))
-    }
-}
-
-/// Why there is no complete answer.
-#[derive(Debug)]
-struct Problem {
-    code: &'static str,
-    /// From the engine, for the user to read.
-    message: String,
-}
-
-impl Problem {
-    const fn new(code: &'static str) -> Self {
-        Self {
-            code,
-            message: String::new(),
-        }
-    }
-
-    fn of_model(message: impl Into<String>) -> Self {
-        Self {
-            code: "model-failed",
-            message: message.into(),
-        }
-    }
-
-    fn event(self) -> Event {
-        let mut data = json!({"error": self.code});
-        if !self.message.is_empty() {
-            data["message"] = self.message.into();
-        }
-        Event {
-            name: "error",
-            data,
-        }
-    }
-}
-
-impl From<Failure> for Problem {
-    fn from(failure: Failure) -> Self {
-        Self::new(failure.code())
-    }
-}
-
-impl From<anyhow::Error> for Problem {
-    fn from(error: anyhow::Error) -> Self {
-        Failure::from(error).into()
-    }
-}
-
 /// The answer to one message, with all calls of tools.
 struct Turn {
     app: Arc<App>,
@@ -465,7 +389,7 @@ impl Turn {
         let made = match order.kind {
             Kind::Image => {
                 let llama_lb = &self.app.llama_lb;
-                media::make_pictures(llama_lb, &self.key, order, &prompt, pictures)
+                media::make_pictures(llama_lb, &self.key, order, &prompt, pictures, None)
                     .await
                     .map(|files| Output {
                         files,
@@ -489,16 +413,7 @@ impl Turn {
         };
         match made {
             Ok(output) => Ok(output),
-            Err(error) => Err(self.refused(error).await),
-        }
-    }
-
-    async fn refused(&self, error: AskError) -> Problem {
-        match error {
-            AskError::Refused => auth::end_sessions(&self.app, &self.user).await.into(),
-            AskError::NotFound => Failure::ModelNotFound.into(),
-            AskError::Busy => Problem::new("model-busy"),
-            AskError::Other(message) => Problem::of_model(message),
+            Err(error) => Err(Problem::refused(&self.app, &self.user, error).await),
         }
     }
 
@@ -589,7 +504,7 @@ impl Turn {
             .ask(&self.key, path, &self.conversation.id, &body);
         let mut response = match asked.await {
             Ok(response) => response,
-            Err(error) => return Err(self.refused(error).await),
+            Err(error) => return Err(Problem::refused(&self.app, &self.user, error).await),
         };
         let mut splitter = Splitter::default();
         loop {

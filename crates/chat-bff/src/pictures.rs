@@ -1,5 +1,7 @@
 //! `/api/pictures`: the pictures of the editor with their versions, see docs/editor.md.
 
+mod generate;
+
 use std::sync::Arc;
 
 use axum::{
@@ -37,6 +39,7 @@ struct Name {
 pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
     Router::new()
         .route("/api/pictures", get(list).post(add))
+        .route("/api/pictures/generate", post(generate::generate))
         .route("/api/pictures/{id}", get(read).patch(rename).delete(delete))
         .route("/api/pictures/{id}/versions", post(save))
         .route(
