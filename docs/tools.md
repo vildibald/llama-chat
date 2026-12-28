@@ -10,7 +10,7 @@ mcp_servers:
       Authorization: Bearer ${MCP_DOCS_KEY}
 ```
 
-The settings are in [configuration.md](configuration.md).
+This one makes [Office documents](documents.md) and is a part of llama-chat. The settings are in [configuration.md](configuration.md).
 
 ## Before you add a server
 
@@ -30,6 +30,7 @@ A call that fails or takes longer than `timeout_secs` ends with an error that th
 
 - A tool is called `server__tool`. Characters other than letters, digits, `_` and `-` become `_`. Names over 64 characters, or that would then be the same, end with a hash.
 - Schemas of the arguments are simplified, because local models know only a part of the standard: references are filled in, and what refers to itself accepts anything.
+- The grammar that llama.cpp makes for Gemma can lose fields in lists of different objects, although the model wrote them. For a server of your own: give each kind of object a required field that the others do not have, avoid optional fields, and put an example into the description.
 - Text of a result, up to 100,000 characters. Structured data only if there is no other content.
 - Pictures and other files only as a note with name, type and size. **The model cannot look at them.**
 

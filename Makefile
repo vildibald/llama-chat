@@ -1,25 +1,32 @@
 CARGO ?= cargo
 NPM ?= npm
+PYTHON ?= python3
 
 # npm writes this file at the end of an installation.
 WEB_DEPS := web/node_modules/.package-lock.json
 
-.PHONY: all lint fmt test test-e2e test-web build web run-dev lint-web lint-spikes test-spikes
+DOCS := services/chat-docs
+# Relative to $(DOCS), where these programs run.
+DOCS_BIN := .venv/bin
+DOCS_DEPS := $(DOCS)/.venv/installed
+
+.PHONY: all lint fmt test test-e2e test-web build web run-dev lint-web lint-docs test-docs run-docs samples pictures
 
 all: lint test build
 
 # Strict lint levels (clippy all + pedantic + nursery) are configured in Cargo.toml.
-lint: lint-web lint-spikes
+lint: lint-web lint-docs
 	$(CARGO) fmt --all -- --check
 	$(CARGO) clippy --workspace --all-targets --all-features -- -D warnings
 
-fmt: $(WEB_DEPS)
+fmt: $(WEB_DEPS) $(DOCS_DEPS)
 	$(CARGO) fmt --all
 	$(NPM) --prefix web run format
+	cd $(DOCS) && $(DOCS_BIN)/ruff format
 
-# The tests check the web page as the server delivers it.
-test: web test-web test-spikes
-	$(CARGO) test --workspace --all-targets
+# The tests check the web page as the server delivers it. The ignored ones need chat-docs.
+test: web test-web test-docs
+	$(CARGO) test --workspace --all-targets -- --include-ignored
 
 test-web: $(WEB_DEPS)
 	$(NPM) --prefix web test
@@ -51,8 +58,26 @@ run-dev: web
 	LLAMA_CHAT_SECRET=$${LLAMA_CHAT_SECRET:-$$(printf 'local-development-only-0123456789' | base64)} \
 	LLAMA_CHAT_DB=data/dev.sqlite $(CARGO) run -p chat-bff -- --config config.example.yaml serve
 
-lint-spikes:
-	$(MAKE) -C spikes/doc-gen lint
+lint-docs: $(DOCS_DEPS)
+	cd $(DOCS) && $(DOCS_BIN)/ruff format --check && $(DOCS_BIN)/ruff check
 
-test-spikes:
-	$(MAKE) -C spikes/doc-gen test
+test-docs: $(DOCS_DEPS)
+	cd $(DOCS) && $(DOCS_BIN)/python -m unittest
+
+run-docs: $(DOCS_DEPS)
+	cd $(DOCS) && CHAT_DOCS_KEY=$${CHAT_DOCS_KEY:-local-development-only} $(DOCS_BIN)/python -m chat_docs
+
+# The files that the tests expect.
+samples: $(DOCS_DEPS)
+	cd $(DOCS) && $(DOCS_BIN)/python -m chat_docs.samples samples
+
+# Needs LibreOffice and pdftoppm.
+pictures: samples
+	cd $(DOCS) && ./render.sh pictures samples/sample.*
+
+# pip comes as a single file, because Debian and Ubuntu leave it out of new environments.
+$(DOCS_DEPS): $(DOCS)/requirements.txt $(DOCS)/requirements-dev.txt
+	cd $(DOCS) && $(PYTHON) -m venv --clear --without-pip .venv
+	curl -sSfL -o $(DOCS)/.venv/pip.pyz https://bootstrap.pypa.io/pip/pip.pyz
+	cd $(DOCS) && $(PYTHON) .venv/pip.pyz -q --python $(DOCS_BIN)/python install -r requirements-dev.txt
+	@touch $@
