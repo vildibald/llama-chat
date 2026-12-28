@@ -14,7 +14,7 @@ use tokio::{
 };
 
 use crate::{
-    announcements, auth, chat, conversations, files, media, models, state::App, tools, web,
+    announcements, auth, chat, conversations, files, media, models, skills, state::App, tools, web,
 };
 
 /// All routes.
@@ -25,6 +25,7 @@ pub(crate) fn app(app: Arc<App>) -> Router {
         .merge(conversations::routes(&app))
         .merge(chat::routes(&app))
         .merge(tools::routes(&app))
+        .merge(skills::routes(&app))
         .merge(files::routes(&app))
         .merge(media::jobs::routes(&app))
         .merge(announcements::routes(&app))

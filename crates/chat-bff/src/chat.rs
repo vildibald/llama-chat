@@ -37,6 +37,7 @@ use crate::{
     keys,
     llama_lb::{AskError, KeyError},
     media::{self, Ability, Kind, Order},
+    skills::{self, Offer},
     sse::{Splitter, data},
     state::App,
     tools::{self, File, Output, Tool},
@@ -512,14 +513,24 @@ impl Turn {
         };
         let mut servers = self.app.tools.servers();
         servers.extend(media::tools::server(&self.models));
-        let tools = tools::switched_on(servers, &self.conversation.tools_off);
+        let app = Arc::clone(&self.app);
+        let Conversation {
+            tools_off: off,
+            skills: pinned,
+            ..
+        } = self.conversation.clone();
+        let on = tools::switched_on(servers, &off);
+        let skills = &app.skills;
+        let guide = skills.pinned(&on, &pinned).map(|text| system_item(&text));
         for _ in 0..MAX_ROUNDS {
+            // A skill that was loaded brings its tools.
+            let offer = skills.offer(on.clone(), &off, &pinned, &self.items);
             let mut reader = format.reader();
             // Whatever does not win is dropped, and with it the request to llama-lb.
             let end = tokio::select! {
                 biased;
                 problem = self.stopped() => Err(problem),
-                end = self.ask(format, &tools, &seen, &mut *reader) => end,
+                end = self.ask(format, &offer.tools, guide.as_ref(), &seen, &mut *reader) => end,
             };
             let mut items = reader.items();
             if !matches!(end, Ok(End::Finished)) {
@@ -527,7 +538,7 @@ impl Turn {
                 items.retain(|item| item["type"] != "function_call");
             }
             let calls: Vec<Call> = items.iter_mut().filter_map(Call::of).collect();
-            let results = self.run_tools(&tools, &calls).await;
+            let results = self.run_tools(&offer, &calls).await;
             items.extend(results);
             self.save(items).await?;
             let end = end?;
@@ -564,11 +575,14 @@ impl Turn {
         &self,
         format: Format,
         tools: &[Tool],
+        guide: Option<&Value>,
         seen: &Seen,
         reader: &mut dyn Reader,
     ) -> Result<End, Problem> {
         let model = &self.conversation.model;
-        let (path, body) = format.request(model, &history(&self.items, seen), tools);
+        let history = history(&self.items, seen);
+        let history: Vec<_> = guide.cloned().into_iter().chain(history).collect();
+        let (path, body) = format.request(model, &history, tools);
         let asked = self
             .app
             .llama_lb
@@ -625,7 +639,7 @@ impl Turn {
 
     /// Runs the calls one after the other. Each one gets a result, because models do not accept a
     /// history where one is missing.
-    async fn run_tools(&self, tools: &[Tool], calls: &[Call]) -> Vec<Value> {
+    async fn run_tools(&self, offer: &Offer, calls: &[Call]) -> Vec<Value> {
         let mut results = Vec::new();
         for call in calls {
             let shown = json!({"id": call.id, "name": call.name, "arguments": call.arguments});
@@ -634,7 +648,7 @@ impl Turn {
                 _ = self.stopped() => Output::error("The user cancelled this call."),
                 output = async {
                     self.send("tool_call", shown).await;
-                    self.run_tool(tools, call).await
+                    self.run_tool(offer, call).await
                 } => output,
             };
             self.drop_excess(call, &mut output).await;
@@ -698,11 +712,14 @@ impl Turn {
         kept
     }
 
-    async fn run_tool(&self, tools: &[Tool], call: &Call) -> Output {
-        if !tools.iter().any(|tool| tool.name == call.name) {
-            return Output::error(format!("There is no tool {:?}.", call.name));
+    async fn run_tool(&self, offer: &Offer, call: &Call) -> Output {
+        if let Some(refusal) = offer.refusal(&call.name) {
+            return Output::error(refusal);
         }
         match &call.parsed {
+            Ok(arguments) if skills::is_built_in(&call.name) => {
+                self.app.skills.call(&call.name, arguments)
+            }
             Ok(arguments) if media::tools::is_built_in(&call.name) => {
                 let context = media::tools::Context {
                     app: &self.app,
@@ -832,6 +849,13 @@ fn is_from_user(item: &Value) -> bool {
 fn user_item(text: &str) -> Value {
     json!({
         "type": "message", "role": "user", "content": [{"type": "input_text", "text": text}],
+    })
+}
+
+/// Only for the model. It is not stored.
+fn system_item(text: &str) -> Value {
+    json!({
+        "type": "message", "role": "system", "content": [{"type": "input_text", "text": text}],
     })
 }
 

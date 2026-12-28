@@ -34,6 +34,8 @@ export class Chat {
   model = $state("");
   /** The names of the servers and tools that are switched off. */
   toolsOff = $state<string[]>([]);
+  /** The names of the skills that are always loaded. */
+  pinned = $state<string[]>([]);
   entries = $state<Entry[]>([]);
   loading = $state(false);
   answering = $state(false);
@@ -57,10 +59,12 @@ export class Chat {
     this.id = id;
     this.loading = true;
     try {
-      const { title, model, tools_off, items } = await api.getConversation(id);
+      const { title, model, tools_off, skills, items } =
+        await api.getConversation(id);
       this.title = title;
       this.model = model;
       this.toolsOff = tools_off;
+      this.pinned = skills;
       this.entries = toEntries(items);
       this.problem = null;
     } catch (error) {
@@ -237,6 +241,23 @@ export class Chat {
     }
   }
 
+  /** Loads a skill always or only when the model wants it, from the next message on. */
+  async pin(name: string, on: boolean): Promise<void> {
+    const before = this.pinned;
+    const others = before.filter((other) => other !== name);
+    const after = on ? [...others, name] : others;
+    this.pinned = after;
+    if (this.id === null) {
+      return;
+    }
+    try {
+      await api.changeConversation(this.id, { skills: after });
+    } catch (error) {
+      this.pinned = before;
+      this.fail(error);
+    }
+  }
+
   fail(error: unknown): void {
     this.problem = { text: api.explain(error), detail: "" };
     this.#chats.checkSession(error);
@@ -283,7 +304,11 @@ export class Chat {
   async #create(): Promise<string> {
     // Someone may have only models for pictures.
     const model = this.model || this.currentModel;
-    const created = await api.createConversation(model, this.toolsOff);
+    const created = await api.createConversation(
+      model,
+      this.toolsOff,
+      this.pinned,
+    );
     this.id = created.id;
     this.#chats.created(this, created);
     return created.id;
@@ -362,6 +387,7 @@ export class Chats {
   choices = $state<Record<"image" | "video", Choice>>(lastChoices());
   /** The servers with tools, without a connection as well. */
   servers = $state<api.ToolServer[]>([]);
+  skills = $state.raw<api.Skill[]>([]);
   open = $state<Chat>(new Chat(this));
   /** Why the list or the models are missing. */
   problem = $state("");
@@ -376,12 +402,14 @@ export class Chats {
 
   async load(): Promise<void> {
     try {
-      const [models, page, servers] = await Promise.all([
+      const [models, page, servers, skills] = await Promise.all([
         api.getModels(),
         api.getConversations(),
         api.getTools(),
+        api.getSkills(),
       ]);
       this.servers = servers;
+      this.skills = skills;
       this.models = models;
       this.#checkChoices();
       this.list = page.items;
@@ -398,6 +426,15 @@ export class Chats {
   async loadTools(): Promise<void> {
     try {
       this.servers = await api.getTools();
+    } catch (error) {
+      this.#report(error);
+    }
+  }
+
+  /** What a skill needs comes and goes with the servers. */
+  async loadSkills(): Promise<void> {
+    try {
+      this.skills = await api.getSkills();
     } catch (error) {
       this.#report(error);
     }

@@ -1,0 +1,41 @@
+---
+name: xlsx
+description: Makes and changes Excel workbooks (.xlsx) with formulas, sums and charts. Use it whenever the user wants an Excel file or a spreadsheet. Not for a table in the chat.
+metadata:
+  llama-chat-tools: docs__create_xlsx
+---
+
+# Excel workbooks
+
+Make the workbook with the tool `docs__create_xlsx`. Do not write the table into the chat first.
+
+## Before you make it
+
+- Use the numbers of the user exactly. Never invent data. If data is missing, ask, or use clear examples and say so.
+- If the request is clear enough, make the file right away instead of asking about details.
+
+## Structure
+
+- One table for each sheet, with one kind of thing in each row. Put another kind of thing into a sheet of its own.
+- Short headers that say what a column has. A unit belongs into the header or into the format, not into the cells.
+- Choose the format of each column: `currency` for money, `percent` for shares (0.05 is 5 %), `integer` for pieces, `date` for days (YYYY-MM-DD). Use `text` for phone numbers, codes and years.
+
+## Formulas
+
+- Whatever follows from other cells is a formula, so that it stays right when the user changes a number.
+- The header is row 1, so the first of your rows is row 2: the formula in your third row refers to row 4.
+- Use English names, commas between arguments and a dot in numbers: `=IF(B2>10,B2*0.9,B2)`.
+- Do not write a row with sums yourself. Name the columns in `totals`.
+- To refer to another sheet: `=Prices!B2`, or `='Unit prices'!B2` if its name has spaces.
+
+## Charts
+
+Add a chart only if it helps or the user wants one: `column` to compare, `line` for a development over time, `pie` for parts of a whole with at most six parts.
+
+## Changes
+
+The tool always makes a new file. Send the whole workbook again, with all sheets and rows, and change only what the user wants.
+
+## Afterwards
+
+The user already sees the file below your call. Say in one or two sentences what is in it, and what you assumed. Do not repeat the table and do not write a link.

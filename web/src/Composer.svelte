@@ -1,6 +1,7 @@
 <script lang="ts">
   import Attachments from "./Attachments.svelte";
   import Icon from "./Icon.svelte";
+  import Skills from "./Skills.svelte";
   import Tools from "./Tools.svelte";
   import type { Chats } from "./chats.svelte";
   import { AMOUNTS, MODES, SIZES, modelsFor, type Mode } from "./models";
@@ -233,8 +234,13 @@
           AMOUNTS[kind],
           (amount) => chats.choose(kind, { amount }),
         )}
-      {:else if chats.servers.length > 0}
-        <Tools {chats} />
+      {:else}
+        {#if chats.servers.length > 0}
+          <Tools {chats} />
+        {/if}
+        {#if chats.skills.length > 0}
+          <Skills {chats} />
+        {/if}
       {/if}
       {#if chat.answering}
         <button
@@ -266,7 +272,7 @@
   }
 
   .box {
-    /* The list of the tools lies above it. */
+    /* The menus lie above it. */
     position: relative;
     max-width: 46rem;
     margin: 0 auto;

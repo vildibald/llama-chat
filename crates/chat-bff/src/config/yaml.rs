@@ -278,6 +278,10 @@ mod tests {
                 "mcp_servers.media: this name belongs to the built-in tools, choose another",
             ),
             (
+                "{skills: {url: 'http://a'}}",
+                "mcp_servers.skills: this name belongs to the built-in tools, choose another",
+            ),
+            (
                 "{a: {url: 'stdio://a'}}",
                 "mcp_servers.a.url: must be an http or https URL",
             ),

@@ -12,14 +12,14 @@ mcp_servers:
 
 The server `docs` makes [Office documents](documents.md) and is a part of llama-chat. The settings are in [configuration.md](configuration.md).
 
-There are also built-in tools for [images and videos](media.md), if the user has models for them.
+There are also built-in tools for [images and videos](media.md), if the user has models for them, and for loading [skills](skills.md).
 
 ## Before you add a server
 
 - **Tools run without asking.** Users see each call in the chat, can stop the answer and can switch tools off. So only add servers whose tools every user may run.
 - **Results are untrusted.** A web page or document that a tool reads can try to make the model call other tools. Be careful with a server that reads foreign content next to one that can change or send something.
 - **All users share the headers.** The server cannot tell them apart. Do not add the `/mcp` of llama-lb: everything would count for the one API key in the config, and the [built-in tools](media.md) do the same.
-- **Many tools make every request longer**, and small models choose worse between them.
+- **Many tools make every request longer**, and small models choose worse between them. A [skill](skills.md#tools-of-a-skill) can hold tools back until they are needed.
 - **Some engines refuse tools**, for example vLLM without `--enable-auto-tool-choice`. Then messages fail with the reason of the engine, until the user switches the tools off in the conversation.
 
 ## Connections

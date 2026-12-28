@@ -8,6 +8,7 @@ const PICTURE =
 const tools = [
   { name: "draw", description: "Draws a picture", inputSchema: {} },
   { name: "report", description: "Writes a report", inputSchema: {} },
+  { name: "memo", description: "Writes a memo", inputSchema: {} },
   { name: "fail", description: "Never works", inputSchema: {} },
 ].map((tool) => ({ ...tool, inputSchema: { type: "object" } }));
 
@@ -28,6 +29,18 @@ const results: Record<string, object> = {
           uri: "file:///My%20report.html",
           mimeType: "text/html",
           blob: btoa("<script>document.title = 'hacked'</script>".repeat(30)),
+        },
+      },
+    ],
+  },
+  memo: {
+    content: [
+      {
+        type: "resource",
+        resource: {
+          uri: "file:///Tea.txt",
+          mimeType: "text/plain",
+          blob: btoa("Tea is out."),
         },
       },
     ],

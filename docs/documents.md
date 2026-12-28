@@ -8,6 +8,8 @@
 | `create_docx` | Headings, paragraphs, bulleted and numbered lists, tables, new pages |
 | `create_pptx` | Slides with a title, bullets, two columns, a table or a chart, and notes for the speaker |
 
+The model gets these tools together with the [skills](skills.md) `xlsx`, `docx` and `pptx`, which tell it how to make good files.
+
 To change a file, tell the model what should be different. It makes a new one from the content in the conversation. The server cannot read files.
 
 ## Setup
@@ -28,6 +30,8 @@ mcp_servers:
     headers:
       Authorization: Bearer ${MCP_DOCS_KEY}
 ```
+
+Keep the name `docs`, which the built-in skills expect.
 
 | Variable | Default | Meaning |
 |---|---|---|

@@ -1,4 +1,5 @@
 mod media;
+mod skills;
 
 use std::sync::Mutex;
 
@@ -10,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 use super::{completions::Completions, responses::Responses, *};
 use crate::{
     config::{Config, Secret},
-    db::now_ms,
+    db::{Change, now_ms},
     mcp::McpTools,
     testing::{self, LlamaLbMock, McpMock, Reply, TOKEN, TestApp, Then},
     tools::{self, Server, Tools},
@@ -120,7 +121,11 @@ impl Setup {
         }
         let token = Secret::new(TOKEN.to_owned());
         keys::provision(&app.app, &token, user).await.unwrap();
-        let chat = db.add_conversation(user, "", "m", &[]).await.unwrap().id;
+        let chat = db
+            .add_conversation(user, "", "m", &[], &[])
+            .await
+            .unwrap()
+            .id;
         let url = testing::start(&app).await;
         Self {
             llama_lb,
@@ -184,6 +189,12 @@ impl Setup {
 
     async fn items(&self) -> Vec<Value> {
         self.app.app.db.items(self.user, &self.chat).await.unwrap()
+    }
+
+    async fn change(&self, change: Change<'_>) {
+        let db = &self.app.app.db;
+        let changed = db.change_conversation(self.user, &self.chat, change);
+        changed.await.unwrap().unwrap();
     }
 
     /// Waits until no answer is running.
@@ -980,9 +991,11 @@ async fn tools_can_be_switched_off() {
     assert_eq!(server["tools"][0], expected);
 
     let off = ["docs".to_owned(), "web__fail".to_owned()];
-    let db = &setup.app.app.db;
-    let changed = db.change_conversation(setup.user, &setup.chat, None, None, Some(&off));
-    changed.await.unwrap().unwrap();
+    let changed = setup.change(Change {
+        tools_off: Some(&off),
+        ..Change::default()
+    });
+    changed.await;
     setup.reply(called(format, &[("docs__picture", "{}")]));
     setup.reply(said(format, "No."));
     setup.say("Draw").await;
