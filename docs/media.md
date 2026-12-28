@@ -39,7 +39,9 @@ llama-lb does not tell the position in a queue. When all slots are taken, the us
 
 ## Storage
 
-Everything is stored in the database, like the [files of tools](tools.md#files), and makes it grow. There is no limit for each user.
+Everything is stored in the database, like the [files of tools](tools.md#files), and makes it grow. Each user has 5 GB for pictures, videos and files, see `limits.storage_mb_per_user` in [configuration.md](configuration.md).
+
+When that is used up, new pictures and videos are refused with `storage-full` until the user deletes conversations. Text goes on working. What is being made at that moment is still stored, so the limit can be exceeded a little.
 
 ## API
 

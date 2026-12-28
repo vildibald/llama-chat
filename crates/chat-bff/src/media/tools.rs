@@ -20,6 +20,11 @@ const MAKE_IMAGE: &str = "media__make_image";
 const EDIT_IMAGE: &str = "media__edit_image";
 const MAKE_VIDEO: &str = "media__make_video";
 
+/// For the model, which tells the user.
+pub const STORAGE_FULL: &str = "The storage of the user is full, so no file was saved. Do not try it \
+                                again. Tell the user to delete old conversations that have pictures, \
+                                videos or files.";
+
 /// What a call needs to know.
 pub struct Context<'a> {
     pub app: &'a Arc<App>,
@@ -163,6 +168,14 @@ struct MakeVideo {
 impl Context<'_> {
     /// Dropping the future cancels the call.
     pub async fn call(&self, name: &str, arguments: Map<String, Value>) -> Output {
+        match self.app.is_storage_full(self.user.id).await {
+            Ok(false) => {}
+            Ok(true) => return Output::error(STORAGE_FULL),
+            Err(error) => {
+                tracing::error!("{error:#}");
+                return Output::error("This does not work right now.");
+            }
+        }
         let output = match name {
             MAKE_IMAGE => self.make_image(arguments).await,
             EDIT_IMAGE => self.edit_image(arguments).await,

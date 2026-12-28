@@ -1,7 +1,22 @@
 # llama-chat
 
-A chat for self-hosted models behind [llama-lb](https://github.com/vildibald/llama-lb). In early development: there is nothing to install yet.
+A chat for self-hosted models behind [llama-lb](https://github.com/vildibald/llama-lb).
 
+## Features
+
+- Streams answers, and shows the reasoning and the tools of the model
+- Makes, edits and shows images, and makes videos
+- Makes Excel, Word and PowerPoint files
+- Uses the tools of your MCP servers
+- Login with Rauthy or with the password of llama-lb
+
+## Install
+
+With Docker Compose, next to a running llama-lb: see [Deployment](docs/deployment.md).
+
+## Documentation
+
+- [Deployment](docs/deployment.md)
 - [Configuration](docs/configuration.md)
 - [Login and single sign-on](docs/login.md)
 - [Conversations](docs/conversations.md)
@@ -10,6 +25,7 @@ A chat for self-hosted models behind [llama-lb](https://github.com/vildibald/lla
 - [Tools from MCP servers](docs/tools.md)
 - [Office documents](docs/documents.md)
 - [Announcements](docs/announcements.md)
+- [Security](docs/security.md)
 - [Building and development](docs/building.md)
 - [MCP client](docs/mcp-client.md)
 

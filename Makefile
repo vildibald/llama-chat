@@ -10,7 +10,7 @@ DOCS := services/chat-docs
 DOCS_BIN := .venv/bin
 DOCS_DEPS := $(DOCS)/.venv/installed
 
-.PHONY: all lint fmt test test-e2e test-web build web run-dev lint-web lint-docs test-docs run-docs samples pictures
+.PHONY: all lint fmt test test-e2e test-web test-stack build web run-dev lint-web lint-docs test-docs run-docs samples pictures
 
 all: lint test build
 
@@ -36,6 +36,10 @@ test-web: $(WEB_DEPS)
 test-e2e: web
 	$(CARGO) build -p chat-bff
 	cd web && npx playwright install --only-shell chromium && npx playwright test
+
+# Builds both images and starts deploy/compose.yaml with them. Needs Docker with Compose.
+test-stack:
+	deploy/test.sh
 
 build: web
 	$(CARGO) build --release

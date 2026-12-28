@@ -1,0 +1,24 @@
+# For deploy/compose.yaml. All settings: docs/configuration.md.
+# ${VAR} comes from .env. Compose passes on only the variables that compose.yaml lists.
+
+server:
+  log_format: json
+  # public_url: https://chat.example.com   # the address in the browser, needed for oidc
+
+security:
+  secret: ${LLAMA_CHAT_SECRET}
+
+llama_lb:
+  url: ${LLAMA_LB_URL}
+
+# Single sign-on, see docs/login.md. Also set server.public_url.
+# oidc:
+#   issuer: https://auth.example.com/auth/v1/
+#   client_id: llama-chat
+#   client_secret: ${OIDC_CLIENT_SECRET}
+
+mcp_servers:
+  docs:
+    url: http://chat-docs:8090/mcp
+    headers:
+      Authorization: Bearer ${CHAT_DOCS_KEY}

@@ -1,0 +1,158 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Semantic version without the leading v (e.g. 0.2.0 or 0.2.0-rc.1)
+        required: true
+      notes:
+        description: Release description; leave empty to list the commits since the previous release
+        required: false
+
+concurrency: release
+
+permissions:
+  contents: read
+
+env:
+  IMAGES: ghcr.io/vildibald/llama-chat ghcr.io/vildibald/llama-chat-docs
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.bump.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+      - run: make lint test test-e2e
+      - name: Bump version, commit and tag
+        id: bump
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$VERSION' is not a semantic version"; exit 1
+          fi
+          tag="v$VERSION"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::tag $tag already exists"; exit 1
+          fi
+          # The version of the workspace, which both crates have.
+          sed -i '0,/^version = ".*"/s//version = "'"$VERSION"'"/' Cargo.toml
+          cargo update --workspace
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The first release may already have its version in Cargo.toml.
+          git diff --quiet || git commit -am "Release $tag"
+          git tag "$tag"
+          git push --atomic origin main "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  # Built on a machine of each platform, which is much faster than emulation.
+  images:
+    needs: prepare
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            os: ubuntu-latest
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - name: Build the images
+        run: |
+          set -euo pipefail
+          build() {
+            docker build -t "$1:${TAG#v}-$ARCH" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.version=${TAG#v}" \
+              --label "org.opencontainers.image.licenses=MIT" "$2"
+          }
+          build ghcr.io/vildibald/llama-chat .
+          build ghcr.io/vildibald/llama-chat-docs services/chat-docs
+      - name: Try the images
+        run: |
+          set -euo pipefail
+          docker run --rm "ghcr.io/vildibald/llama-chat:${TAG#v}-$ARCH" --version | grep -F "${TAG#v}"
+          BUILD=no VERSION="${TAG#v}-$ARCH" deploy/test.sh
+      - name: Push the images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          push() {
+            # GHCR can briefly lose a blob after accepting it; retry only that error.
+            for attempt in 1 2 3; do
+              if output=$(docker push "$1" 2>&1); then
+                printf '%s\n' "$output"
+                return 0
+              fi
+              printf '%s\n' "$output"
+              if [[ "$output" != *"unknown blob"* && "$output" != *"blob unknown"* ]] ||
+                 [[ "$attempt" == 3 ]]; then
+                return 1
+              fi
+              echo "GHCR transient blob error; retrying in $((attempt * 10)) seconds" >&2
+              sleep $((attempt * 10))
+            done
+          }
+          for image in $IMAGES; do push "$image:${TAG#v}-$ARCH"; done
+
+  publish:
+    needs: [prepare, images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Publish each image for both platforms
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          version="${TAG#v}"
+          for image in $IMAGES; do
+            tags=(-t "$image:$version")
+            # Release candidates have a hyphen and must not become the latest version.
+            if [[ "$version" != *-* ]]; then tags+=(-t "$image:latest"); fi
+            docker buildx imagetools create "${tags[@]}" "$image:$version-amd64" "$image:$version-arm64"
+          done
+      - name: Create release
+        env:
+          GH_REPO: ${{ github.repository }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          args=(--verify-tag --title "$TAG")
+          if [ -n "$NOTES" ]; then args+=(--notes "$NOTES"); else args+=(--generate-notes); fi
+          if [[ "$TAG" == *-* ]]; then args+=(--prerelease); fi
+          gh release create "$TAG" "${args[@]}"

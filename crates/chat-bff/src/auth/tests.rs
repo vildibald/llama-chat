@@ -213,12 +213,27 @@ async fn nothing_works_without_a_session() {
 async fn other_sites_cannot_make_changes() {
     let setup = Setup::passwords().await;
     let session = setup.session().await;
-    for path in ["/auth/logout", "/auth/login"] {
-        let request = setup.http.post(format!("{}{path}", setup.url));
+    // Every route that changes something. Add new ones here.
+    for route in [
+        "POST /auth/logout",
+        "POST /auth/login",
+        "POST /api/conversations",
+        "PATCH /api/conversations/x",
+        "DELETE /api/conversations/x",
+        "POST /api/conversations/x/messages",
+        "DELETE /api/videos/x",
+        "POST /api/announcements/1/close",
+        "POST /api/admin/announcements",
+        "PUT /api/admin/announcements/1",
+        "DELETE /api/admin/announcements/1",
+    ] {
+        let (method, path) = route.split_once(' ').unwrap();
+        let method = method.parse().unwrap();
+        let request = setup.http.request(method, format!("{}{path}", setup.url));
         let request = request.header("cookie", format!("{SESSION_COOKIE}={session}"));
         let response = request.send().await.unwrap();
         let expected = (403, "missing-header".to_owned());
-        assert_eq!(failure(response).await, expected, "{path}");
+        assert_eq!(failure(response).await, expected, "{route}");
     }
     assert_eq!(setup.status("/auth/me", &session).await, 200);
 }

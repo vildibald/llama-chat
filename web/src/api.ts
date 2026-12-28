@@ -42,6 +42,8 @@ const texts: Record<string, string> = {
     "The model used its tools too often without an answer. Try again to let it go on.",
   stopped: "The server has stopped the answer.",
   "too-large": "The pictures are too large together.",
+  "storage-full":
+    "Your storage is full. Delete conversations with pictures, videos or files that you do not need any more.",
   "not-a-picture": "Only PNG, JPEG and WebP pictures can be attached.",
   // Of videos.
   cancelled: "The video was cancelled.",

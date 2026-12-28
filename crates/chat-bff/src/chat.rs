@@ -240,6 +240,10 @@ async fn send(
         }
         None => Work::Chat(Format::of(&conversation.model, &models).ok_or(Failure::ModelNotFound)?),
     };
+    let is_adding = !uploads.is_empty() || matches!(work, Work::Media(_));
+    if is_adding && app.is_storage_full(user.id).await? {
+        return Err(Failure::StorageFull);
+    }
     if let Some(item) = &new {
         if !app.db.add_message(user.id, &id, item, &uploads).await? {
             return Err(Failure::NotFound);
@@ -625,12 +629,7 @@ impl Turn {
         let mut results = Vec::new();
         for call in calls {
             let shown = json!({"id": call.id, "name": call.name, "arguments": call.arguments});
-            let Output {
-                text,
-                files,
-                videos,
-                is_error,
-            } = tokio::select! {
+            let mut output = tokio::select! {
                 biased;
                 _ = self.stopped() => Output::error("The user cancelled this call."),
                 output = async {
@@ -638,6 +637,13 @@ impl Turn {
                     self.run_tool(tools, call).await
                 } => output,
             };
+            self.drop_excess(call, &mut output).await;
+            let Output {
+                text,
+                files,
+                videos,
+                is_error,
+            } = output;
             // First, so that the browser can load them as soon as it knows of them.
             let files = self.keep(files).await;
             let mut extra = json!({"files": files, "is_error": is_error});
@@ -658,6 +664,23 @@ impl Turn {
             results.push(item);
         }
         results
+    }
+
+    /// Leaves out the files of an MCP server if the storage of the user is full. The built-in tools
+    /// have checked that before they began.
+    async fn drop_excess(&self, call: &Call, output: &mut Output) {
+        if output.files.is_empty() || media::tools::is_built_in(&call.name) {
+            return;
+        }
+        match self.app.is_storage_full(self.user.id).await {
+            Ok(false) => {}
+            Ok(true) => {
+                output.files.clear();
+                output.text = format!("{}\n{}", output.text, media::tools::STORAGE_FULL);
+                output.is_error = true;
+            }
+            Err(error) => tracing::error!("{error:#}"),
+        }
     }
 
     /// Saves the files of a tool. One that cannot be saved is missing, but the answer goes on.

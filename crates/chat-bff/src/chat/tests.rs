@@ -9,7 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{completions::Completions, responses::Responses, *};
 use crate::{
-    config::Secret,
+    config::{Config, Secret},
     db::now_ms,
     mcp::McpTools,
     testing::{self, LlamaLbMock, McpMock, Reply, TOKEN, TestApp, Then},
@@ -90,13 +90,25 @@ impl Setup {
     }
 
     async fn with_tools(format: Format, tools: Option<impl Tools + 'static>) -> Self {
+        Self::with(format, tools, |_| {}).await
+    }
+
+    async fn with(
+        format: Format,
+        tools: Option<impl Tools + 'static>,
+        edit: impl FnOnce(&mut Config),
+    ) -> Self {
         let llama_lb = LlamaLbMock::start().await;
         let api = match format {
             Format::Responses => json!(["openai", "responses"]),
             Format::Completions => json!(["openai"]),
         };
         llama_lb.lock().models = Some(json!({"data": [{"id": "other"}, {"id": "m", "api": api}]}));
-        let mut app = testing::app(|config| config.llama_lb.url.clone_from(&llama_lb.url)).await;
+        let mut app = testing::app(|config| {
+            config.llama_lb.url.clone_from(&llama_lb.url);
+            edit(config);
+        })
+        .await;
         if let Some(tools) = tools {
             Arc::get_mut(&mut app.app).unwrap().tools = Box::new(tools);
         }
@@ -803,7 +815,7 @@ fn titles_are_short() {
     clippy::significant_drop_tightening,
     reason = "connections that live until the end of their test hold up nothing"
 )]
-async fn with_servers(format: Format) -> (Setup, McpMock, McpMock) {
+async fn with_servers(format: Format, edit: impl FnOnce(&mut Config)) -> (Setup, McpMock, McpMock) {
     let docs = McpMock::start(&["picture", "page"]).await;
     let web = McpMock::start(&["search", "fail"]).await;
     let servers = [("docs", &docs), ("web", &web)];
@@ -816,14 +828,14 @@ async fn with_servers(format: Format) -> (Setup, McpMock, McpMock) {
     };
     let online = timeout(Duration::from_secs(10), all_online).await;
     online.expect("the servers are not found");
-    let setup = Setup::with_tools(format, Some(tools)).await;
+    let setup = Setup::with(format, Some(tools), edit).await;
     (setup, docs, web)
 }
 
 #[tokio::test]
 async fn results_of_mcp_servers_reach_the_model_and_files_the_user() {
     for format in FORMATS {
-        let (setup, docs, _web) = with_servers(format).await;
+        let (setup, docs, _web) = with_servers(format, |_| {}).await;
         let calls = [
             ("docs__picture", r#"{"n":1}"#),
             ("web__fail", "{}"),
@@ -890,7 +902,7 @@ async fn results_of_mcp_servers_reach_the_model_and_files_the_user() {
 #[tokio::test]
 async fn files_go_with_their_answer_and_their_conversation() {
     let format = Format::Completions;
-    let (setup, ..) = with_servers(format).await;
+    let (setup, ..) = with_servers(format, |_| {}).await;
     let mut ids = Vec::new();
     for body in [
         json!({"text": "One"}),
@@ -918,9 +930,42 @@ async fn files_go_with_their_answer_and_their_conversation() {
 }
 
 #[tokio::test]
+async fn files_of_servers_are_left_out_when_the_storage_is_full() {
+    let format = Format::Completions;
+    let limit = |config: &mut Config| config.limits.storage_mb_per_user = 1;
+    let (setup, ..) = with_servers(format, limit).await;
+    let large = File {
+        name: "large".into(),
+        mime: "image/png".into(),
+        content: vec![0; 1 << 20],
+    };
+    setup.reply(said(format, "Ok."));
+    setup.say("One").await;
+    let db = &setup.app.app.db;
+    let added = db.add_file(setup.user, &setup.chat, &large).await;
+    added.unwrap().unwrap();
+
+    setup.reply(called(
+        format,
+        &[("docs__picture", "{}"), ("docs__other", "{}")],
+    ));
+    setup.reply(said(format, "Sorry."));
+    let events = setup.say("Two").await;
+    assert_eq!(events.last().unwrap().0, "done");
+    let result = events.iter().find(|(name, _)| name == "tool_result");
+    let result = &result.unwrap().1;
+    assert_eq!(
+        (&result["files"], &result["is_error"]),
+        (&json!([]), &json!(true))
+    );
+    let sent = setup.asked(2).to_string();
+    assert!(sent.contains("The storage of the user is full"), "{sent}");
+}
+
+#[tokio::test]
 async fn tools_can_be_switched_off() {
     let format = Format::Responses;
-    let (setup, docs, _web) = with_servers(format).await;
+    let (setup, docs, _web) = with_servers(format, |_| {}).await;
     let list = setup.get("ana", "/api/tools").await;
     assert_eq!(setup.get("nobody", "/api/tools").await.status(), 401);
     let list: Value = list.json().await.unwrap();

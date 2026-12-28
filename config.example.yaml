@@ -17,6 +17,9 @@ security:
 llama_lb:
   url: ${LLAMA_LB_URL:-http://127.0.0.1:8080}
 
+limits:
+  storage_mb_per_user: 5120        # pictures, videos and files. 0: no limit
+
 # Single sign-on, see docs/login.md. Without it, users log in with their password of llama-lb.
 # oidc:
 #   issuer: https://auth.example.com/auth/v1/
