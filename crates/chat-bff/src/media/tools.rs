@@ -223,7 +223,8 @@ impl Context<'_> {
         prompt: &str,
         pictures: Vec<File>,
     ) -> Result<Output, String> {
-        let made = make_pictures(&self.app.llama_lb, self.key, order, prompt, pictures);
+        let llama_lb = &self.app.llama_lb;
+        let made = make_pictures(llama_lb, self.key, order, prompt, pictures, None);
         let files = made.await.map_err(explain)?;
         Ok(Output {
             text:

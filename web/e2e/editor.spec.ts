@@ -8,7 +8,8 @@ const tool = (page: Page, name: string) =>
     .getByRole("button", { name, exact: true });
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
-const canvas = (page: Page) => page.locator("canvas");
+/** Without the mark and the result of a model, which lie above it. */
+const canvas = (page: Page) => page.locator("canvas").first();
 const pictures = (page: Page) =>
   page.getByRole("navigation", { name: "Pictures" });
 const chats = (page: Page) => page.getByRole("link", { name: "Chats" });
@@ -45,6 +46,8 @@ async function drag(page: Page, ...points: [number, number][]): Promise<void> {
 
 async function create(page: Page, isWhite = true): Promise<void> {
   await page.getByRole("link", { name: "Editor" }).click();
+  await button(page, "Create a picture").click();
+  await page.getByLabel("Size").selectOption("Own size");
   await page.getByLabel("Width").fill("200");
   await page.getByLabel("Height").fill("100");
   await page.getByLabel("White instead").setChecked(isWhite);
@@ -297,13 +300,161 @@ test("opens files, and makes large ones smaller", async ({ page }) => {
   expect((await started).suggestedFilename()).toBe("Beach.png");
 });
 
+/** All pixels outside of a rectangle. */
+const outside = (page: Page, rect: [number, number, number, number]) =>
+  canvas(page).evaluate((element: HTMLCanvasElement, [x, y, right, bottom]) => {
+    const { width, height } = element;
+    const all = element.getContext("2d")?.getImageData(0, 0, width, height);
+    return [...(all?.data ?? [])]
+      .filter((_, index) => {
+        const at = Math.floor(index / 4);
+        const [px, py] = [at % width, Math.floor(at / width)];
+        return px < x || px >= right || py < y || py >= bottom;
+      })
+      .join();
+  }, rect);
+/** What the stand-in makes. */
+const BLUE = [36, 89, 143, 255];
+const GREEN = [20, 150, 60, 255];
+
+test("a model changes only what is marked", async ({ page }) => {
+  await create(page);
+  await color(page, "#ff0000");
+  await drag(page, [10, 20], [190, 20]);
+  await tool(page, "Change with a model").click();
+  await expect(page.getByText("the whole picture changes")).toBeVisible();
+  await expect(button(page, "Go")).toBeDisabled();
+  await page.getByRole("slider", { name: /^Size/ }).fill("0.5");
+  await drag(page, [100, 60], [110, 60]);
+  await expect(button(page, "Go")).toBeDisabled();
+  await page.getByLabel("What to change").fill("A blue ball");
+  const before = await outside(page, [60, 20, 150, 100]);
+
+  await button(page, "Go").click();
+  // The picture itself is not changed yet, and cannot be meanwhile.
+  await expect(button(page, "Keep")).toBeVisible();
+  await expect(tool(page, "Brush")).toBeDisabled();
+  expect(await pixel(page, 105, 60)).toEqual([255, 255, 255, 255]);
+  await drag(page, [50, 50], [100, 50]);
+  await expect(page.getByLabel("Before and after")).toHaveValue("0.5");
+  const shown = await page
+    .locator("canvas")
+    .last()
+    .evaluate((element: HTMLCanvasElement) => [
+      ...(element.getContext("2d")?.getImageData(105, 60, 1, 1).data ?? []),
+    ]);
+  expect(shown).toEqual(BLUE);
+  await button(page, "Discard").click();
+  expect(await pixel(page, 105, 60)).toEqual([255, 255, 255, 255]);
+
+  // This one takes a mask, and then the stand-in answers with green.
+  await page.getByRole("combobox", { name: "Model" }).selectOption("masker");
+  await button(page, "Go").click();
+  await button(page, "Keep").click();
+  await expect(button(page, "Go")).toBeVisible();
+  expect(await pixel(page, 105, 60)).toEqual(GREEN);
+  expect(await outside(page, [60, 20, 150, 100])).toBe(before);
+  // It is saved.
+  await expect(button(page, "Save")).toBeDisabled();
+  await button(page, "Versions").click();
+  const versions = page.getByRole("list", { name: "Versions" });
+  await expect(versions.getByRole("listitem")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await button(page, "Undo").click();
+  expect(await pixel(page, 105, 60)).toEqual([255, 255, 255, 255]);
+});
+
+test("leaving waits until a picture is saved", async ({ page }) => {
+  await create(page);
+  await drag(page, [40, 50], [60, 50]);
+  await page.route("**/versions", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.continue();
+  });
+  await button(page, "Save").click();
+  await page.getByRole("link", { name: "New picture" }).click();
+  await expect(page.getByText("Edit a picture")).toBeVisible();
+  await pictures(page)
+    .getByRole("link", { name: "Picture", exact: true })
+    .click();
+  await button(page, "Versions").click();
+  const versions = page.getByRole("list", { name: "Versions" });
+  await expect(versions.getByRole("listitem")).toHaveCount(2);
+});
+
+test("a model changes the whole picture, fails or is cancelled", async ({
+  page,
+}) => {
+  await create(page);
+  await page.keyboard.press("m");
+  await page.getByLabel("What to change").fill("fail");
+  await button(page, "Go").click();
+  await expect(page.getByRole("alert")).toContainText("out of memory");
+
+  await page.getByLabel("What to change").fill("slow");
+  await button(page, "Go").click();
+  await expect(page.getByText("The model is working…")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await button(page, "Cancel").click();
+  await expect(button(page, "Go")).toBeEnabled();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await page.getByLabel("What to change").fill("blue");
+  await button(page, "Go").click();
+  await expect(button(page, "Keep")).toBeVisible();
+  // It is not lost without a question.
+  await page.getByRole("link", { name: "New picture" }).click();
+  await page
+    .getByRole("dialog", { name: "Save the changes?" })
+    .getByRole("button", { name: "Cancel" })
+    .click();
+  await button(page, "Keep").click();
+  await expect(button(page, "Go")).toBeVisible();
+  expect(await sizeOf(page)).toBe("200x100");
+  expect(await pixel(page, 5, 5)).toEqual(BLUE);
+
+  // An upscaler needs no text and decides about the size.
+  await page.getByRole("combobox", { name: "Model" }).selectOption("upscaler");
+  await page.getByLabel("What to change").fill("");
+  await button(page, "Go").click();
+  await button(page, "Keep").click();
+  await expect(button(page, "Go")).toBeVisible();
+  expect(await sizeOf(page)).toBe("8x8");
+});
+
+test("a new picture can begin with a description", async ({ page }) => {
+  await page.getByRole("link", { name: "Editor" }).click();
+  await button(page, "Create a picture").click();
+  const dialog = page.getByRole("dialog", { name: "Create a picture" });
+  await expect(dialog.getByRole("button", { name: "Create" })).toBeVisible();
+  await expect(dialog.getByLabel("Model")).toHaveCount(0);
+  await dialog.getByLabel("Description").fill("slow");
+  await dialog.getByRole("button", { name: "Generate" }).click();
+  await expect(dialog.getByText("The model is working…")).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+
+  await button(page, "Create a picture").click();
+  await dialog.getByLabel("Description").fill("fail");
+  await dialog.getByRole("button", { name: "Generate" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("out of memory");
+  await dialog.getByLabel("Description").fill("A blue sky above the sea");
+  await dialog.getByLabel("Size").selectOption("1216x832");
+  await dialog.getByRole("button", { name: "Generate" }).click();
+  await expect(page).toHaveURL(/\/editor\/\w+$/);
+  await expect(page).toHaveTitle("A blue sky above the sea");
+  expect(await sizeOf(page)).toBe("1216x832");
+  expect(await pixel(page, 600, 400)).toEqual(BLUE);
+  await expect(button(page, "Save")).toBeDisabled();
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
 
   test("fingers draw, and two of them zoom", async ({ page }) => {
     await button(page, "Conversations").click();
     await create(page);
-    for (const name of ["Move", "Adjust colors"]) {
+    for (const name of ["Move", "Change with a model", "Adjust colors"]) {
       await expect(tool(page, name)).toBeInViewport({ ratio: 1 });
     }
     await expect(button(page, "Send to chat")).toBeInViewport({ ratio: 1 });

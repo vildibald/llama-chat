@@ -108,9 +108,10 @@ mod tests {
         url
     }
 
+    /// The script of the page itself. The others are for workers.
     fn script() -> String {
         Files::iter()
-            .find(|path| path.starts_with("assets/") && path.ends_with(".js"))
+            .find(|path| path.starts_with("assets/index-") && path.ends_with(".js"))
             .expect("the web page is not built, run `make web`")
             .into_owned()
     }

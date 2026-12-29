@@ -1,5 +1,6 @@
 import { adjust, type Adjustment } from "./adjust.ts";
 import { toHex } from "./colors.ts";
+import { encode } from "./encode.ts";
 import { clip, type Point, type Rect, type Size } from "./geometry.ts";
 import { History } from "./history.ts";
 
@@ -156,13 +157,7 @@ export class Board {
   }
 
   async toBlob(type: "image/png" | "image/jpeg"): Promise<Blob> {
-    const blob = await new Promise<Blob | null>((resolve) =>
-      this.#picture.canvas.toBlob(resolve, type, 0.95),
-    );
-    if (!blob) {
-      throw new Error("the picture cannot be encoded");
-    }
-    return blob;
+    return encode(this.#picture.canvas, type);
   }
 
   isOpaque(): boolean {

@@ -2,9 +2,11 @@
   import Icon from "../Icon.svelte";
   import { readCode, toCode } from "./colors";
   import { hasTip, isShape, MAX_TIP, type Drawing } from "./drawing.svelte";
-  import { MAX_SIDE } from "./studio.svelte";
+  import ChangeOptions from "./ChangeOptions.svelte";
+  import { MAX_SIDE } from "./change.svelte";
+  import type { Studio } from "./studio.svelte";
 
-  let { drawing }: { drawing: Drawing } = $props();
+  let { drawing, studio }: { drawing: Drawing; studio: Studio } = $props();
 
   const { options } = $derived(drawing);
   const { tool } = $derived(options);
@@ -61,7 +63,7 @@
 </script>
 
 <!-- Small sizes need smaller steps, so the slider has the logarithm. -->
-{#snippet size(label: string, key: "size" | "line" | "textSize", most: number)}
+{#snippet size(label: string, key: "tip" | "line" | "textSize", most: number)}
   <label>
     <span>{label} <b>{options[key]} px</b></span>
     <input
@@ -132,8 +134,12 @@
   {:else if tool === "eraser"}
     {@render share("Opacity", "erasing", 0.01)}
   {/if}
-  {#if hasTip(tool)}
-    {@render size("Size", "size", MAX_TIP)}
+  {#if hasTip(tool) && !studio.change.blocks}
+    {@render size("Size", "tip", MAX_TIP)}
+  {/if}
+  {#if tool === "mark"}
+    <ChangeOptions {drawing} {studio} />
+  {:else if hasTip(tool)}
     {@render share("Soft edge", "softness", 0)}
   {/if}
   {#if tool === "blur"}

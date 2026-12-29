@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Change, Result } from "./change.svelte";
   import { hasTip, isShape, type Drawing } from "./drawing.svelte";
   import {
     fit,
@@ -11,7 +12,7 @@
     type View,
   } from "./geometry";
 
-  let { drawing }: { drawing: Drawing } = $props();
+  let { drawing, change }: { drawing: Drawing; change: Change } = $props();
 
   let screen = $state.raw<Size>({ width: 0, height: 0 });
   let view = $state.raw<View>({ x: 0, y: 0, scale: 1 });
@@ -23,7 +24,9 @@
 
   const pointers = new Map<number, Point>();
   const { options } = $derived(drawing);
-  const canPan = $derived(options.tool === "move" || isSpaceDown);
+  const canPan = $derived(
+    options.tool === "move" || isSpaceDown || change.working,
+  );
   /** How far from the corner of a crop a finger or a mouse still catches it. */
   const REACH = 14;
 
@@ -113,9 +116,17 @@
       isPanning = true;
     } else if (event.button === 1 || canPan) {
       isPanning = true;
+    } else if (change.result) {
+      compare(point);
     } else {
       drawing.down(toPicture(view, point), REACH / view.scale);
     }
+  }
+
+  /** Moves the line between before and after. */
+  function compare(point: Point): void {
+    const share = toPicture(view, point).x / drawing.size.width;
+    change.split = Math.min(1, Math.max(0, share));
   }
 
   function move(event: Pointer): void {
@@ -124,6 +135,10 @@
     hovered = event.pointerType === "touch" ? null : point;
     const before = pointers.get(event.pointerId);
     if (!before) {
+      return;
+    }
+    if (!isPanning && change.result) {
+      compare(point);
       return;
     }
     if (!isPanning) {
@@ -178,12 +193,14 @@
       ? "grabbing"
       : canPan
         ? "grab"
-        : hasTip(options.tool)
-          ? "none"
-          : isShape(options.tool) ||
-              ["picker", "crop", "text"].includes(options.tool)
-            ? "crosshair"
-            : "default",
+        : change.result
+          ? "ew-resize"
+          : hasTip(options.tool)
+            ? "none"
+            : isShape(options.tool) ||
+                ["picker", "crop", "text"].includes(options.tool)
+              ? "crosshair"
+              : "default",
   );
 </script>
 
@@ -196,6 +213,23 @@
   }}
   onblur={() => (isSpaceDown = false)}
 />
+
+{#snippet after({ canvas, rect, replaces }: Result)}
+  <div
+    class={{ after: true, whole: replaces }}
+    style:clip-path="inset(0 0 0 {change.split * 100}%)"
+  >
+    <div
+      class="picture"
+      style:left="{(rect.x / drawing.size.width) * 100}%"
+      style:top="{(rect.y / drawing.size.height) * 100}%"
+      style:width="{(rect.width / drawing.size.width) * 100}%"
+      style:height="{(rect.height / drawing.size.height) * 100}%"
+      {@attach mount(canvas)}
+    ></div>
+  </div>
+  <div class="split" style:left="{change.split * 100}%"></div>
+{/snippet}
 
 {#snippet frame({ x, y, width, height }: Rect, kind: "crop" | "text")}
   <div
@@ -232,6 +266,15 @@
       style:filter={drawing.filter}
       {@attach mount(drawing.board.element)}
     ></div>
+    {#if options.tool === "mark" && drawing.mark && !change.result}
+      <div
+        class={{ picture: true, mark: true, working: change.working }}
+        {@attach mount(drawing.mark.element)}
+      ></div>
+    {/if}
+    {#if change.result}
+      {@render after(change.result)}
+    {/if}
     {#if drawing.crop}
       {@render frame(drawing.crop, "crop")}
     {/if}
@@ -239,11 +282,11 @@
       {@render frame(drawing.textRect, "text")}
     {/if}
   </div>
-  {#if hovered && hasTip(options.tool) && !canPan}
+  {#if hovered && hasTip(options.tool) && !canPan && !change.result}
     <div
       class="tip"
-      style:width="{options.size * view.scale}px"
-      style:height="{options.size * view.scale}px"
+      style:width="{options.tip * view.scale}px"
+      style:height="{options.tip * view.scale}px"
       style:transform="translate({hovered.x}px, {hovered.y}px) translate(-50%,
       -50%)"
     ></div>
@@ -282,6 +325,43 @@
 
   .pixels :global(canvas) {
     image-rendering: pixelated;
+  }
+
+  .mark,
+  .after,
+  .after .picture {
+    position: absolute;
+  }
+
+  .mark,
+  .after {
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .whole {
+    background: inherit;
+  }
+
+  .working {
+    animation: pulse 1.6s ease-in-out infinite alternate;
+  }
+
+  @keyframes pulse {
+    to {
+      opacity: 0.35;
+    }
+  }
+
+  .split {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    background: #fff;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 50%);
+    pointer-events: none;
   }
 
   .crop,

@@ -9,7 +9,7 @@ fn model(output: &[&str], capabilities: &Value) -> Value {
 
 #[test]
 fn knows_what_a_model_can_do() {
-    use Ability::{Chat, EditImage, MakeImage, MakeVideo, See};
+    use Ability::{Chat, EditImage, MakeImage, MakeVideo, Mask, See};
     let nothing = Value::Null;
     for (model, expected) in [
         (json!({"id": "old"}), &[Chat][..]),
@@ -24,6 +24,14 @@ fn knows_what_a_model_can_do() {
                 &["image"],
                 &json!({"image_generation": false, "image_edit": true}),
             ),
+            &[EditImage],
+        ),
+        (
+            model(&["image"], &json!({"image_edit": true, "mask": true})),
+            &[EditImage, Mask],
+        ),
+        (
+            model(&["image"], &json!({"image_edit": true, "mask": false})),
             &[EditImage],
         ),
         (model(&["video"], &nothing), &[MakeVideo]),

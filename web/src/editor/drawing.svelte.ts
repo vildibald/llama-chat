@@ -10,6 +10,8 @@ import {
   type Rect,
   type Size,
 } from "./geometry.ts";
+import { markedRect } from "./area.ts";
+import { Mark } from "./mark.ts";
 import {
   arrowHead,
   boundsOf,
@@ -21,6 +23,7 @@ import { Stroke } from "./strokes.ts";
 
 export type Tool =
   | "move"
+  | "mark"
   | "brush"
   | "eraser"
   | "blur"
@@ -35,7 +38,7 @@ const SHAPES: Tool[] = ["line", "arrow", "rectangle", "ellipse"];
 export const isShape = (tool: Tool): tool is ShapeKind => SHAPES.includes(tool);
 /** What is drawn with a round tip. */
 export const hasTip = (tool: Tool): boolean =>
-  ["brush", "eraser", "blur"].includes(tool);
+  ["mark", "brush", "eraser", "blur"].includes(tool);
 
 export const MAX_TIP = 600;
 const LINE_HEIGHT = 1.25;
@@ -49,6 +52,10 @@ export class Options {
   erasing = $state(1);
   /** The diameter of brush, eraser and blur. */
   size = $state(24);
+  /** The diameter for marking. */
+  marking = $state(64);
+  /** Marking takes away. */
+  removes = $state(false);
   softness = $state(0.2);
   /** How coarse the blur is, in pixels of the picture. */
   strength = $state(24);
@@ -56,11 +63,25 @@ export class Options {
   filled = $state(false);
   text = $state("");
   textSize = $state(64);
+
+  /** The size of the round tip. */
+  get tip(): number {
+    return this.tool === "mark" ? this.marking : this.size;
+  }
+
+  set tip(value: number) {
+    if (this.tool === "mark") {
+      this.marking = value;
+    } else {
+      this.size = value;
+    }
+  }
 }
 
 /** What the pointer is doing. */
 type Action =
   | { kind: "stroke"; stroke: Stroke; blur: Blur | null; rect: Rect | null }
+  | { kind: "mark"; mark: Mark; stroke: Stroke }
   | { kind: "shape"; from: Point; rect: Rect | null }
   | { kind: "text"; from: Point; before: Point }
   | { kind: "pick" }
@@ -82,6 +103,11 @@ export class Drawing {
   textAt = $state.raw<Point | null>(null);
   /** What the text touches. */
   textRect = $state.raw<Rect | null>(null);
+
+  /** What a model may change. */
+  mark = $state.raw<Mark | null>(null);
+  /** The rectangle around the mark. Null if nothing is marked. */
+  marked = $state.raw<Rect | null>(null);
 
   #action: Action | null = null;
 
@@ -123,7 +149,13 @@ export class Drawing {
   /** `reach` is how far from a corner still counts, in pixels of the picture. */
   down(point: Point, reach: number): void {
     const { tool, size, softness, strength, text } = this.options;
-    if (hasTip(tool)) {
+    if (tool === "mark") {
+      this.mark ??= new Mark(this.size);
+      const tip = { size: this.options.marking, softness: 0 };
+      const stroke = new Stroke(this.size, tip);
+      this.#action = { kind: "mark", mark: this.mark, stroke };
+      this.#drawMark([point]);
+    } else if (hasTip(tool)) {
       const { board } = this;
       this.#action = {
         kind: "stroke",
@@ -162,6 +194,8 @@ export class Drawing {
     }
     if (action.kind === "stroke") {
       this.#draw(points);
+    } else if (action.kind === "mark") {
+      this.#drawMark(points);
     } else if (action.kind === "shape") {
       this.#drawShape(action, to, straight);
     } else if (action.kind === "pick") {
@@ -198,6 +232,9 @@ export class Drawing {
         this.board.apply(action.rect, this.#opacity, erases);
         this.#noteChange();
       }
+    } else if (action?.kind === "mark") {
+      action.mark.add(action.stroke, this.options.removes);
+      this.marked = markedRect(action.mark.covered, this.size);
     }
   }
 
@@ -208,7 +245,40 @@ export class Drawing {
     if (action?.kind === "stroke" || action?.kind === "shape") {
       this.board.clear();
       this.board.show(this.board.all);
+    } else if (action?.kind === "mark") {
+      action.mark.show(this.board.all, null, false);
     }
+  }
+
+  clearMark(): void {
+    this.mark = null;
+    this.marked = null;
+  }
+
+  #drawMark(points: Point[]): void {
+    const action = this.#action;
+    if (action?.kind === "mark") {
+      const { mark, stroke } = action;
+      for (const point of points) {
+        const rect = stroke.add(point);
+        if (rect) {
+          mark.show(rect, stroke, this.options.removes);
+        }
+      }
+    }
+  }
+
+  /** Lays something over a part of the picture, or replaces all of it. */
+  place(source: HTMLCanvasElement, rect: Rect | null): void {
+    if (!rect) {
+      this.#redraw(source, (picture) => picture.drawImage(source, 0, 0));
+      return;
+    }
+    this.cancel();
+    this.discard();
+    this.board.draw((layer) => layer.drawImage(source, rect.x, rect.y));
+    this.board.apply(rect);
+    this.#noteChange();
   }
 
   get #opacity(): number {
@@ -433,6 +503,7 @@ export class Drawing {
     if (!isSame) {
       this.size = size;
       this.crop = this.crop && this.board.all;
+      this.clearMark();
     }
     this.canUndo = history.canUndo;
     this.canRedo = history.canRedo;

@@ -6,7 +6,7 @@ import {
 } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { MARKDOWN, PNG, WEBM } from "./answers.ts";
+import { GREEN, MARKDOWN, PNG, WEBM } from "./answers.ts";
 
 interface Part {
   type: string;
@@ -177,6 +177,7 @@ createServer((request, response) => {
         model("painter", "image", ["image_generation", "image_edit"]),
         model("upscaler", "image", ["image_edit"]),
         model("filmer", "video", ["video_generation"]),
+        model("masker", "image", ["image_edit", "mask"]),
       ];
       json(response, { data });
     } else if (path.startsWith("/v1/images/")) {
@@ -187,7 +188,12 @@ createServer((request, response) => {
       if (order["prompt"] === "slow") {
         return;
       }
-      const picture = { b64_json: PNG.toString("base64") };
+      if (order["prompt"] === "fail") {
+        json(response, { error: { message: "out of memory" } }, 400);
+        return;
+      }
+      const content = "mask" in order ? GREEN : PNG;
+      const picture = { b64_json: content.toString("base64") };
       const count = Number(order["n"] ?? 1);
       json(response, { data: Array.from({ length: count }, () => picture) });
     } else if (path === "/v1/videos") {

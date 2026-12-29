@@ -50,7 +50,7 @@ For the web page, with its session cookie.
 | Request | Meaning |
 |---|---|
 | `POST /api/conversations/{id}/messages` | With `media` or `pictures`, see [chat.md](chat.md#messages) |
-| `GET /api/models` | As in llama-lb, with `can` for each model: `chat`, `see`, `make_image`, `edit_image`, `make_video` |
+| `GET /api/models` | As in llama-lb, with `can` for each model: `chat`, `see`, `make_image`, `edit_image`, `mask`, `make_video`. `mask` only if `capabilities` in llama-lb says so |
 | `GET /api/videos/{id}` | `status` (`queued`, `running`, `done` or `failed`), `progress` in percent or null, `error`, `message`, and `file` when it is done |
 | `DELETE /api/videos/{id}` | Cancels a video |
 | `GET /api/files/{id}` | The content, also in parts (`Range`) |
