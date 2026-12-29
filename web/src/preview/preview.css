@@ -1,0 +1,24 @@
+body {
+  margin: 0;
+  background: var(--grid);
+  color: var(--ink);
+  font-family: system-ui, sans-serif;
+}
+
+/* Of docx-preview. */
+#preview .docx-wrapper {
+  padding: 1rem;
+  background: none;
+}
+
+.slides {
+  box-sizing: border-box;
+  height: 100dvh;
+  padding: 1rem;
+  overflow: auto;
+}
+
+.slides > div {
+  max-width: 60rem;
+  margin: 0 auto;
+}
