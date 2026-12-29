@@ -1,9 +1,11 @@
 <script lang="ts">
   import Attachments from "./Attachments.svelte";
+  import Commands from "./Commands.svelte";
   import Icon from "./Icon.svelte";
   import Skills from "./Skills.svelte";
   import Tools from "./Tools.svelte";
   import type { Chats } from "./chats.svelte";
+  import { commandsFor, matching, split, type Command } from "./commands";
   import type { Studio } from "./editor/studio.svelte";
   import { AMOUNTS, MODES, SIZES, modelsFor, type Mode } from "./models";
   import { ACCEPT } from "./pictures";
@@ -34,6 +36,20 @@
   /** The model of an old conversation can be gone. */
   const isKnown = $derived(models.includes(chat.currentModel));
 
+  const commands = $derived(
+    commandsFor(
+      modes.map(({ mode }) => mode),
+      chats.skills,
+    ),
+  );
+  let hasFocus = $state(false);
+  /** The user does not want the list for this text. */
+  let isDismissed = $state(false);
+  let active = $state(0);
+  const offered = $derived(
+    hasFocus && !isDismissed ? matching(commands, chat.draft) : [],
+  );
+
   // A phone would show its keyboard, which hides half of the conversation.
   $effect(() => {
     void chat;
@@ -44,9 +60,50 @@
 
   function press(event: KeyboardEvent): void {
     // While an input method composes a character, Enter only accepts it.
-    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    if (event.isComposing) {
+      return;
+    }
+    if (offered.length > 0 && pressInList(event)) {
+      event.preventDefault();
+    } else if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       submit();
+    }
+  }
+
+  /** Whether the key was for the list of commands. */
+  function pressInList({ key, shiftKey }: KeyboardEvent): boolean {
+    const chosen = offered[active];
+    if (key === "ArrowDown") {
+      active = (active + 1) % offered.length;
+    } else if (key === "ArrowUp") {
+      active = (active + offered.length - 1) % offered.length;
+    } else if (key === "Escape") {
+      isDismissed = true;
+    } else if (chosen && !shiftKey && (key === "Enter" || key === "Tab")) {
+      run(chosen, "");
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  function write(text: string): void {
+    active = 0;
+    isDismissed = false;
+    const found = split(commands, text);
+    if (found) {
+      run(found.command, found.rest);
+    } else {
+      chat.draft = text;
+    }
+  }
+
+  function run({ mode, skill }: Command, rest: string): void {
+    chat.draft = rest;
+    chat.mode = mode;
+    if (skill !== undefined && !chat.pinned.includes(skill)) {
+      void chat.pin(skill, true);
     }
   }
 
@@ -114,7 +171,9 @@
 
   const placeholder = $derived(
     {
-      chat: "Write a message",
+      chat: commands.length
+        ? "Write a message, or / for commands"
+        : "Write a message",
       image: chat.attachments.length
         ? "Describe the change"
         : "Describe the picture",
@@ -178,14 +237,29 @@
     {#if chat.attachments.length > 0}
       <Attachments {chat} {studio} />
     {/if}
+    {#if offered.length > 0}
+      <Commands
+        id="commands"
+        commands={offered}
+        {active}
+        onchoose={(command) => run(command, "")}
+      />
+    {/if}
     <textarea
       bind:this={input}
-      bind:value={chat.draft}
+      bind:value={() => chat.draft, write}
       onkeydown={press}
+      onfocus={() => (hasFocus = true)}
+      onblur={() => (hasFocus = false)}
       onpaste={paste}
       rows="1"
       {placeholder}
-      aria-label="Message"></textarea>
+      aria-label="Message"
+      aria-autocomplete="list"
+      aria-controls={offered.length > 0 ? "commands" : undefined}
+      aria-activedescendant={offered.length > 0
+        ? `commands-${active}`
+        : undefined}></textarea>
     {#if chat.obstacle}
       <p class="obstacle" role="status">{chat.obstacle}</p>
     {/if}

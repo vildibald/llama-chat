@@ -8,7 +8,7 @@ A skill is a folder with instructions for a kind of task, and often with the too
 
 The model decides by itself, and the chat shows the step as "Skill: xlsx". What it has loaded stays loaded in the conversation.
 
-In the menu **Skills** below the message, users can switch a skill on for a conversation. It is then loaded from the start, which helps with a model that does not find it by itself, and saves a step.
+In the menu **Skills** below the message, or with `/xlsx` at the beginning of it, users can switch a skill on for a conversation. It is then loaded from the start, which helps with a model that does not find it by itself, and saves a step.
 
 To do without skills, switch `skills` off in the menu **Tools**. The model then gets all tools at once.
 
@@ -57,6 +57,8 @@ It is that of [Agent Skills](https://agentskills.io/specification), so skills fr
 | `metadata.llama-chat-tools` | The [tools](tools.md) of the skill, separated by spaces |
 | Instructions | Markdown, up to 100 KB with everything above it |
 | Other files | Texts up to 100 KB each, and up to 200 files. Others are left out, and the log says so |
+
+A skill named `image` or `video` has no command, because these are for [media](media.md).
 
 If something is wrong, llama-chat does not start and says what. `chat-bff config check` finds the same. Unknown fields are only mentioned in the log. `allowed-tools` has no effect, because tools run without asking anyway.
 

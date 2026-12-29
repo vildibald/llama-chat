@@ -308,6 +308,78 @@ test("pins a skill", async ({ page }) => {
   await expect(answers(page).last()).toContainText("has skills__load");
 });
 
+test("commands choose what gets the message", async ({ page }) => {
+  const input = page.getByLabel("Message", { exact: true });
+  const commands = page.getByRole("listbox", { name: "Commands" });
+  const chosen = commands.getByRole("option", { selected: true });
+  const skills = page.getByRole("button", { name: /^Skills/ });
+  const mode = (name: string) => page.getByRole("radio", { name });
+  await input.pressSequentially("/");
+  // The other skills have no tools here.
+  await expect(commands.getByRole("option")).toContainText([
+    "/image",
+    "/video",
+    "/memo",
+  ]);
+  await expect(chosen).toContainText("/image");
+  await page.keyboard.press("ArrowUp");
+  await expect(chosen).toContainText("/memo");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(mode("Video")).toBeChecked();
+  await expect(input).toHaveValue("");
+  await expect(commands).toBeHidden();
+
+  // The skill counts for the first message already.
+  await input.fill("/memo tools");
+  await expect(input).toHaveValue("tools");
+  await expect(mode("Chat")).toBeChecked();
+  await expect(skills).toHaveAccessibleName("Skills, 1 on");
+  await page.keyboard.press("Enter");
+  await expect(answers(page)).toContainText("Memos are short.");
+
+  await input.pressSequentially("/image A cat");
+  await expect(input).toHaveValue("A cat");
+  await page.keyboard.press("Enter");
+  await expect(answers(page).last().getByRole("img")).toHaveCount(1);
+
+  await input.pressSequentially("/i");
+  await expect(commands).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(commands).toBeHidden();
+  await expect(input).toHaveValue("/i");
+  await mode("Chat").check();
+  await say(page, "/etc/hosts is a file");
+  await expect(answers(page).last()).toContainText("/etc/hosts is a file");
+});
+
+test("a message waits for its skill", async ({ page }) => {
+  await say(page, "tools");
+  await expect(answers(page)).not.toContainText("Memos are short.");
+  const sent: string[] = [];
+  let works = false;
+  await page.route("**/api/conversations/*", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    sent.push("skill");
+    await (works ? route.continue() : route.abort());
+  });
+  page.on("request", (request) => {
+    if (request.url().endsWith("/messages")) {
+      sent.push("message");
+    }
+  });
+  const input = page.getByLabel("Message", { exact: true });
+  await say(page, "/memo tools");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(input).toHaveValue("tools");
+  expect(sent).toEqual(["skill"]);
+  works = true;
+  await say(page, "/memo tools");
+  await expect(answers(page).last()).toContainText("Memos are short.");
+  expect(sent).toEqual(["skill", "skill", "message"]);
+});
+
 test("a lost session leads to the login", async ({ page, context }) => {
   await say(page, "Hi");
   await expect(answers(page)).toContainText("Hi");
@@ -324,6 +396,20 @@ test("a conversation that does not exist", async ({ page }) => {
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
+
+  test("a tap chooses a command", async ({ page }) => {
+    const input = page.getByLabel("Message", { exact: true });
+    await input.tap();
+    await input.pressSequentially("/");
+    const command = page.getByRole("option", { name: "/memo" });
+    await expect(command).toBeInViewport({ ratio: 1 });
+    await command.tap();
+    await expect(input).toHaveValue("");
+    await expect(input).toBeFocused();
+    await expect(
+      page.getByRole("button", { name: "Skills, 1 on" }),
+    ).toBeVisible();
+  });
 
   test("the list lies over the conversation", async ({ page }) => {
     // A title and code that are wider than the screen.

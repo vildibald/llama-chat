@@ -2,6 +2,17 @@
 
 `POST /api/conversations/{id}/messages` sends a message to the model of the conversation and streams the answer. When the model calls tools, llama-chat runs them and asks the model again, until it answers. The browser has no part in that. The tools come from MCP servers, see [tools.md](tools.md).
 
+## Commands
+
+A message can begin with a command. After `/`, the page shows those that are available.
+
+| Command | Meaning |
+|---|---|
+| `/image`, `/video` | Sends the message to a model for [images or videos](media.md), like the buttons above it |
+| `/xlsx`, `/docx`, `/pptx`, and all other [skills](skills.md) | Switches the skill on for the conversation, like the menu **Skills** |
+
+The page takes the command out of the text, so the server and the model do not see it. Anything else that begins with `/` is normal text.
+
 ## Messages
 
 The body is `{"text": "…"}`, and optionally:

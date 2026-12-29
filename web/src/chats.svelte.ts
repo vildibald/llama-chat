@@ -50,6 +50,8 @@ export class Chat {
   mode = $state<Mode>("chat");
 
   #controller: AbortController | null = null;
+  /** Whether it worked, while a skill is being switched on or off. */
+  #pinning: Promise<boolean> | null = null;
   readonly #chats: Chats;
 
   constructor(chats: Chats) {
@@ -251,11 +253,26 @@ export class Chat {
     if (this.id === null) {
       return;
     }
+    const pinning = this.#savePins(this.id, before, after);
+    this.#pinning = pinning;
+    await pinning;
+    if (this.#pinning === pinning) {
+      this.#pinning = null;
+    }
+  }
+
+  async #savePins(
+    id: string,
+    before: string[],
+    skills: string[],
+  ): Promise<boolean> {
     try {
-      await api.changeConversation(this.id, { skills: after });
+      await api.changeConversation(id, { skills });
+      return true;
     } catch (error) {
       this.pinned = before;
       this.fail(error);
+      return false;
     }
   }
 
@@ -275,6 +292,10 @@ export class Chat {
     try {
       const id = this.id ?? (await this.#create());
       this.#chats.running.set(id, this);
+      // The skill is for this message already.
+      if ((await this.#pinning) === false) {
+        return false;
+      }
       const events = await api.ask(id, question, controller.signal);
       isSent = true;
       await this.#receive(events);
