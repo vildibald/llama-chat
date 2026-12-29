@@ -2,11 +2,26 @@
   import Composer from "./Composer.svelte";
   import Icon from "./Icon.svelte";
   import Message from "./Message.svelte";
+  import { getFile } from "./api";
   import type { Chats } from "./chats.svelte";
+  import type { Studio } from "./editor/studio.svelte";
+  import type { PictureActions } from "./items";
 
-  let { chats, onmenu }: { chats: Chats; onmenu: () => void } = $props();
+  interface Props {
+    chats: Chats;
+    studio: Studio;
+    onmenu: () => void;
+  }
+
+  let { chats, studio, onmenu }: Props = $props();
   const chat = $derived(chats.open);
   const last = $derived(chat.entries.at(-1));
+
+  const actions: PictureActions = {
+    use: (file) => chat.use(file),
+    edit: (file) =>
+      void studio.edit(() => getFile(file.id), file.name, { chat }),
+  };
 
   let scroller = $state<HTMLElement>();
   /** Whether the user is at the end, and wants to see new text. */
@@ -98,7 +113,7 @@
         <Message
           {entry}
           answering={chat.answering && entry === last}
-          onuse={(file) => chat.use(file)}
+          {actions}
           onagain={entry === last && !chat.answering && !chat.problem
             ? () => chat.again()
             : undefined}
@@ -127,7 +142,7 @@
       {/if}
     </div>
   </div>
-  <Composer {chats} onsend={send} />
+  <Composer {chats} {studio} onsend={send} />
 </main>
 
 <style>

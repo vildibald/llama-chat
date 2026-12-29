@@ -1,8 +1,7 @@
 <script lang="ts">
   import Files from "./Files.svelte";
   import ToolCall from "./ToolCall.svelte";
-  import type { FileInfo } from "./events";
-  import { answerText, type Entry } from "./items";
+  import { answerText, type Entry, type PictureActions } from "./items";
   import { copyCode } from "./copy";
   import { render } from "./markdown";
 
@@ -11,11 +10,10 @@
     answering: boolean;
     /** Only for the last answer. */
     onagain?: (() => void) | undefined;
-    /** Attaches a picture to the next message. */
-    onuse: (file: FileInfo) => void;
+    actions: PictureActions;
   }
 
-  let { entry, answering, onagain, onuse }: Props = $props();
+  let { entry, answering, onagain, actions }: Props = $props();
   let copied = $state(false);
   /** Text comes bit by bit, which shows that something happens. */
   const isDone = $derived(
@@ -40,7 +38,8 @@
           <div>
             <img src={url} alt={name} />
             {#if file}
-              <button onclick={() => onuse(file)}>Use</button>
+              <button onclick={() => actions.use(file)}>Use</button>
+              <button onclick={() => actions.edit(file)}>Edit</button>
             {/if}
           </div>
         {/each}
@@ -64,9 +63,9 @@
           <div class="reasoning">{part.text}</div>
         </details>
       {:else if part.kind === "media"}
-        <Files files={part.files} videos={part.videos} {onuse} />
+        <Files files={part.files} videos={part.videos} {actions} />
       {:else}
-        <ToolCall {part} {onuse} />
+        <ToolCall {part} {actions} />
       {/if}
     {/each}
     {#if answering && !isDone}

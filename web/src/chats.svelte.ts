@@ -13,6 +13,7 @@ import {
   type Model,
 } from "./models";
 import { prepare, release, type Attachment } from "./pictures";
+import { route } from "./route.svelte";
 
 const LAST_MODEL = "llama-chat-model";
 const LAST_CHOICE = "llama-chat-media";
@@ -470,8 +471,13 @@ export class Chats {
   }
 
   go(id: string | null): void {
-    history.pushState(null, "", id === null ? "/" : `/c/${id}`);
-    this.show(location.pathname);
+    route.go(id === null ? "/" : `/c/${id}`);
+    this.show(route.path);
+  }
+
+  /** The address of the open conversation. */
+  get path(): string {
+    return this.open.id === null ? "/" : `/c/${this.open.id}`;
   }
 
   async rename(id: string, title: string): Promise<void> {
@@ -494,6 +500,10 @@ export class Chats {
     }
     this.list = this.list.filter((chat) => chat.id !== id);
     if (this.open.id === id) {
+      if (route.isEditor) {
+        this.show("/");
+        return;
+      }
       this.go(null);
     }
   }
@@ -506,8 +516,8 @@ export class Chats {
 
   created(chat: Chat, summary: Summary): void {
     this.list.unshift(summary);
-    if (this.open === chat) {
-      history.replaceState(null, "", `/c/${summary.id}`);
+    if (this.open === chat && !route.isEditor) {
+      route.replace(`/c/${summary.id}`);
     }
   }
 

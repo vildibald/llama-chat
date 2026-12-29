@@ -3,6 +3,7 @@
 mod announcements;
 mod conversations;
 mod files;
+mod pictures;
 mod videos;
 
 use std::{
@@ -21,6 +22,7 @@ use sqlx::{
 pub use announcements::{Announcement, Draft};
 pub use conversations::{Change, Conversation, Cursor};
 pub use files::FileInfo;
+pub use pictures::{Deleted, Picture, Version};
 pub use videos::{Unfinished, Video};
 
 #[derive(Debug, Clone)]

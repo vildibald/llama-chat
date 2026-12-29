@@ -4,15 +4,16 @@
   import Video from "./Video.svelte";
   import { fileUrl } from "./api";
   import type { FileInfo } from "./events";
+  import type { PictureActions } from "./items";
 
   interface Props {
     files: FileInfo[];
     /** The ids of videos. */
     videos: string[];
-    onuse: (file: FileInfo) => void;
+    actions: PictureActions;
   }
 
-  let { files, videos, onuse }: Props = $props();
+  let { files, videos, actions }: Props = $props();
 
   /** All others are only for downloads, see files.rs. */
   const shown = ["image/png", "image/jpeg", "image/webp", "image/gif"];
@@ -35,7 +36,10 @@
   <div class={{ pictures: true, several: pictures.length > 1 }}>
     {#each pictures as file (file.id)}
       <!-- Models do not take GIFs. -->
-      <Picture {file} onuse={file.mime === "image/gif" ? undefined : onuse} />
+      <Picture
+        {file}
+        actions={file.mime === "image/gif" ? undefined : actions}
+      />
     {/each}
   </div>
 {/if}

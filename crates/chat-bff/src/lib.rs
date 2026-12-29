@@ -18,6 +18,7 @@ mod mcp;
 mod media;
 mod models;
 mod oidc;
+mod pictures;
 pub mod server;
 mod skills;
 mod sse;

@@ -167,7 +167,7 @@ async fn delete(
     }
 }
 
-fn check_title(title: &str) -> Result<&str, Failure> {
+pub fn check_title(title: &str) -> Result<&str, Failure> {
     let title = title.trim();
     let is_valid = !title.is_empty() && title.chars().count() <= MAX_TITLE_CHARS;
     is_valid.then_some(title).ok_or(Failure::BadRequest)

@@ -22,6 +22,7 @@ With Docker Compose, next to a running llama-lb: see [Deployment](docs/deploymen
 - [Conversations](docs/conversations.md)
 - [Answers of the model](docs/chat.md)
 - [Images and videos](docs/media.md)
+- [Picture editor](docs/editor.md)
 - [Tools from MCP servers](docs/tools.md)
 - [Office documents](docs/documents.md)
 - [Skills](docs/skills.md)

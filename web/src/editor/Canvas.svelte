@@ -1,0 +1,355 @@
+<script lang="ts">
+  import { hasTip, isShape, type Drawing } from "./drawing.svelte";
+  import {
+    fit,
+    pinch,
+    toPicture,
+    zoom,
+    type Point,
+    type Rect,
+    type Size,
+    type View,
+  } from "./geometry";
+
+  let { drawing }: { drawing: Drawing } = $props();
+
+  let screen = $state.raw<Size>({ width: 0, height: 0 });
+  let view = $state.raw<View>({ x: 0, y: 0, scale: 1 });
+  /** Whether the whole picture is shown, also after the window changes. */
+  let isFitted = $state(true);
+  let hovered = $state.raw<Point | null>(null);
+  let isSpaceDown = $state(false);
+  let isPanning = $state(false);
+
+  const pointers = new Map<number, Point>();
+  const { options } = $derived(drawing);
+  const canPan = $derived(options.tool === "move" || isSpaceDown);
+  /** How far from the corner of a crop a finger or a mouse still catches it. */
+  const REACH = 14;
+
+  export function zoomBy(factor: number): void {
+    isFitted = false;
+    const middle = { x: screen.width / 2, y: screen.height / 2 };
+    view = zoom(view, factor, middle);
+  }
+
+  export function showAll(): void {
+    isFitted = true;
+  }
+
+  export function percent(): number {
+    return Math.round(view.scale * 100);
+  }
+
+  $effect(() => {
+    if (isFitted && screen.width > 0) {
+      view = fit(drawing.size, screen);
+    }
+  });
+
+  // Another picture begins as a whole.
+  $effect(() => {
+    void drawing;
+    isFitted = true;
+  });
+
+  function measure(node: HTMLElement): () => void {
+    const observer = new ResizeObserver(() => {
+      screen = { width: node.clientWidth, height: node.clientHeight };
+    });
+    observer.observe(node);
+    // Not passive, because the page must not scroll or zoom itself.
+    node.addEventListener("wheel", turn, { passive: false });
+    return () => {
+      observer.disconnect();
+      node.removeEventListener("wheel", turn);
+    };
+  }
+
+  const mount =
+    (element: HTMLCanvasElement) =>
+    (node: HTMLElement): void =>
+      node.replaceChildren(element);
+
+  function at(event: MouseEvent, node: Element): Point {
+    const box = node.getBoundingClientRect();
+    return { x: event.clientX - box.x, y: event.clientY - box.y };
+  }
+
+  function turn(event: WheelEvent): void {
+    event.preventDefault();
+    isFitted = false;
+    // Some browsers count lines.
+    const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 20 : 1;
+    if (event.ctrlKey || event.metaKey) {
+      const point = at(event, event.currentTarget as Element);
+      view = zoom(view, Math.exp(-event.deltaY * unit * 0.004), point);
+    } else {
+      const [dx, dy] = event.shiftKey
+        ? [event.deltaY, event.deltaX]
+        : [event.deltaX, event.deltaY];
+      view = { ...view, x: view.x - dx * unit, y: view.y - dy * unit };
+    }
+  }
+
+  type Pointer = PointerEvent & { currentTarget: HTMLElement };
+
+  function down(event: Pointer): void {
+    // Not the right button.
+    if (event.button > 1) {
+      return;
+    }
+    event.preventDefault();
+    // Otherwise a text field keeps the keys.
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const point = at(event, event.currentTarget);
+    pointers.set(event.pointerId, point);
+    if (pointers.size > 1) {
+      // The first finger was not meant to draw.
+      drawing.cancel();
+      isPanning = true;
+    } else if (event.button === 1 || canPan) {
+      isPanning = true;
+    } else {
+      drawing.down(toPicture(view, point), REACH / view.scale);
+    }
+  }
+
+  function move(event: Pointer): void {
+    const node = event.currentTarget;
+    const point = at(event, node);
+    hovered = event.pointerType === "touch" ? null : point;
+    const before = pointers.get(event.pointerId);
+    if (!before) {
+      return;
+    }
+    if (!isPanning) {
+      // The browser reports only some of the points at once.
+      const all = event.getCoalescedEvents();
+      const points = (all.length > 0 ? all : [event]).map((part) =>
+        toPicture(view, at(part, node)),
+      );
+      drawing.move(points, event.shiftKey);
+      return;
+    }
+    isFitted = false;
+    const other = [...pointers].find(([id]) => id !== event.pointerId)?.[1];
+    view = other
+      ? pinch(view, [before, other], [point, other])
+      : {
+          ...view,
+          x: view.x + point.x - before.x,
+          y: view.y + point.y - before.y,
+        };
+    pointers.set(event.pointerId, point);
+  }
+
+  function up(event: Pointer): void {
+    if (!pointers.delete(event.pointerId)) {
+      return;
+    }
+    if (!isPanning) {
+      if (event.type === "pointerup") {
+        drawing.up();
+      } else {
+        drawing.cancel();
+      }
+    } else if (pointers.size === 0) {
+      isPanning = false;
+    }
+  }
+
+  const isTyping = (event: KeyboardEvent): boolean =>
+    event.target instanceof Element &&
+    event.target.matches("input, textarea, select, button, a");
+
+  function press(event: KeyboardEvent): void {
+    if (event.key === " " && !isTyping(event)) {
+      event.preventDefault();
+      isSpaceDown = true;
+    }
+  }
+
+  const cursor = $derived(
+    isPanning
+      ? "grabbing"
+      : canPan
+        ? "grab"
+        : hasTip(options.tool)
+          ? "none"
+          : isShape(options.tool) ||
+              ["picker", "crop", "text"].includes(options.tool)
+            ? "crosshair"
+            : "default",
+  );
+</script>
+
+<svelte:window
+  onkeydown={press}
+  onkeyup={(event) => {
+    if (event.key === " ") {
+      isSpaceDown = false;
+    }
+  }}
+  onblur={() => (isSpaceDown = false)}
+/>
+
+{#snippet frame({ x, y, width, height }: Rect, kind: "crop" | "text")}
+  <div
+    class={kind}
+    style:left="{x * view.scale}px"
+    style:top="{y * view.scale}px"
+    style:width="{width * view.scale}px"
+    style:height="{height * view.scale}px"
+  >
+    {#if kind === "crop"}<i></i><i></i><i></i><i></i>{/if}
+  </div>
+{/snippet}
+
+<div
+  class="screen"
+  role="application"
+  aria-label="Picture"
+  style:cursor
+  {@attach measure}
+  onpointerdown={down}
+  onpointermove={move}
+  onpointerup={up}
+  onpointercancel={up}
+  onpointerleave={() => (hovered = null)}
+>
+  <div
+    class={{ sheet: true, pixels: view.scale >= 3 }}
+    style:width="{drawing.size.width * view.scale}px"
+    style:height="{drawing.size.height * view.scale}px"
+    style:transform="translate({view.x}px, {view.y}px)"
+  >
+    <div
+      class="picture"
+      style:filter={drawing.filter}
+      {@attach mount(drawing.board.element)}
+    ></div>
+    {#if drawing.crop}
+      {@render frame(drawing.crop, "crop")}
+    {/if}
+    {#if drawing.textRect}
+      {@render frame(drawing.textRect, "text")}
+    {/if}
+  </div>
+  {#if hovered && hasTip(options.tool) && !canPan}
+    <div
+      class="tip"
+      style:width="{options.size * view.scale}px"
+      style:height="{options.size * view.scale}px"
+      style:transform="translate({hovered.x}px, {hovered.y}px) translate(-50%,
+      -50%)"
+    ></div>
+  {/if}
+</div>
+
+<style>
+  .screen {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--plane);
+    /* The fingers draw. */
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .sheet {
+    position: absolute;
+    top: 0;
+    left: 0;
+    /* Shows where the picture is transparent. */
+    background: repeating-conic-gradient(#c8c8c8 0 25%, #f4f4f4 0 50%) 0 0 /
+      16px 16px;
+    box-shadow: 0 0 0 1px var(--axis);
+  }
+
+  .picture,
+  .picture :global(canvas) {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .pixels :global(canvas) {
+    image-rendering: pixelated;
+  }
+
+  .crop,
+  .text,
+  .tip {
+    position: absolute;
+    pointer-events: none;
+  }
+
+  .crop {
+    outline: 1px solid #fff;
+    /* Darkens what will be cut off, but nothing outside of the canvas. */
+    box-shadow: 0 0 0 200vmax rgb(0 0 0 / 50%);
+  }
+
+  .sheet:has(.crop) {
+    overflow: clip;
+  }
+
+  .crop i {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    border: 3px solid #fff;
+    filter: drop-shadow(0 0 1px #000);
+  }
+
+  .crop i:nth-child(1) {
+    top: 0;
+    left: 0;
+    border-right: 0;
+    border-bottom: 0;
+  }
+
+  .crop i:nth-child(2) {
+    top: 0;
+    right: 0;
+    border-bottom: 0;
+    border-left: 0;
+  }
+
+  .crop i:nth-child(3) {
+    bottom: 0;
+    left: 0;
+    border-top: 0;
+    border-right: 0;
+  }
+
+  .crop i:nth-child(4) {
+    right: 0;
+    bottom: 0;
+    border-top: 0;
+    border-left: 0;
+  }
+
+  .text {
+    border: 1px dashed #fff;
+    outline: 1px dashed #000;
+  }
+
+  .tip {
+    top: 0;
+    left: 0;
+    min-width: 3px;
+    min-height: 3px;
+    border: 1px solid #fff;
+    border-radius: 50%;
+    /* Visible on any color. */
+    mix-blend-mode: difference;
+  }
+</style>

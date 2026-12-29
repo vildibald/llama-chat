@@ -4,15 +4,17 @@
   import Skills from "./Skills.svelte";
   import Tools from "./Tools.svelte";
   import type { Chats } from "./chats.svelte";
+  import type { Studio } from "./editor/studio.svelte";
   import { AMOUNTS, MODES, SIZES, modelsFor, type Mode } from "./models";
   import { ACCEPT } from "./pictures";
 
   interface Props {
     chats: Chats;
+    studio: Studio;
     onsend: () => void;
   }
 
-  let { chats, onsend }: Props = $props();
+  let { chats, studio, onsend }: Props = $props();
   const chat = $derived(chats.open);
   /** Only what the user has models for. */
   const modes = $derived(
@@ -174,7 +176,7 @@
       </div>
     {/if}
     {#if chat.attachments.length > 0}
-      <Attachments {chat} />
+      <Attachments {chat} {studio} />
     {/if}
     <textarea
       bind:this={input}

@@ -1,10 +1,13 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import SidebarList from "./SidebarList.svelte";
   import type { Chats } from "./chats.svelte";
-  import type { Summary } from "./events";
+  import type { Studio } from "./editor/studio.svelte";
+  import { route } from "./route.svelte";
 
   interface Props {
     chats: Chats;
+    studio: Studio;
     username: string;
     /** Whether it lies over the conversation on a small screen. */
     open: boolean;
@@ -15,58 +18,22 @@
 
   let {
     chats,
+    studio,
     username,
     open = $bindable(),
     onlogout,
     onannounce,
   }: Props = $props();
-  let renaming = $state<string | null>(null);
-  let title = $state("");
-  let deleting = $state<Summary | null>(null);
-  let dialog = $state<HTMLDialogElement>();
 
-  const name = (chat: Summary): string => chat.title || "New chat";
-
-  function go(event: MouseEvent, id: string | null): void {
+  /** What is open stays as it is, with what is not sent or saved yet. */
+  function go(event: MouseEvent, to: () => void): void {
     // Lets the browser open other tabs and windows.
     if (event.ctrlKey || event.metaKey || event.shiftKey) {
       return;
     }
     event.preventDefault();
-    chats.go(id);
+    to();
     open = false;
-  }
-
-  function rename(chat: Summary): void {
-    renaming = chat.id;
-    title = chat.title;
-  }
-
-  function saveTitle(): void {
-    const id = renaming;
-    renaming = null;
-    const text = title.trim();
-    const before = chats.list.find((chat) => chat.id === id)?.title;
-    if (id !== null && text && text !== before) {
-      void chats.rename(id, text);
-    }
-  }
-
-  function askToDelete(chat: Summary): void {
-    deleting = chat;
-    dialog?.showModal();
-  }
-
-  function remove(): void {
-    if (deleting) {
-      void chats.remove(deleting.id);
-    }
-    dialog?.close();
-  }
-
-  function focus(input: HTMLInputElement): void {
-    input.focus();
-    input.select();
   }
 </script>
 
@@ -86,11 +53,28 @@
   ></button>
 {/if}
 
-<nav class={{ open }} aria-label="Conversations">
+<nav
+  class={{ open }}
+  aria-label={route.isEditor ? "Pictures" : "Conversations"}
+>
   <div class="top">
-    <a class="new" href="/" onclick={(event) => go(event, null)}>
-      <Icon name="plus" /> New chat
-    </a>
+    {#if route.isEditor}
+      <a
+        class="new"
+        href="/editor"
+        onclick={(event) => go(event, () => studio.go(null))}
+      >
+        <Icon name="plus" /> New picture
+      </a>
+    {:else}
+      <a
+        class="new"
+        href="/"
+        onclick={(event) => go(event, () => chats.go(null))}
+      >
+        <Icon name="plus" /> New chat
+      </a>
+    {/if}
     <button
       class="icon close"
       aria-label="Close"
@@ -99,62 +83,61 @@
       <Icon name="close" />
     </button>
   </div>
-  {#if chats.problem}
-    <p role="alert">{chats.problem}</p>
-  {/if}
-  <ul>
-    {#each chats.list as chat (chat.id)}
-      <li class={{ current: chat.id === chats.open.id }}>
-        {#if renaming === chat.id}
-          <input
-            {@attach focus}
-            bind:value={title}
-            aria-label="Title"
-            maxlength="200"
-            onblur={saveTitle}
-            onkeydown={(event) => {
-              if (event.key === "Enter") {
-                saveTitle();
-              } else if (event.key === "Escape") {
-                renaming = null;
-              }
-            }}
-          />
-        {:else}
-          <a
-            href="/c/{chat.id}"
-            title={name(chat)}
-            aria-current={chat.id === chats.open.id ? "page" : undefined}
-            onclick={(event) => go(event, chat.id)}
-          >
-            {name(chat)}
-          </a>
-          {#if chats.running.has(chat.id)}
-            <span class="running" role="img" aria-label="Is being answered"
-            ></span>
-          {/if}
-          <span class="actions">
-            <button
-              class="icon"
-              aria-label="Rename {name(chat)}"
-              onclick={() => rename(chat)}
-            >
-              <Icon name="edit" />
-            </button>
-            <button
-              class="icon"
-              aria-label="Delete {name(chat)}"
-              onclick={() => askToDelete(chat)}
-            >
-              <Icon name="delete" />
-            </button>
-          </span>
-        {/if}
-      </li>
-    {/each}
-  </ul>
-  {#if chats.next !== null}
-    <button class="more" onclick={() => chats.more()}>Show more</button>
+  <div class="parts">
+    <a
+      href={chats.path}
+      aria-current={route.isEditor ? undefined : "true"}
+      onclick={(event) => go(event, () => route.go(chats.path))}
+    >
+      <Icon name="chats" /> Chats
+    </a>
+    <a
+      href={studio.path}
+      aria-current={route.isEditor ? "true" : undefined}
+      onclick={(event) => go(event, () => route.go(studio.path))}
+    >
+      <Icon name="editor" /> Editor
+    </a>
+  </div>
+  {#if route.isEditor}
+    <SidebarList
+      kind="picture"
+      entries={studio.list.map(({ id, name }) => ({
+        id,
+        name,
+        href: `/editor/${id}`,
+      }))}
+      current={studio.id}
+      onopen={(id) => {
+        studio.go(id);
+        open = false;
+      }}
+      onrename={(id, name) => studio.rename(id, name)}
+      ondelete={(id) => studio.remove(id)}
+    />
+  {:else}
+    {#if chats.problem}
+      <p role="alert">{chats.problem}</p>
+    {/if}
+    <SidebarList
+      kind="conversation"
+      entries={chats.list.map(({ id, title }) => ({
+        id,
+        name: title || "New chat",
+        href: `/c/${id}`,
+        busy: chats.running.has(id),
+      }))}
+      current={chats.open.id}
+      onopen={(id) => {
+        chats.go(id);
+        open = false;
+      }}
+      onrename={(id, title) => chats.rename(id, title)}
+      ondelete={(id) => chats.remove(id)}
+    />
+    {#if chats.next !== null}
+      <button class="more" onclick={() => chats.more()}>Show more</button>
+    {/if}
   {/if}
   <div class="bottom">
     <span class="user">{username}</span>
@@ -178,15 +161,6 @@
     </button>
   </div>
 </nav>
-
-<dialog bind:this={dialog} class="card" aria-labelledby="delete-title">
-  <h2 id="delete-title">Delete this conversation?</h2>
-  <p>“{deleting ? name(deleting) : ""}” will be gone for good.</p>
-  <div class="buttons">
-    <button onclick={() => dialog?.close()}>Cancel</button>
-    <button class="danger" onclick={remove}>Delete</button>
-  </div>
-</dialog>
 
 <style>
   nav {
@@ -222,81 +196,36 @@
     border-color: var(--ink-2);
   }
 
+  .parts {
+    display: flex;
+    gap: 0.25rem;
+  }
+
+  .parts a {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.3rem 0.5rem;
+    border-radius: 6px;
+    color: var(--ink-2);
+    font-size: 13px;
+    text-decoration: none;
+  }
+
+  .parts a:hover {
+    color: var(--ink);
+  }
+
+  .parts a[aria-current] {
+    background: var(--track);
+    color: var(--ink);
+  }
+
   .close,
   .shade {
     display: none;
-  }
-
-  ul {
-    flex: 1;
-    min-height: 0;
-    margin: 0;
-    padding: 0;
-    overflow-y: auto;
-    list-style: none;
-  }
-
-  li {
-    display: flex;
-    align-items: center;
-    border-radius: 6px;
-  }
-
-  li:hover,
-  li:focus-within {
-    background: var(--plane);
-  }
-
-  .current,
-  .current:hover {
-    background: var(--track);
-  }
-
-  li a {
-    flex: 1;
-    min-width: 0;
-    padding: 0.4rem 0.75rem;
-    overflow: hidden;
-    color: var(--ink);
-    text-decoration: none;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  li a:focus-visible {
-    outline-offset: -2px;
-  }
-
-  li input {
-    width: 100%;
-    padding: 0.35rem 0.7rem;
-  }
-
-  /* Takes no room from the title until it is needed. */
-  .actions {
-    display: none;
-  }
-
-  li:hover .actions,
-  li:focus-within .actions,
-  .current .actions {
-    display: flex;
-  }
-
-  .running {
-    flex: none;
-    width: 0.5rem;
-    height: 0.5rem;
-    margin: 0 0.5rem;
-    border-radius: 50%;
-    background: var(--accent);
-    animation: pulse 1.2s ease-in-out infinite alternate;
-  }
-
-  @keyframes pulse {
-    to {
-      opacity: 0.25;
-    }
   }
 
   .bottom {
@@ -310,36 +239,6 @@
     padding-left: 0.75rem;
     color: var(--ink-2);
     text-overflow: ellipsis;
-  }
-
-  dialog {
-    width: min(24rem, calc(100vw - 2rem));
-    color: var(--ink);
-  }
-
-  dialog::backdrop {
-    background: rgb(0 0 0 / 40%);
-  }
-
-  h2,
-  dialog p {
-    margin: 0 0 1rem;
-    overflow-wrap: anywhere;
-  }
-
-  h2 {
-    font-size: 17px;
-  }
-
-  .buttons {
-    display: flex;
-    justify-content: end;
-    gap: 0.5rem;
-  }
-
-  .danger {
-    border-color: var(--critical);
-    color: var(--critical);
   }
 
   @media (max-width: 48rem) {
@@ -378,10 +277,6 @@
   @media (prefers-reduced-motion: reduce) {
     nav {
       transition: none;
-    }
-
-    .running {
-      animation: none;
     }
   }
 </style>

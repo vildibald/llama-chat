@@ -4,11 +4,11 @@ import {
   type FileInfo,
   type Summary,
 } from "./events";
-import type { Item } from "./items";
+import { fileUrl, type Item } from "./items";
 import type { Model, Order } from "./models";
 import type { Schedule } from "./schedule";
 
-export { fileUrl } from "./items";
+export { fileUrl };
 
 /** An error answer of the server, with a code from `Failure` in auth.rs or `Problem` in chat.rs. */
 export class ApiError extends Error {
@@ -41,10 +41,10 @@ const texts: Record<string, string> = {
   "too-many-steps":
     "The model used its tools too often without an answer. Try again to let it go on.",
   stopped: "The server has stopped the answer.",
-  "too-large": "The pictures are too large together.",
+  "too-large": "This is too large. Pictures can have 20 MB together.",
   "storage-full":
-    "Your storage is full. Delete conversations with pictures, videos or files that you do not need any more.",
-  "not-a-picture": "Only PNG, JPEG and WebP pictures can be attached.",
+    "Your storage is full. Delete pictures of the editor, or conversations with pictures, videos or files, that you do not need any more.",
+  "not-a-picture": "Only PNG, JPEG and WebP pictures can be used.",
   // Of videos.
   cancelled: "The video was cancelled.",
   "video-lost": "The video was lost while it was being made. Try again.",
@@ -66,7 +66,7 @@ export function explainCode(code: string): string {
 
 interface Sent {
   method?: "POST" | "PUT" | "PATCH" | "DELETE";
-  /** Sent as JSON, unless it is a form. */
+  /** Sent as JSON, unless it is a form or a file. */
   body?: unknown;
   signal?: AbortSignal;
 }
@@ -78,15 +78,15 @@ async function request(path: string, sent: Sent = {}): Promise<Response> {
     // Other sites cannot send this, see `guard` in auth.rs.
     headers["X-Requested-With"] = "llama-chat";
   }
-  const isForm = body instanceof FormData;
-  // The browser writes the type of a form.
-  if (body !== undefined && !isForm) {
+  const isReady = body instanceof FormData || body instanceof Blob;
+  // The browser writes the type of a form and of a file.
+  if (body !== undefined && !isReady) {
     headers["Content-Type"] = "application/json";
   }
   const response = await fetch(path, {
     method: method ?? "GET",
     headers,
-    body: body === undefined ? null : isForm ? body : JSON.stringify(body),
+    body: body === undefined ? null : isReady ? body : JSON.stringify(body),
     signal: signal ?? null,
   });
   if (!response.ok) {
@@ -243,6 +243,83 @@ export async function saveAnnouncement(
 
 export async function deleteAnnouncement(id: number): Promise<void> {
   await request(`${ALL_ANNOUNCEMENTS}/${id}`, { method: "DELETE" });
+}
+
+/** A picture of the editor. */
+export interface PictureInfo {
+  id: string;
+  name: string;
+  updated_at: number;
+}
+
+export interface Version {
+  id: number;
+  created_at: number;
+  size: number;
+}
+
+const PICTURES = "/api/pictures";
+const pictureAt = (id: string): string =>
+  `${PICTURES}/${encodeURIComponent(id)}`;
+
+/** The last changed first. */
+export async function getPictures(): Promise<PictureInfo[]> {
+  const list = (await (await request(PICTURES)).json()) as {
+    items: PictureInfo[];
+  };
+  return list.items;
+}
+
+/** The oldest version comes first. */
+export async function getPicture(
+  id: string,
+): Promise<PictureInfo & { versions: Version[] }> {
+  const response = await request(pictureAt(id));
+  return (await response.json()) as PictureInfo & { versions: Version[] };
+}
+
+export async function addPicture(
+  name: string,
+  body: Blob,
+): Promise<PictureInfo> {
+  const path = `${PICTURES}?name=${encodeURIComponent(name)}`;
+  const response = await request(path, { method: "POST", body });
+  return (await response.json()) as PictureInfo;
+}
+
+export async function renamePicture(
+  id: string,
+  name: string,
+): Promise<PictureInfo> {
+  const sent: Sent = { method: "PATCH", body: { name } };
+  return (await (await request(pictureAt(id), sent)).json()) as PictureInfo;
+}
+
+export async function deletePicture(id: string): Promise<void> {
+  await request(pictureAt(id), { method: "DELETE" });
+}
+
+export async function addVersion(id: string, body: Blob): Promise<Version> {
+  const path = `${pictureAt(id)}/versions`;
+  const response = await request(path, { method: "POST", body });
+  return (await response.json()) as Version;
+}
+
+export async function getVersion(id: string, version: number): Promise<Blob> {
+  return (await request(`${pictureAt(id)}/versions/${version}`)).blob();
+}
+
+export async function deleteVersion(
+  id: string,
+  version: number,
+): Promise<void> {
+  const path = `${pictureAt(id)}/versions/${version}`;
+  await request(path, { method: "DELETE" });
+}
+
+/** The content of a file of a conversation. */
+export async function getFile(id: string): Promise<Blob> {
+  return (await request(fileUrl(id))).blob();
 }
 
 export interface Page {
