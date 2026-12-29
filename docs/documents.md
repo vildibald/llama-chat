@@ -12,6 +12,17 @@ The model gets these tools together with the [skills](skills.md) `xlsx`, `docx` 
 
 To change a file, tell the model what should be different. It makes a new one from the content in the conversation. The server cannot read files.
 
+## Preview
+
+**Preview** beside a file shows it in the chat. That works for `.docx`, `.xlsx` and `.pptx`, also from other MCP servers. The browser draws the file, so it can look different from Office:
+
+- **Fonts** that the computer does not have are replaced by similar ones, so lines and pages can break elsewhere.
+- **Results of formulas** are often not in the file. The preview calculates `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `COUNTA`, `ROUND`, `ABS`, `IF`, `IFERROR`, `AND`, `OR`, `NOT`, `SUMIF`, `COUNTIF`, and what consists of numbers and cells. With other functions, the cell shows the formula and not its result.
+- **Charts in workbooks** are not shown. Those on slides are.
+- Sheets are shown up to row 1,000 and column 100, and files up to 20 MB.
+
+The preview runs in a frame, see [Security](security.md#models-and-tools). If a reverse proxy adds `X-Frame-Options: DENY`, no preview appears. `SAMEORIGIN` is fine.
+
 ## Setup
 
 The [Compose file](deployment.md) of llama-chat starts it already. On its own:
@@ -43,7 +54,7 @@ Keep the name `docs`, which the built-in skills expect.
 
 ## Good to know
 
-- **Formulas have no stored results.** Excel and LibreOffice calculate them when the file opens. In the protected view of Excel, and in previews on phones or in mail, these cells are empty until editing is allowed.
+- **Formulas have no stored results.** Excel and LibreOffice calculate them when the file opens. In the protected view of Excel, and in previews on phones or in mail, these cells are empty until editing is allowed. The [preview](#preview) in the chat calculates the usual ones.
 - **The numbers come from the model.** The server checks the form and not whether they are right. Small models make mistakes in large tables.
 - **Nothing is stored,** and the server opens no connections. Formulas that load data from elsewhere or refer to other files are refused.
 

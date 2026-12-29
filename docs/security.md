@@ -40,6 +40,7 @@ A text that a model or a tool reads can contain instructions, and the model may 
 - **The addresses are not checked,** also not for private networks, because chat-docs is in one. Redirects to another server are not followed, so the configured headers stay with the configured server.
 - **Answers are shown as text.** HTML in them is not run, links cannot run scripts and open in a new tab, and pictures from other servers are not loaded, because that would tell them what is in the conversation. The content security policy of the page forbids both as well.
 - **Files** are shown only if they are pictures or videos in a few known formats. Everything else is a download. They come with a policy of their own that allows no scripts.
+- **Previews of documents** are drawn in a frame without an origin and with a policy of its own. A manipulated file can change its own preview or make it hang. It cannot read the chat or the session, and cannot load or send anything.
 - **Skills** are read at the start and only from the configured folder. The model can read their files, but no others, and nothing in them is run.
 - An answer can call tools 20 times, and results and files have [limits](tools.md).
 

@@ -13,7 +13,13 @@ use rust_embed::{Embed, EmbeddedFile};
 /// to send.
 const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'";
 
+/// The frame that draws documents. Nobody has checked them, and the libraries for them write their own
+/// styles. So it is a page without an origin: it has no session, cannot read the page around it, and
+/// cannot load or send anything but its own scripts.
+const PREVIEW_SECURITY_POLICY: &str = "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src blob: data:; font-src blob: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+
 const INDEX: &str = "index.html";
+const PREVIEW: &str = "preview.html";
 
 /// Missing files do not fail the build, so the backend compiles without Node.
 #[derive(Embed)]
@@ -69,13 +75,20 @@ fn file(path: &str, file: EmbeddedFile, headers: &HeaderMap) -> Response {
     } else {
         "no-cache"
     };
+    let policy = if path == PREVIEW {
+        PREVIEW_SECURITY_POLICY
+    } else {
+        CONTENT_SECURITY_POLICY
+    };
     let headers = [
         (header::CONTENT_TYPE, content_type(path)),
         (header::CACHE_CONTROL, caching),
         (header::ETAG, &tag),
-        (header::CONTENT_SECURITY_POLICY, CONTENT_SECURITY_POLICY),
+        (header::CONTENT_SECURITY_POLICY, policy),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::REFERRER_POLICY, "no-referrer"),
+        // The page without an origin loads scripts, too. Everybody can read these files.
+        (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
     ];
     if is_known {
         (StatusCode::NOT_MODIFIED, headers).into_response()
@@ -108,11 +121,14 @@ mod tests {
         url
     }
 
-    /// The script of the page itself. The others are for workers.
+    /// The script of the page itself. There are others, for workers and for previews.
     fn script() -> String {
+        let help = "the web page is not built, run `make web`";
+        let index = Files::get(INDEX).expect(help);
+        let index = std::str::from_utf8(&index.data).unwrap();
         Files::iter()
-            .find(|path| path.starts_with("assets/index-") && path.ends_with(".js"))
-            .expect("the web page is not built, run `make web`")
+            .find(|path| path.ends_with(".js") && index.contains(&format!("src=\"/{path}\"")))
+            .expect(help)
             .into_owned()
     }
 
@@ -137,6 +153,26 @@ mod tests {
                 .unwrap()
                 .contains("immutable")
         );
+    }
+
+    #[tokio::test]
+    async fn previews_are_shut_off() {
+        script();
+        let server = start().await;
+        let page = reqwest::get(format!("{server}/preview.html"))
+            .await
+            .unwrap();
+        assert_eq!(page.status(), 200);
+        let policy = page.headers()["content-security-policy"].to_str().unwrap();
+        let rules: Vec<_> = policy.split("; ").collect();
+        for rule in ["sandbox allow-scripts", "default-src 'none'"] {
+            assert!(rules.contains(&rule), "{policy}");
+        }
+        // With these, the page would get back what the sandbox takes from it.
+        for rule in ["allow-same-origin", "connect-src", "unsafe-eval"] {
+            assert!(!policy.contains(rule), "{policy}");
+        }
+        assert_eq!(page.headers()["access-control-allow-origin"], "*");
     }
 
     #[tokio::test]

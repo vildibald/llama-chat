@@ -5,7 +5,7 @@ import pptx
 from lxml import etree
 from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.chart import XL_CHART_TYPE, XL_LEGEND_POSITION
+from pptx.enum.chart import XL_CHART_TYPE, XL_LABEL_POSITION, XL_LEGEND_POSITION
 from pptx.enum.shapes import MSO_SHAPE, PP_PLACEHOLDER
 from pptx.enum.text import MSO_ANCHOR
 from pptx.opc.constants import RELATIONSHIP_TYPE
@@ -243,6 +243,8 @@ def add_chart(slide, source: ChartSlide) -> None:
         plot.has_data_labels = True
         plot.data_labels.show_percentage = True
         plot.data_labels.show_value = False
+        # White letters are only visible on the pie. Programs may put them beside it otherwise.
+        plot.data_labels.position = XL_LABEL_POSITION.CENTER
         plot.data_labels.font.size = Pt(14)
         plot.data_labels.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
 
