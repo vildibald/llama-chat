@@ -129,6 +129,30 @@ class ToolsTest(unittest.TestCase):
         self.assertRegex(xml, r'<c r="D2" s="\d+"><v>5</v>')
         self.assertRegex(xml, r'<c r="E2" s="\d+"><v>7</v>')
 
+    def test_formulas_do_not_belong_into_text_columns(self):
+        columns = [("a", "text"), ("b", "number")]
+        for cell in [
+            '=IF(D2>C2,"Yes","No")',
+            "=B2&C2",
+            "= -$B$2",
+            "='My sheet'!A1",
+            "=Prices!B2",
+            "=TODAY()",
+        ]:
+            with self.subTest(cell):
+                message = self.refused("xlsx", sheet(columns, [[cell, 1]]))
+                self.assertIn("row 1, column 'a'", message)
+                self.assertIn("the format number", message)
+                make("xlsx", sheet(columns, [["x", cell]]))
+        # Texts, and formulas that the user wants to read.
+        texts = ["=nie je vzorec", "=", "==>", "'=SUM(A1:A3)", "'quoted'"]
+        content = make("xlsx", sheet(columns, [[text, 1] for text in texts])).content
+        files = parts(content)
+        self.assertNotIn(b"<f>", files["xl/worksheets/sheet1.xml"])
+        shown = files["xl/sharedStrings.xml"].decode()
+        self.assertIn(">=SUM(A1:A3)<", shown)
+        self.assertIn(">'quoted'<", shown)
+
     def test_new_functions_get_their_prefix(self):
         content = make("xlsx", sheet([("a", "number")], [["=XLOOKUP(1,B1:B2,C1:C2)"]])).content
         self.assertIn(b"_xlfn.XLOOKUP", parts(content)["xl/worksheets/sheet1.xml"])

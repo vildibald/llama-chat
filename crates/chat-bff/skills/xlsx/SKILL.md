@@ -24,6 +24,7 @@ Make the workbook with the tool `docs__create_xlsx`. Do not write the table into
 
 - Whatever follows from other cells is a formula, so that it stays right when the user changes a number.
 - The header is row 1, so the first of your rows is row 2: the formula in your third row refers to row 4.
+- A column with formulas never has the format `text`. Use `number`, also if the results are texts: `=IF(C2>B2,"Yes","No")`.
 - Use English names, commas between arguments and a dot in numbers: `=IF(B2>10,B2*0.9,B2)`.
 - Do not write a row with sums yourself. Name the columns in `totals`.
 - To refer to another sheet: `=Prices!B2`, or `='Unit prices'!B2` if its name has spaces.

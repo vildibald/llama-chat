@@ -95,8 +95,8 @@ class Sheet(Strict):
         list[list[Cell]],
         Field(
             description="One cell for each column. Outside of text columns, a cell can be a "
-            'formula with English names and commas, such as "=B2*C2". The header is row 1, so the '
-            "first of these rows is row 2"
+            'formula with English names and commas, such as "=B2*C2". Its result can be a text, '
+            "too. The header is row 1, so the first of these rows is row 2"
         ),
     ]
     totals: Annotated[
@@ -134,6 +134,12 @@ class Sheet(Strict):
         return self
 
 
+# A function or a cell. Other texts can begin with = as well.
+CALCULATES = re.compile(
+    r"=[\s(+-]*(?:[A-Z][A-Z0-9.]*\(|(?:'[^']+'!|\w+!)?\$?[A-Z]{1,3}\$?\d)", re.I
+)
+
+
 def is_formula(kind: str, cell: Cell) -> bool:
     return kind != "text" and isinstance(cell, str) and cell.startswith("=")
 
@@ -147,7 +153,14 @@ def check_cell(kind: str, cell: Cell) -> Cell:
     if kind == "text":
         if isinstance(cell, str) and len(cell) > 32_767:
             raise ValueError("a cell holds at most 32767 characters")
-        return cell
+        if isinstance(cell, str) and CALCULATES.match(cell):
+            raise ValueError(
+                f"{cell!r} would not be calculated in a text column. Give a column with formulas "
+                "the format number, also if the results are texts. Only if the user wants to read "
+                "the formula itself, write ' before the ="
+            )
+        # As in Excel.
+        return cell[1:] if isinstance(cell, str) and cell.startswith("'=") else cell
     if kind == "date":
         try:
             if date.fromisoformat(cell).year < 1900:
