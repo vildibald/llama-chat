@@ -54,7 +54,11 @@ export class Studio {
 
   get changed(): boolean {
     // A result has taken time, so it does not just get lost.
-    return (this.drawing?.changed ?? false) || this.change.result !== null;
+    return (
+      (this.drawing?.changed ?? false) ||
+      (this.drawing?.hasTyped ?? false) ||
+      this.change.result !== null
+    );
   }
 
   /** The address of what is open. */

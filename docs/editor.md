@@ -21,7 +21,7 @@ Every button explains itself under the mouse, or when it has the focus of the ke
 | Blur | `U` | For faces, names and number plates |
 | Color picker | `I` | Takes the color and the opacity |
 | Line, arrow, rectangle, ellipse | `L`, `A`, `R`, `O` | Shift makes straight lines, squares and circles |
-| Text | `T` | Can be moved until it is placed |
+| Text | `T` | Typed on the picture, see [below](#texts) |
 | Crop | `C` | |
 | Resize and turn | `S` | Also flips |
 | Adjust colors | `J` | Brightness, contrast and saturation |
@@ -30,6 +30,24 @@ Every button explains itself under the mouse, or when it has the focus of the ke
 - **The blur** is made of the averages of large squares, whose size is the strength. Details that are smaller cannot be brought back from the result. Older versions still have them, and so does the picture in the conversation it came from.
 - Ctrl+Z undoes and Ctrl+Shift+Z does it again. How far back that goes depends on the size of the picture. Ctrl+S saves.
 - The wheel moves the picture, and zooms with Ctrl.
+
+## Texts
+
+| | |
+|---|---|
+| Click an empty place | Begins a text there. Enter makes a new line |
+| Click a text | Selects it. The panel shows its size, color and opacity, and changes them |
+| Click it again, or Enter | Changes the words |
+| Drag it, or the dot at its corner | Moves it, or changes the size of the letters |
+| Delete | Removes it |
+| Escape, or a click elsewhere | Ends typing |
+
+Texts lie above the picture and can be changed **as long as it is open**, also after saving, sending and a visit to the chats. After a reload, or when the picture is opened again, they are part of it.
+
+They move along when the picture is cropped, and grow or shrink with it. Some changes make them part of the picture before that, and undoing makes them texts again:
+
+- rotating, flipping, adjusting the colors, resizing without keeping the proportions, and a model that changes the whole picture: all texts,
+- drawing, erasing, blurring, and a model that changes a mark: the texts that are touched, and those below them. So a blurred name cannot be uncovered by moving it.
 
 ## Models
 

@@ -96,7 +96,7 @@
       name: "Text",
       icon: "text",
       key: "t",
-      hint: "Writes text on the picture, which can be moved until it is placed.",
+      hint: "Click into the picture and type. The text can be changed and moved until you close the picture.",
     },
     {
       tool: "crop",
@@ -174,6 +174,18 @@
     if (key === "escape") {
       drawing.cancel();
       drawing.discard();
+      drawing.deselect();
+    } else if (drawing.selected && (key === "delete" || key === "backspace")) {
+      event.preventDefault();
+      drawing.removeLabel();
+    } else if (
+      drawing.selected &&
+      key === "enter" &&
+      // Enter presses a button that has the focus.
+      !(event.target instanceof HTMLButtonElement)
+    ) {
+      event.preventDefault();
+      drawing.type();
     } else if ((key === "[" || key === "]") && hasTip(options.tool)) {
       const next = options.tip * (key === "]" ? 1.25 : 0.8);
       const step = key === "]" ? Math.ceil(next) : Math.floor(next);
@@ -225,7 +237,7 @@
           aria-label="Undo"
           data-hint="Takes back the last step."
           data-keys="Ctrl+Z"
-          disabled={!drawing.canUndo || change.blocks}
+          disabled={!(drawing.canUndo || drawing.hasTyped) || change.blocks}
           onclick={() => drawing.undo()}
         >
           <Icon name="undo" />
@@ -304,7 +316,7 @@
     <p class="note" role="status">{studio.note}</p>
   {/if}
   {#if drawing}
-    <div class="work">
+    <div class={{ work: true, typing: drawing.typing !== null }}>
       <div class="tools" role="toolbar" aria-label="Tools">
         {#each tools as { tool, name, icon, key, hint } (tool)}
           <button
@@ -506,6 +518,12 @@
       max-height: 11rem;
       border-top: 1px solid var(--grid);
       border-left: 0;
+    }
+
+    /* The keyboard takes most of the room. */
+    .typing aside,
+    .typing .tools {
+      display: none;
     }
 
     /* Two rows, so that all of them can be seen. */

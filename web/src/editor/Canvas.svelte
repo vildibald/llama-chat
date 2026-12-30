@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { flushSync, untrack } from "svelte";
+
   import Spinner from "../Spinner.svelte";
   import type { Change, Result } from "./change.svelte";
   import { hasTip, isShape, type Drawing } from "./drawing.svelte";
@@ -12,6 +14,8 @@
     type Size,
     type View,
   } from "./geometry";
+  import LabelInput from "./LabelInput.svelte";
+  import { boxOf, caretOf, type Label } from "./labels";
 
   let { drawing, change }: { drawing: Drawing; change: Change } = $props();
 
@@ -30,6 +34,10 @@
   );
   /** How far from the corner of a crop a finger or a mouse still catches it. */
   const REACH = 14;
+  /** Phones zoom the whole page if the letters of a field are smaller. */
+  const MIN_LETTERS = 16;
+  const isTouched = matchMedia("(pointer: coarse)");
+  let caret = $state(0);
 
   export function zoomBy(factor: number): void {
     isFitted = false;
@@ -45,11 +53,67 @@
     return Math.round(view.scale * 100);
   }
 
+  const isWriting = $derived(drawing.typing !== null);
+
   $effect(() => {
+    // Typing can move the picture, so it goes back afterwards.
+    void isWriting;
     if (isFitted && screen.width > 0) {
       view = fit(drawing.size, screen);
     }
   });
+
+  // The keyboard of a phone leaves little room, and a text can grow out of the window.
+  $effect(() => {
+    const { typing } = drawing;
+    void [screen, caret];
+    if (typing && screen.width > 0) {
+      view = reveal(
+        untrack(() => view),
+        typing,
+      );
+    }
+  });
+
+  /** Moves the picture so that the label can be seen, or at least where the cursor is. */
+  function reveal(view: View, label: Label): View {
+    const letters = label.size * view.scale;
+    const { scale, x, y } =
+      isTouched.matches && letters < MIN_LETTERS
+        ? zoom(view, MIN_LETTERS / letters, {
+            x: view.x + label.x * view.scale,
+            y: view.y + label.y * view.scale,
+          })
+        : view;
+    const [box, cursor] = [boxOf(label), caretOf(label, caret)];
+    /** How far it has to move along one side of the window. */
+    const shift = (from: number, length: number, side: number): number => {
+      const margin = Math.max(0, Math.min(REACH, (side - length) / 2));
+      return (
+        Math.max(0, margin - from) -
+        Math.max(0, from + length - (side - margin))
+      );
+    };
+    const along = (
+      at: number,
+      all: [number, number],
+      part: [number, number],
+      side: number,
+    ): number => {
+      const [from, length] = all[1] * scale <= side ? all : part;
+      return at + shift(at + from * scale, length * scale, side);
+    };
+    return {
+      scale,
+      x: along(x, [box.x, box.width], [cursor.x, 0], screen.width),
+      y: along(
+        y,
+        [box.y, box.height],
+        [cursor.y, cursor.height],
+        screen.height,
+      ),
+    };
+  }
 
   // Another picture begins as a whole.
   $effect(() => {
@@ -104,11 +168,7 @@
       return;
     }
     event.preventDefault();
-    // Otherwise a text field keeps the keys.
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-    event.currentTarget.setPointerCapture(event.pointerId);
+    // A click beside a label ends typing, which the drawing has to know before the field does.
     const point = at(event, event.currentTarget);
     pointers.set(event.pointerId, point);
     if (pointers.size > 1) {
@@ -122,6 +182,11 @@
     } else {
       drawing.down(toPicture(view, point), REACH / view.scale);
     }
+    // Otherwise a text field keeps the keys.
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    event.currentTarget.setPointerCapture(event.pointerId);
   }
 
   /** Moves the line between before and after. */
@@ -170,6 +235,8 @@
     if (!isPanning) {
       if (event.type === "pointerup") {
         drawing.up();
+        // Phones show their keyboard only if the field gets the focus right now.
+        flushSync();
       } else {
         drawing.cancel();
       }
@@ -189,6 +256,12 @@
     }
   }
 
+  /** What of a text is below the mouse. */
+  const caught = $derived(
+    hovered && options.tool === "text"
+      ? drawing.labelAt(toPicture(view, hovered), REACH / view.scale)
+      : null,
+  );
   const cursor = $derived(
     isPanning
       ? "grabbing"
@@ -198,10 +271,16 @@
           ? "ew-resize"
           : hasTip(options.tool)
             ? "none"
-            : isShape(options.tool) ||
-                ["picker", "crop", "text"].includes(options.tool)
-              ? "crosshair"
-              : "default",
+            : caught === "corner"
+              ? "nwse-resize"
+              : caught === "label"
+                ? "move"
+                : options.tool === "text"
+                  ? "text"
+                  : isShape(options.tool) ||
+                      ["picker", "crop"].includes(options.tool)
+                    ? "crosshair"
+                    : "default",
   );
 </script>
 
@@ -240,7 +319,7 @@
     style:width="{width * view.scale}px"
     style:height="{height * view.scale}px"
   >
-    {#if kind === "crop"}<i></i><i></i><i></i><i></i>{/if}
+    {#if kind === "crop"}<i></i><i></i><i></i>{/if}<i></i>
   </div>
 {/snippet}
 
@@ -279,8 +358,17 @@
     {#if drawing.crop}
       {@render frame(drawing.crop, "crop")}
     {/if}
-    {#if drawing.textRect}
-      {@render frame(drawing.textRect, "text")}
+    {#if drawing.typing}
+      {#key drawing.typing.id}
+        <LabelInput
+          {drawing}
+          label={drawing.typing}
+          scale={view.scale}
+          bind:caret
+        />
+      {/key}
+    {:else if drawing.selected}
+      {@render frame(boxOf(drawing.selected), "text")}
     {/if}
   </div>
   {#if hovered && hasTip(options.tool) && !canPan && !change.result}
@@ -443,6 +531,19 @@
   .text {
     border: 1px dashed #fff;
     outline: 1px dashed #000;
+  }
+
+  /* The corner that changes the size. */
+  .text i {
+    position: absolute;
+    right: -6px;
+    bottom: -6px;
+    width: 12px;
+    height: 12px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 60%);
   }
 
   .tip {

@@ -11,6 +11,16 @@ import {
   type Size,
 } from "./geometry.ts";
 import { markedRect } from "./area.ts";
+import {
+  boxOf,
+  cropLabels,
+  findLabel,
+  LINE_HEIGHT,
+  moveLabel,
+  resizeLabels,
+  scaleLabel,
+  type Label,
+} from "./labels.ts";
 import { Mark } from "./mark.ts";
 import {
   arrowHead,
@@ -41,7 +51,6 @@ export const hasTip = (tool: Tool): boolean =>
   ["mark", "brush", "eraser", "blur"].includes(tool);
 
 export const MAX_TIP = 600;
-const LINE_HEIGHT = 1.25;
 
 /** What the user has chosen for the tools. It stays for the next picture. */
 export class Options {
@@ -61,7 +70,7 @@ export class Options {
   strength = $state(24);
   line = $state(6);
   filled = $state(false);
-  text = $state("");
+  /** Of letters. */
   textSize = $state(64);
 
   /** The size of the round tip. */
@@ -83,7 +92,19 @@ type Action =
   | { kind: "stroke"; stroke: Stroke; blur: Blur | null; rect: Rect | null }
   | { kind: "mark"; mark: Mark; stroke: Stroke }
   | { kind: "shape"; from: Point; rect: Rect | null }
-  | { kind: "text"; from: Point; before: Point }
+  | { kind: "write"; at: Point }
+  | {
+      kind: "move-label" | "scale-label";
+      from: Point;
+      /** How it was, and what the others were. */
+      label: Label;
+      before: readonly Label[];
+      /** A click opens the text if the label was selected before it. */
+      wasSelected: boolean;
+      /** How far the pointer has to go until it is more than a click. */
+      slack: number;
+      moved: boolean;
+    }
   | { kind: "pick" }
   | { kind: "crop"; anchor: Point }
   | { kind: "crop-move"; from: Point; before: Rect };
@@ -99,16 +120,21 @@ export class Drawing {
   changed = $state(false);
   crop = $state.raw<Rect | null>(null);
   adjustment = $state<Adjustment>({ ...UNCHANGED });
-  /** The left upper corner of the text that is not placed yet. */
-  textAt = $state.raw<Point | null>(null);
-  /** What the text touches. */
-  textRect = $state.raw<Rect | null>(null);
+  /** The label that is being typed, as it is by now. */
+  typing = $state.raw<Label | null>(null);
 
   /** What a model may change. */
   mark = $state.raw<Mark | null>(null);
   /** The rectangle around the mark. Null if nothing is marked. */
   marked = $state.raw<Rect | null>(null);
 
+  #labels = $state.raw<readonly Label[]>([]);
+  #selected = $state<number | null>(null);
+  /** The label that is being typed, as it was. Null if it is new. */
+  #typed = $state.raw<Label | null>(null);
+  /** The labels before a change that is not a step yet. */
+  #pending: readonly Label[] | null = null;
+  #nextId = 1;
   #action: Action | null = null;
 
   constructor(board: Board, options: Options) {
@@ -124,23 +150,30 @@ export class Drawing {
     return this.options.tool === "adjust" ? toFilter(this.adjustment) : "none";
   }
 
-  /** What is not applied yet is gone. */
+  /** The label that the panel changes. */
+  get selected(): Label | null {
+    return this.#labels.find(({ id }) => id === this.#selected) ?? null;
+  }
+
+  /** Whether typing has changed something. It is no step until it ends. */
+  get hasTyped(): boolean {
+    return (
+      this.typing !== null && this.typing.text !== (this.#typed?.text ?? "")
+    );
+  }
+
+  /** What is not applied yet is gone, but not a text. */
   choose(tool: Tool): void {
-    this.cancel();
+    this.#conclude();
     this.discard();
+    this.#selected = null;
     this.options.tool = tool;
     this.crop = tool === "crop" ? this.board.all : null;
   }
 
-  /** Forgets a text, a crop and an adjustment that are not applied. */
+  /** Forgets a crop and an adjustment that are not applied. */
   discard(): void {
     this.adjustment = { ...UNCHANGED };
-    if (this.textAt) {
-      this.textAt = null;
-      this.textRect = null;
-      this.board.clear();
-      this.board.show(this.board.all);
-    }
     if (this.crop) {
       this.crop = this.board.all;
     }
@@ -148,7 +181,7 @@ export class Drawing {
 
   /** `reach` is how far from a corner still counts, in pixels of the picture. */
   down(point: Point, reach: number): void {
-    const { tool, size, softness, strength, text } = this.options;
+    const { tool, size, softness, strength } = this.options;
     if (tool === "mark") {
       this.mark ??= new Mark(this.size);
       const tip = { size: this.options.marking, softness: 0 };
@@ -172,14 +205,8 @@ export class Drawing {
     } else if (tool === "picker") {
       this.#action = { kind: "pick" };
       this.#pick(point);
-    } else if (tool === "text" && text.trim()) {
-      const isOn = this.textRect !== null && contains(this.textRect, point);
-      if (!isOn) {
-        this.textAt = point;
-        this.showText();
-      }
-      const before = this.textAt ?? point;
-      this.#action = { kind: "text", from: point, before };
+    } else if (tool === "text") {
+      this.#action = this.#beginText(point, reach);
     } else if (tool === "crop") {
       this.#action = this.#beginCrop(point, reach);
     }
@@ -200,18 +227,15 @@ export class Drawing {
       this.#drawShape(action, to, straight);
     } else if (action.kind === "pick") {
       this.#pick(to);
-    } else if (action.kind === "text") {
-      const { from, before } = action;
-      this.textAt = {
-        x: before.x + to.x - from.x,
-        y: before.y + to.y - from.y,
-      };
-      this.showText();
+    } else if (action.kind === "write") {
+      action.at = to;
+    } else if (action.kind === "move-label" || action.kind === "scale-label") {
+      this.#dragLabel(action, to);
     } else if (action.kind === "crop") {
       const end = straight ? straighten("rectangle", action.anchor, to) : to;
       const rect = clip(around([action.anchor, end]), this.size);
       this.crop = rect ?? this.crop;
-    } else {
+    } else if (action.kind === "crop-move") {
       const { from, before } = action;
       const limit = (value: number, most: number): number =>
         Math.min(most, Math.max(0, Math.round(value)));
@@ -235,6 +259,18 @@ export class Drawing {
     } else if (action?.kind === "mark") {
       action.mark.add(action.stroke, this.options.removes);
       this.marked = markedRect(action.mark.covered, this.size);
+    } else if (action?.kind === "write") {
+      this.#write(action.at);
+    } else if (
+      action?.kind === "move-label" ||
+      action?.kind === "scale-label"
+    ) {
+      if (action.moved) {
+        this.#pending = action.before;
+        this.settle();
+      } else if (action.wasSelected) {
+        this.type();
+      }
     }
   }
 
@@ -247,6 +283,12 @@ export class Drawing {
       this.board.show(this.board.all);
     } else if (action?.kind === "mark") {
       action.mark.show(this.board.all, null, false);
+    } else if (
+      action?.kind === "move-label" ||
+      action?.kind === "scale-label"
+    ) {
+      this.#setLabels(action.before);
+      this.#takeLook();
     }
   }
 
@@ -274,7 +316,7 @@ export class Drawing {
       this.#redraw(source, (picture) => picture.drawImage(source, 0, 0));
       return;
     }
-    this.cancel();
+    this.#conclude();
     this.discard();
     this.board.draw((layer) => layer.drawImage(source, rect.x, rect.y));
     this.board.apply(rect);
@@ -348,41 +390,200 @@ export class Drawing {
     action.rect = rect;
   }
 
-  /** Shows the text that is not placed yet, after it or its look has changed. */
-  showText(): void {
-    const { text, textSize, color, opacity } = this.options;
-    const at = this.textAt;
-    if (!at) {
-      return;
+  /** What a click with the tool for text would catch. */
+  labelAt(point: Point, reach: number): "corner" | "label" | null {
+    const { selected } = this;
+    if (selected) {
+      const { x, y, width, height } = boxOf(selected);
+      const [dx, dy] = [point.x - x - width, point.y - y - height];
+      if (Math.abs(dx) <= reach && Math.abs(dy) <= reach) {
+        return "corner";
+      }
     }
-    let width = 0;
-    const lines = text.split("\n");
-    this.board.draw((layer) => {
-      layer.font = `600 ${textSize}px system-ui, sans-serif`;
-      layer.textBaseline = "top";
-      layer.fillStyle = color;
-      lines.forEach((line, index) => {
-        layer.fillText(line, at.x, at.y + index * textSize * LINE_HEIGHT);
-        width = Math.max(width, layer.measureText(line).width);
-      });
-    });
-    const height = lines.length * textSize * LINE_HEIGHT;
-    const corners = [at, { x: at.x + width, y: at.y + height }];
-    // Letters can be larger than their line.
-    this.textRect = around(corners, textSize / 3);
-    this.board.show(this.board.all, opacity);
+    return findLabel(this.#labels, point, reach / 3) ? "label" : null;
   }
 
-  placeText(): void {
-    const { textRect } = this;
-    if (textRect && this.options.text.trim()) {
-      this.board.apply(textRect, this.options.opacity);
+  #beginText(point: Point, reach: number): Action | null {
+    const wasTyping = this.typing !== null;
+    this.settle();
+    const caught = this.labelAt(point, reach);
+    const label =
+      caught === "corner"
+        ? this.selected
+        : findLabel(this.#labels, point, reach / 3);
+    if (label) {
+      const wasSelected = label.id === this.#selected;
+      this.#select(label.id);
+      return {
+        kind: caught === "corner" ? "scale-label" : "move-label",
+        from: point,
+        label,
+        before: this.#labels,
+        wasSelected,
+        slack: reach / 3,
+        moved: false,
+      };
+    }
+    // This click only ends the typing.
+    if (wasTyping) {
+      return null;
+    }
+    this.#selected = null;
+    return contains(this.board.all, point)
+      ? { kind: "write", at: point }
+      : null;
+  }
+
+  #dragLabel(
+    action: Extract<Action, { kind: "move-label" | "scale-label" }>,
+    to: Point,
+  ): void {
+    const { kind, from, label, before, slack } = action;
+    const by = { x: to.x - from.x, y: to.y - from.y };
+    action.moved ||= Math.hypot(by.x, by.y) > slack;
+    if (action.moved) {
+      const changed =
+        kind === "move-label"
+          ? moveLabel(label, by, this.size)
+          : scaleLabel(label, by);
+      this.#setLabels(replace(before, changed));
+      this.#takeLook();
+    }
+  }
+
+  /** Begins a new label, with the cursor where the click was. */
+  #write({ x, y }: Point): void {
+    const { textSize: size, color, opacity } = this.options;
+    const top = y - (size * LINE_HEIGHT) / 2;
+    const id = this.#nextId++;
+    this.#typed = null;
+    this.typing = { id, x, y: top, text: "", size, color, opacity };
+  }
+
+  /** Opens the selected label for typing. */
+  type(): void {
+    this.settle();
+    const { selected } = this;
+    if (selected) {
+      this.#typed = selected;
+      this.typing = selected;
+      this.board.setLabels(this.#labels, selected.id);
+    }
+  }
+
+  setText(text: string): void {
+    this.typing &&= { ...this.typing, text };
+  }
+
+  /** Gives the selected label the look that was chosen. `finishLook` makes a step of it. */
+  setLook(): void {
+    const { textSize: size, color, opacity } = this.options;
+    if (this.typing) {
+      this.typing = { ...this.typing, size, color, opacity };
+      return;
+    }
+    const { selected } = this;
+    // A resized picture can have letters with a part of a pixel, which the panel does not show.
+    if (
+      selected &&
+      (Math.round(selected.size) !== size ||
+        selected.color !== color ||
+        selected.opacity !== opacity)
+    ) {
+      this.#pending ??= this.#labels;
+      const changed = { ...selected, size, color, opacity };
+      this.#setLabels(replace(this.#labels, changed));
+    }
+  }
+
+  /** Makes a step of the new look. Typing goes on. */
+  finishLook(): void {
+    if (!this.typing) {
+      this.settle();
+    }
+  }
+
+  removeLabel(): void {
+    const id = this.typing?.id ?? this.#selected;
+    this.#endTyping(false);
+    this.settle();
+    if (this.#labels.some((label) => label.id === id)) {
+      this.#pending = this.#labels;
+      this.#setLabels(this.#labels.filter((label) => label.id !== id));
+      this.settle();
+    }
+  }
+
+  deselect(): void {
+    this.settle();
+    this.#selected = null;
+  }
+
+  /** Ends typing, and makes a step of what has changed on the labels. */
+  settle(): void {
+    this.#endTyping(true);
+    if (this.#pending) {
+      this.board.rememberLabels(this.#pending);
+      this.#pending = null;
       this.#noteChange();
     }
-    this.textAt = null;
-    this.textRect = null;
-    this.board.clear();
-    this.board.show(this.board.all);
+  }
+
+  /** The same before something else happens to the picture. */
+  #conclude(): void {
+    this.cancel();
+    this.settle();
+  }
+
+  #endTyping(keeps: boolean): void {
+    const { typing } = this;
+    if (!typing) {
+      return;
+    }
+    const before = this.#typed;
+    this.typing = null;
+    this.#typed = null;
+    // An empty label would be invisible.
+    const isEmpty = typing.text.trim() === "";
+    const isSame =
+      before !== null &&
+      before.text === typing.text &&
+      before.size === typing.size &&
+      before.color === typing.color &&
+      before.opacity === typing.opacity;
+    if (!keeps || isSame || (isEmpty && !before)) {
+      this.#setLabels(this.#labels);
+      return;
+    }
+    this.#pending ??= this.#labels;
+    this.#setLabels(
+      isEmpty
+        ? this.#labels.filter(({ id }) => id !== typing.id)
+        : before
+          ? replace(this.#labels, typing)
+          : [...this.#labels, typing],
+    );
+    this.#selected = isEmpty ? null : typing.id;
+  }
+
+  #select(id: number): void {
+    this.#selected = id;
+    this.#takeLook();
+  }
+
+  /** The panel shows the look of the selected label. */
+  #takeLook(): void {
+    const { selected, options } = this;
+    if (selected) {
+      options.textSize = Math.max(1, Math.round(selected.size));
+      options.color = selected.color;
+      options.opacity = selected.opacity;
+    }
+  }
+
+  #setLabels(labels: readonly Label[]): void {
+    this.board.setLabels(labels);
+    this.#labels = labels;
   }
 
   #pick(point: Point): void {
@@ -420,15 +621,20 @@ export class Drawing {
     const { crop } = this;
     if (crop) {
       const { x, y, width, height } = crop;
-      this.#redraw({ width, height }, (picture, before) =>
-        picture.drawImage(before, -x, -y),
+      this.#redraw(
+        { width, height },
+        (picture, before) => picture.drawImage(before, -x, -y),
+        cropLabels(this.#labels, crop),
       );
     }
   }
 
   resize(size: Size): void {
-    this.#redraw(size, (picture, before) =>
-      picture.drawImage(before, 0, 0, size.width, size.height),
+    this.#redraw(
+      size,
+      (picture, before) =>
+        picture.drawImage(before, 0, 0, size.width, size.height),
+      resizeLabels(this.#labels, this.size, size),
     );
   }
 
@@ -467,10 +673,7 @@ export class Drawing {
 
   /** Applies what the user already sees in the picture, before it is saved or sent. */
   finish(): void {
-    this.cancel();
-    if (this.textAt) {
-      this.placeText();
-    }
+    this.#conclude();
     this.applyAdjustment();
   }
 
@@ -483,14 +686,15 @@ export class Drawing {
   }
 
   #travel(step: () => void): void {
-    this.cancel();
+    this.#conclude();
     this.discard();
     step();
     this.#noteChange();
+    this.#takeLook();
   }
 
   #redraw(...to: Parameters<Board["redraw"]>): void {
-    this.cancel();
+    this.#conclude();
     this.discard();
     this.board.redraw(...to);
     this.#noteChange();
@@ -505,11 +709,15 @@ export class Drawing {
       this.crop = this.crop && this.board.all;
       this.clearMark();
     }
+    this.#labels = this.board.labels;
     this.canUndo = history.canUndo;
     this.canRedo = history.canRedo;
     this.changed = true;
   }
 }
+
+const replace = (labels: readonly Label[], changed: Label): Label[] =>
+  labels.map((label) => (label.id === changed.id ? changed : label));
 
 const contains = (rect: Rect, { x, y }: Point): boolean =>
   x >= rect.x &&
