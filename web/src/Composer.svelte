@@ -3,6 +3,7 @@
   import Commands from "./Commands.svelte";
   import Icon from "./Icon.svelte";
   import Skills from "./Skills.svelte";
+  import Spinner from "./Spinner.svelte";
   import Tools from "./Tools.svelte";
   import type { Chats } from "./chats.svelte";
   import { commandsFor, matching, split, type Command } from "./commands";
@@ -188,7 +189,12 @@
         ? `commands-${active}`
         : undefined}></textarea>
     {#if chat.obstacle}
-      <p class="obstacle" role="status">{chat.obstacle}</p>
+      <p class="note" role="status">{chat.obstacle}</p>
+    {:else if chat.waiting}
+      <p class="note" role="status">
+        <Spinner />
+        Waiting for the picture…
+      </p>
     {/if}
     <div class="row">
       {#if canAttach}
@@ -279,7 +285,10 @@
     border: 1px dashed var(--accent);
   }
 
-  .obstacle {
+  .note {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
     margin: 0;
     padding: 0.25rem 0.5rem;
     color: var(--ink-2);

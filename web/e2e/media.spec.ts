@@ -78,6 +78,47 @@ test("shows pictures to a chat model", async ({ page }) => {
   await check();
 });
 
+test("a message waits for its pictures", async ({ page }) => {
+  await page.evaluate(() => {
+    const original = window.createImageBitmap.bind(window);
+    const slow = async (image: ImageBitmapSource): Promise<ImageBitmap> => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      return original(image);
+    };
+    Object.assign(window, { createImageBitmap: slow });
+  });
+  const waiting = page.getByText("Waiting for the picture…");
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await attach(page, cat);
+  await say(page, "look");
+  await expect(waiting).toBeVisible();
+  await expect(send).toBeDisabled();
+  // Impatient users send it only once.
+  await page.keyboard.press("Enter");
+  await expect(answers(page)).toContainText("sees 1: look");
+  await expect(waiting).toBeHidden();
+  await expect(answers(page)).toHaveCount(1);
+
+  // A picture alone is enough.
+  await attach(page, cat, cat);
+  await send.click();
+  await expect(answers(page)).toHaveCount(2);
+  const mine = page.getByRole("article", { name: "You" });
+  await expect(mine.last().getByRole("img")).toHaveCount(2);
+
+  // Without the picture, the message may make no sense.
+  const buffer = Buffer.from("no picture");
+  await attach(page, { name: "a.png", mimeType: "image/png", buffer });
+  await say(page, "look again");
+  await expect(page.getByRole("alert")).toContainText("Only PNG");
+  await expect(waiting).toBeHidden();
+  await expect(mine).toHaveCount(2);
+  const message = page.getByLabel("Message", { exact: true });
+  await expect(message).toHaveValue("look again");
+  await page.keyboard.press("Enter");
+  await expect(answers(page)).toHaveCount(3);
+});
+
 test("photos become smaller, and other files are refused", async ({ page }) => {
   const photo = await page.evaluate(async () => {
     const canvas = document.createElement("canvas");
