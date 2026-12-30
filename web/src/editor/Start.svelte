@@ -57,10 +57,21 @@
     hidden
     onchange={(event) => onfile(event.currentTarget.files ?? [])}
   />
-  <button class="primary" onclick={() => picker?.click()}>
+  <button
+    class="primary"
+    data-hint="Opens a PNG, JPEG or WebP file from this device."
+    onclick={() => picker?.click()}
+  >
     Open a picture
   </button>
-  <button onclick={() => dialog?.showModal()}>Create a picture</button>
+  <button
+    data-hint={models.length > 0
+      ? "Begins with an empty picture, or with one that a model makes from your description."
+      : "Begins with an empty picture."}
+    onclick={() => dialog?.showModal()}
+  >
+    Create a picture
+  </button>
 </div>
 
 <dialog
@@ -143,8 +154,20 @@
       <p role="alert">{change.problem}</p>
     {/if}
     <div class="buttons">
-      <button type="button" onclick={() => dialog?.close()}>Cancel</button>
-      <button class="primary" disabled={change.working}>
+      <button
+        type="button"
+        data-hint="Closes this window. A model that is working stops."
+        onclick={() => dialog?.close()}
+      >
+        Cancel
+      </button>
+      <button
+        class="primary"
+        data-hint={hasPrompt
+          ? "The model makes a picture from your description."
+          : "Creates an empty picture."}
+        disabled={change.working}
+      >
         {hasPrompt ? "Generate" : "Create"}
       </button>
     </div>

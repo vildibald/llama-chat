@@ -8,6 +8,8 @@ A picture begins as a file (button, drop or paste), with **Create a picture**, o
 
 ## Tools
 
+Every button explains itself under the mouse, or when it has the focus of the keyboard.
+
 | Tool | Key | |
 |---|---|---|
 | Move | `H` | Also with the space bar, the middle button or two fingers |

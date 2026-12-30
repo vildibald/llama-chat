@@ -15,21 +15,45 @@
     <span>Before and after</span>
     <input type="range" min="0" max="1" step="0.01" bind:value={change.split} />
   </label>
-  <button class="primary" disabled={studio.busy} onclick={() => studio.keep()}>
+  <button
+    class="primary"
+    data-hint="Takes over the result and saves it as a new version. Undo brings the old picture back."
+    disabled={studio.busy}
+    onclick={() => studio.keep()}
+  >
     Keep
   </button>
   <div class="buttons">
-    <button onclick={() => change.run(drawing)}>Try again</button>
-    <button onclick={() => change.discard()}>Discard</button>
+    <button
+      data-hint="Asks the model again, with the same description."
+      onclick={() => change.run(drawing)}
+    >
+      Try again
+    </button>
+    <button
+      data-hint="Throws the result away. The picture stays as it was."
+      onclick={() => change.discard()}
+    >
+      Discard
+    </button>
   </div>
 {:else if change.working}
   <p role="status"><Spinner /> The model is working…</p>
-  <button onclick={() => change.stop()}>Cancel</button>
+  <button
+    data-hint="Stops the model. The picture stays as it was."
+    onclick={() => change.stop()}
+  >
+    Cancel
+  </button>
 {:else}
   <label class="check">
     <input type="checkbox" bind:checked={options.removes} /> Take away from the mark
   </label>
-  <button disabled={!drawing.marked} onclick={() => drawing.clearMark()}>
+  <button
+    data-hint="Removes the whole mark. Without one, the whole picture changes."
+    disabled={!drawing.marked}
+    onclick={() => drawing.clearMark()}
+  >
     Clear the mark
   </button>
   <form
@@ -54,7 +78,13 @@
       <textarea rows="3" bind:value={change.prompt}></textarea>
     </label>
     <p>{hint.text}</p>
-    <button class="primary" disabled={!hint.ready}>Go</button>
+    <button
+      class="primary"
+      data-hint="Sends the picture to the model. You can compare the result before you keep it."
+      disabled={!hint.ready}
+    >
+      Go
+    </button>
   </form>
 {/if}
 {#if change.problem}

@@ -115,9 +115,14 @@
 <div class="options" role="group" aria-label="Options">
   {#if hasColor}
     <div class="color">
-      <label class="swatch" title="Color">
+      <label class="swatch">
         <span style:background={toCode(options.color, options.opacity)}></span>
-        <input type="color" aria-label="Color" bind:value={options.color} />
+        <input
+          type="color"
+          aria-label="Color"
+          data-hint="Chooses the color for drawing."
+          bind:value={options.color}
+        />
       </label>
       <input
         class="code"
@@ -170,8 +175,17 @@
     {@render size("Size", "textSize", 800)}
     {#if drawing.textAt}
       <div class="buttons">
-        <button onclick={() => drawing.discard()}>Cancel</button>
-        <button class="primary" onclick={() => drawing.placeText()}>
+        <button
+          data-hint="Takes the text away again."
+          onclick={() => drawing.discard()}
+        >
+          Cancel
+        </button>
+        <button
+          class="primary"
+          data-hint="Fixes the text on the picture. After that, it cannot be moved."
+          onclick={() => drawing.placeText()}
+        >
           Place
         </button>
       </div>
@@ -187,8 +201,19 @@
   {:else if tool === "crop" && drawing.crop}
     <p>{drawing.crop.width} × {drawing.crop.height} px</p>
     <div class="buttons">
-      <button onclick={() => drawing.discard()}>Reset</button>
-      <button class="primary" onclick={() => drawing.applyCrop()}>Crop</button>
+      <button
+        data-hint="Chooses the whole picture again."
+        onclick={() => drawing.discard()}
+      >
+        Reset
+      </button>
+      <button
+        class="primary"
+        data-hint="Cuts off everything that is dark."
+        onclick={() => drawing.applyCrop()}
+      >
+        Crop
+      </button>
     </div>
   {:else if tool === "resize"}
     <form
@@ -222,7 +247,11 @@
       <label class="check">
         <input type="checkbox" bind:checked={isLocked} /> Keep proportions
       </label>
-      <button class="primary" disabled={!isSide(width) || !isSide(height)}>
+      <button
+        class="primary"
+        data-hint="Changes the picture to this size."
+        disabled={!isSide(width) || !isSide(height)}
+      >
         Resize
       </button>
     </form>
@@ -230,7 +259,7 @@
       <button
         class="icon"
         aria-label="Rotate"
-        title="Rotate"
+        data-hint="Turns the picture by 90° to the right."
         onclick={() => drawing.rotate()}
       >
         <Icon name="rotate" />
@@ -238,7 +267,7 @@
       <button
         class="icon"
         aria-label="Flip left and right"
-        title="Flip left and right"
+        data-hint="Mirrors the picture, so that left becomes right."
         onclick={() => drawing.flip("across")}
       >
         <Icon name="across" />
@@ -246,7 +275,7 @@
       <button
         class="icon"
         aria-label="Flip top and bottom"
-        title="Flip top and bottom"
+        data-hint="Turns the picture upside down, as in water."
         onclick={() => drawing.flip("down")}
       >
         <Icon name="down" />
@@ -257,8 +286,17 @@
     {@render tone("Contrast", "contrast")}
     {@render tone("Saturation", "saturation")}
     <div class="buttons">
-      <button onclick={() => drawing.discard()}>Reset</button>
-      <button class="primary" onclick={() => drawing.applyAdjustment()}>
+      <button
+        data-hint="Goes back to the colors as they were."
+        onclick={() => drawing.discard()}
+      >
+        Reset
+      </button>
+      <button
+        class="primary"
+        data-hint="Takes over the new colors."
+        onclick={() => drawing.applyAdjustment()}
+      >
         Apply
       </button>
     </div>

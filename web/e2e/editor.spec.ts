@@ -452,6 +452,58 @@ test("a new picture can begin with a description", async ({ page }) => {
   await expect(button(page, "Save")).toBeDisabled();
 });
 
+test("explains its buttons", async ({ page }) => {
+  const hint = page.getByRole("tooltip");
+  /** Those that say nothing about themselves. The one for the sidebar is only on phones. */
+  const silent = () =>
+    page
+      .getByRole("main")
+      .locator("button:not([data-hint]):not(.menu)")
+      .evaluateAll((all) => all.map((node) => node.outerHTML));
+  await page.getByRole("link", { name: "Editor" }).click();
+  await button(page, "Open a picture").hover();
+  await expect(hint).toContainText("PNG, JPEG or WebP");
+  expect(await silent()).toEqual([]);
+
+  await create(page);
+  const names = await page
+    .getByRole("toolbar", { name: "Tools" })
+    .getByRole("button")
+    .evaluateAll((all) => all.map((node) => node.ariaLabel ?? ""));
+  expect(names).toHaveLength(14);
+  for (const name of names) {
+    await tool(page, name).click();
+    await expect(hint).toBeHidden();
+    expect(await silent()).toEqual([]);
+  }
+  await tool(page, "Change with a model").hover();
+  await expect(hint).toContainText("Change with a model M Mark a part");
+  await expect(tool(page, "Change with a model")).toHaveAccessibleDescription(
+    /Mark a part/,
+  );
+  // It covers neither the tools nor what is under the mouse.
+  const [box, tools] = await Promise.all([
+    hint.boundingBox(),
+    page.getByRole("toolbar", { name: "Tools" }).boundingBox(),
+  ]);
+  expect(box?.x).toBeGreaterThanOrEqual((tools?.x ?? 0) + (tools?.width ?? 0));
+
+  // Also why something cannot be pressed yet.
+  await expect(button(page, "Undo")).toBeDisabled();
+  await button(page, "Undo").hover({ force: true });
+  await expect(hint).toContainText("Takes back the last step");
+  await page.mouse.move(600, 400);
+  await expect(hint).toBeHidden();
+
+  // And for the keyboard.
+  await button(page, "Zoom out").focus();
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Zoom in")).toBeFocused();
+  await expect(hint).toContainText("Shows the picture larger");
+  await page.keyboard.press("Escape");
+  await expect(hint).toBeHidden();
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
 

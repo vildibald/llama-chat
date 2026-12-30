@@ -27,8 +27,7 @@
     save: "M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-7h8v7",
     versions: "M12 4a8 8 0 1 1-7.5 5.2M4 4v5h5M12 8v4l3 2",
     move: "M12 3v18M3 12h18M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5",
-    magic:
-      "M4 20L14.5 9.5M12.5 7.5l4 4M17 3v4M15 5h4M20 11v3M18.5 12.5h3M8 4v3M6.5 5.5h3",
+    magic: "M4 20L13 11",
     brush:
       "M20 4L10.5 13.5M4 20c4 0 6.5-1 6.5-4a2.5 2.5 0 0 0-5 0c0 2-1.5 4-1.5 4z",
     eraser: "M9 19l-5-5L14 4l6 6-9 9zM9 9l6 6M9 19h11",
@@ -48,6 +47,10 @@
     down: "M3 12h18M7 9L17 4v5zM7 15l10 5v-5z",
   };
 
+  /** Around the wand of `magic`, which has colors so that it stands out. */
+  const STARS =
+    "M17 2.0Q17 6.5 21.5 6.5Q17 6.5 17 11.0Q17 6.5 12.5 6.5Q17 6.5 17 2.0zM7.5 3Q7.5 6 10.5 6Q7.5 6 7.5 9Q7.5 6 4.5 6Q7.5 6 7.5 3zM19 13Q19 16 22 16Q19 16 19 19Q19 16 16 16Q19 16 19 13z";
+
   export type IconName = keyof typeof paths;
 </script>
 
@@ -55,7 +58,10 @@
   let { name }: { name: IconName } = $props();
 </script>
 
-<svg viewBox="0 0 24 24" aria-hidden="true"><path d={paths[name]} /></svg>
+<svg viewBox="0 0 24 24" aria-hidden="true">
+  <path class={{ wand: name === "magic" }} d={paths[name]} />
+  {#if name === "magic"}<path class="stars" d={STARS} />{/if}
+</svg>
 
 <style>
   svg {
@@ -67,5 +73,16 @@
     stroke-width: 1.75;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+
+  .wand {
+    stroke: var(--primary);
+    stroke-width: 3;
+  }
+
+  .stars {
+    fill: var(--stars);
+    stroke: var(--stars);
+    stroke-width: 0.75;
   }
 </style>
