@@ -26,7 +26,7 @@ compose up -d --wait --wait-timeout 90 || { compose logs; exit 1; }
 curl -sSf "http://127.0.0.1:$LLAMA_CHAT_PORT/healthz"; echo
 curl -sSf "http://127.0.0.1:$LLAMA_CHAT_PORT/" | grep -F 'id="app"' > /dev/null
 for _ in $(seq 20); do
-  if compose logs llama-chat | grep -F 'the MCP server docs has 3 tools' > /dev/null; then
+  if compose logs llama-chat | grep -F 'the MCP server docs has 4 tools' > /dev/null; then
     echo "The stack works."
     exit 0
   fi

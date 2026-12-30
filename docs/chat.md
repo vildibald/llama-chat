@@ -21,9 +21,28 @@ The body is `{"text": "…"}`, and optionally:
 | `pictures` | The ids of pictures in this conversation that come with the message |
 | `media` | Sends the message to a model for [images or videos](media.md) instead: `kind` (`image` or `video`), `model`, and optionally `size` such as `1024x1024`, `n` (images, 1 to 4) or `seconds` (videos, 1 to 60) |
 
-For new pictures, the body is a form with this JSON as `message` and each picture as `file`. The text can be missing if there are pictures.
+For new pictures and [other files](#files), the body is a form with this JSON as `message` and each file as `file`. The text can be missing then.
 
 With `{}`, the model answers the last message again, or goes on after its last call. That is for a retry after an error, and is refused if there is an answer already. `{"again": true}` first removes everything after the last message of the user, and then answers it, with the same `media` as before. The old answer is gone, also if the new one fails.
+
+## Files
+
+A message can have 4 files besides its pictures, 20 MB together. The model gets their text, so this works with every chat model.
+
+| Type | What the model reads |
+|---|---|
+| Text, Markdown, CSV, JSON, code, HTML | The text as it is, in UTF-8, or in UTF-16 with a byte order mark |
+| `.docx` | Text and tables. No comments, headers, footers and footnotes |
+| `.xlsx` | All sheets as tables, with the results of formulas and the formulas |
+| `.pptx` | Text, tables, the numbers of charts, and notes |
+| `.pdf` | The text of all pages. Tables can come out in another order |
+
+- **The content decides** about the type, not the name.
+- **Refused with a reason:** PDF files with nothing but scans, files with a password, old formats (`.doc`, `.xls`, `.ppt`), RTF, archives and everything else that is not text. A photo of a page works with models that can see.
+- **PDF and Office files need [chat-docs](documents.md)** in the same version. Without it, only text files can be read.
+- **Long files:** the model gets the first 40,000 characters of all files of a message together, about 10,000 tokens. It reads the rest with the built-in tool `files__read_file`, if that is not switched off. More than 2 million characters of a PDF or Office file are not read.
+- **Pictures in documents** are left out.
+- The original is stored with its text, counts for the [storage](media.md#storage), and is deleted with the conversation. Models for images and videos do not take documents.
 
 ## Events
 
@@ -32,7 +51,7 @@ The answer is a stream of server-sent events, with JSON as data:
 | Event | Data |
 |---|---|
 | `text`, `reasoning` | `delta`: the next piece |
-| `question` | The first one, if new pictures came with the message. `files` has all its pictures as they are stored |
+| `question` | The first one, if new files came with the message. `files` has all of them as they are stored. Documents have `chars`, the length of their text |
 | `tool_call` | `id`, `name` and `arguments`, as the model wrote them. The tool runs now |
 | `tool_result` | `id`, `output`, `is_error` and `files`, each with `id`, `name`, `mime` and `size`. `videos`, if there are any, has the ids of [videos](media.md#videos) that are being made |
 | `media` | `files` and `videos` of a model for images or videos |
@@ -48,7 +67,7 @@ The answer is a stream of server-sent events, with JSON as data:
 | `stopped` | The server is stopping |
 | `not-logged-in`, `not-found`, `unavailable` | As for other requests. `not-found`: the user has deleted the conversation |
 
-What is known before the stream begins comes as a normal error with a status, such as 409 `answering` when the conversation is already getting an answer, 413 `too-large`, 415 `not-a-picture` or 507 `storage-full`.
+What is known before the stream begins comes as a normal error with a status, such as 409 `answering` when the conversation is already getting an answer, 413 `too-large`, 415 `not-a-picture`, 415 `unreadable-file` with the reason in `message`, 400 `too-many-files` or 507 `storage-full`.
 
 ## Stopping
 
@@ -60,7 +79,7 @@ llama-chat uses `/v1/responses` if `/v1/models` of llama-lb lists `responses` in
 
 The model gets the whole conversation each time, and nothing is stored in llama-lb. A few things differ from what is stored:
 
-- `llama_chat` of an item is not sent. It has files and videos, `media` as it was asked, and whether a call failed. The model gets notes instead, such as `[The user has attached picture 2.]`, and the [pictures of the user](media.md#pictures-of-the-user).
+- `llama_chat` of an item is not sent. It has files and videos, `media` as it was asked, and whether a call failed. The model gets notes instead, such as `[The user has attached picture 2.]`, the texts of [files](#files), and the [pictures of the user](media.md#pictures-of-the-user).
 - [Skills](skills.md) that the user has switched on come first, as a system message. There is no other one.
 - Reasoning is only sent back while the model works on the same message, and only with Responses.
 - Messages that follow each other without an answer are joined, because many models need the roles to alternate.

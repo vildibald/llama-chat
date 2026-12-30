@@ -51,6 +51,17 @@ async fn call(tools: &McpTools, name: &str) -> (String, bool) {
 }
 
 #[tokio::test]
+async fn the_reader_of_documents_is_not_for_models() {
+    let docs = McpMock::start(&["create", "read_attachment"]).await;
+    let tools = start(&[("docs", &docs)]);
+    assert!(!tools.has(documents::READER));
+    until(&tools, "docs: docs__create").await;
+    assert!(tools.has(documents::READER));
+    let (text, is_error) = call(&tools, documents::READER).await;
+    assert_eq!((text.as_str(), is_error), ("read_attachment ran", false));
+}
+
+#[tokio::test]
 async fn two_servers_give_one_list() {
     let docs = McpMock::start(&["create", "a.b"]).await;
     let web = McpMock::start(&["create"]).await;

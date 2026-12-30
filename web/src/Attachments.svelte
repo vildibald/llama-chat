@@ -19,19 +19,26 @@
   }
 </script>
 
-<ul aria-label="Attached pictures">
+<ul aria-label="Attached files">
   {#each chat.attachments as attachment, index (attachment.url)}
     <li>
-      <img src={attachment.url} alt={attachment.name} />
-      <button
-        type="button"
-        class="icon edit"
-        aria-label="Edit {attachment.name}"
-        title="Edit"
-        onclick={() => edit(attachment)}
-      >
-        <Icon name="edit" />
-      </button>
+      {#if attachment.isDocument}
+        <div class="document">
+          <Icon name="file" />
+          <span>{attachment.name}</span>
+        </div>
+      {:else}
+        <img src={attachment.url} alt={attachment.name} />
+        <button
+          type="button"
+          class="icon edit"
+          aria-label="Edit {attachment.name}"
+          title="Edit"
+          onclick={() => edit(attachment)}
+        >
+          <Icon name="edit" />
+        </button>
+      {/if}
       <button
         type="button"
         class="icon"
@@ -66,6 +73,26 @@
     border: 1px solid var(--grid);
     border-radius: 6px;
     object-fit: cover;
+  }
+
+  .document {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.25rem;
+    width: 9rem;
+    min-height: 4.5rem;
+    padding: 0.4rem;
+    border: 1px solid var(--grid);
+    border-radius: 6px;
+    color: var(--ink-2);
+  }
+
+  span {
+    color: var(--ink);
+    font-size: 12px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
   }
 
   button {

@@ -50,7 +50,9 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
             async with Client(transport) as client:
                 listed = await client.list_tools()
                 names = [tool.name for tool in listed.tools]
-                self.assertEqual(names, ["create_xlsx", "create_docx", "create_pptx"])
+                self.assertEqual(
+                    names, ["create_xlsx", "create_docx", "create_pptx", "read_attachment"]
+                )
 
                 arguments = {"title": "Čaj 1", "blocks": [{"type": "paragraph", "text": "a"}]}
                 result = await client.call_tool("create_docx", arguments)
@@ -67,6 +69,16 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
                 result = await client.call_tool("create_pdf", {})
                 self.assertTrue(result.is_error)
 
+                sample = (ROOT / "samples/sample.docx").read_bytes()
+                content = base64.b64encode(sample).decode()
+                result = await client.call_tool("read_attachment", {"content": content})
+                text = base64.b64decode(result.content[0].resource.blob).decode()
+                self.assertTrue(text.startswith("# Správa o projekte"))
+                for content, reason in [("UEsD", "It is damaged."), ("?", "not base64")]:
+                    result = await client.call_tool("read_attachment", {"content": content})
+                    self.assertTrue(result.is_error)
+                    self.assertIn(reason, result.content[0].text)
+
     def test_needs_the_key(self):
         for headers in [{}, {"Authorization": "Bearer wrong"}, {"Authorization": "secret"}]:
             response = httpx2.post(f"{self.url}/mcp", headers=headers, json={})
@@ -74,7 +86,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
 
     def test_refuses_large_requests(self):
         headers = {**KEY, "Accept": "application/json", "Content-Type": "application/json"}
-        response = httpx2.post(f"{self.url}/mcp", headers=headers, content=b" " * (5 << 20))
+        response = httpx2.post(f"{self.url}/mcp", headers=headers, content=b" " * (31 << 20))
         self.assertEqual(response.status_code, 413)
 
 

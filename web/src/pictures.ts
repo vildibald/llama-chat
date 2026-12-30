@@ -6,19 +6,26 @@ const MAX_SIDE = 2048;
 export const TYPES = ["image/png", "image/jpeg", "image/webp"];
 export const ACCEPT = TYPES.join(",");
 
-/** A picture that goes with the next message. */
+/** A picture or a document that goes with the next message. */
 export interface Attachment {
-  /** For the preview. */
+  /** For the preview, and different for each. */
   url: string;
   name: string;
+  /** The model gets its text. */
+  isDocument?: boolean;
   /** A picture that the server has already. */
   stored?: FileInfo;
   file?: File;
 }
 
-/** Makes a picture smaller if it is large. Photos of phones are upright only after this, because
+/** Makes a file ready to be sent, which means: makes a picture smaller if it is large. Photos of phones are upright only after this, because
  *  the models do not read the note about their rotation. */
 export async function prepare(file: File): Promise<Attachment> {
+  // SVG is text.
+  if (!file.type.startsWith("image/") || file.type === "image/svg+xml") {
+    const url = URL.createObjectURL(file);
+    return { url, name: file.name, file, isDocument: true };
+  }
   if (!TYPES.includes(file.type)) {
     throw new ApiError("not-a-picture");
   }

@@ -14,6 +14,7 @@ const tools = [
   { name: "memo", description: "Writes a memo", inputSchema: {} },
   { name: "office", description: "Writes Office files", inputSchema: {} },
   { name: "fail", description: "Never works", inputSchema: {} },
+  { name: "read_attachment", description: "Reads files", inputSchema: {} },
 ].map((tool) => ({ ...tool, inputSchema: { type: "object" } }));
 
 const text = (value: string): object => ({ type: "text", text: value });
@@ -112,7 +113,22 @@ const results: Record<string, object> = {
   fail: { content: [text("no paper")], isError: true },
 };
 
-function answer(method: string, params: Record<string, string>): object {
+interface Params {
+  name?: string;
+  arguments?: { content?: string };
+}
+
+/** The text of an attached file. Those from the samples can be read. */
+function readFile(content: string): object {
+  const size = Buffer.from(content, "base64").length;
+  return size > 1000
+    ? {
+        content: [file("text.txt", "text/plain", Buffer.from("The sum is 7."))],
+      }
+    : { content: [text("It is damaged.")], isError: true };
+}
+
+function answer(method: string, params: Params): object {
   if (method === "initialize") {
     const result = {
       protocolVersion: "2025-06-18",
@@ -124,7 +140,10 @@ function answer(method: string, params: Record<string, string>): object {
   if (method === "tools/list") {
     return { result: { tools } };
   }
-  const result = results[params["name"] ?? ""];
+  if (params.name === "read_attachment") {
+    return { result: readFile(params.arguments?.content ?? "") };
+  }
+  const result = results[params.name ?? ""];
   return method === "tools/call" && result
     ? { result }
     : { error: { code: -32601, message: "not found" } };
@@ -153,7 +172,7 @@ createServer((request, response) => {
     const { id, method, params } = JSON.parse(body) as {
       id?: number;
       method: string;
-      params?: Record<string, string>;
+      params?: Params;
     };
     if (id === undefined) {
       response.writeHead(202).end();

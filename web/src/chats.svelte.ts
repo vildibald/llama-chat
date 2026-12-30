@@ -2,10 +2,19 @@ import { SvelteMap } from "svelte/reactivity";
 
 import * as api from "./api";
 import type { AnswerEvent, FileInfo, Summary } from "./events";
-import { addEvent, cancelTools, shown, toEntries, type Entry } from "./items";
+import {
+  addEvent,
+  cancelTools,
+  shown,
+  sortOut,
+  toEntries,
+  type Entry,
+} from "./items";
 import {
   chatModels,
+  MAX_DOCUMENTS,
   MAX_PICTURES,
+  MAX_UPLOAD,
   namer,
   obstacle,
   type Model,
@@ -44,7 +53,7 @@ export class Chat {
   problem = $state<Problem | null>(null);
   /** What the user is writing. */
   draft = $state("");
-  /** The pictures for the next message. */
+  /** The pictures and documents for the next message. */
   attachments = $state.raw<Attachment[]>([]);
   /** How many more pictures are being made ready. */
   preparing = $state(0);
@@ -90,10 +99,13 @@ export class Chat {
     this.draft = "";
     this.attachments = [];
     const before = this.entries.length;
-    const pictures = attachments.map(({ url, name, stored }) =>
-      stored ? shown(stored) : { url, name },
-    );
-    this.entries.push({ role: "user", text, pictures });
+    const pictures = attachments
+      .filter(({ isDocument }) => !isDocument)
+      .map(({ url, name, stored }) => (stored ? shown(stored) : { url, name }));
+    const documents = attachments
+      .filter(({ isDocument }) => isDocument)
+      .map(({ name, file }) => ({ name, mime: "", size: file?.size ?? 0 }));
+    this.entries.push({ role: "user", text, pictures, documents });
     const question: api.NewMessage = {
       text,
       pictures: attachments.flatMap(({ stored }) => stored?.id ?? []),
@@ -124,23 +136,31 @@ export class Chat {
   /** Why the message cannot be sent, if the user has to know. */
   get obstacle(): string {
     const { models } = this.#chats;
+    const documents = this.#documents.length;
+    if (documents > 0) {
+      return "";
+    }
     const pictures = this.attachments.length + this.preparing;
     return obstacle(models, this.model, this.draft.trim(), pictures);
   }
 
+  get #documents(): Attachment[] {
+    return this.attachments.filter(({ isDocument }) => isDocument);
+  }
+
   get canSend(): boolean {
     const hasText = this.draft.trim() !== "";
-    const hasPictures = this.attachments.length + this.preparing > 0;
+    const hasFiles = this.attachments.length + this.preparing > 0;
     const isFree = !this.answering && !this.waiting;
     return (
-      (hasText || hasPictures) &&
+      (hasText || hasFiles) &&
       isFree &&
       this.model !== "" &&
       this.obstacle === ""
     );
   }
 
-  /** Adds pictures from the computer. */
+  /** Adds files from the computer. */
   async attach(files: File[]): Promise<void> {
     this.problem = null;
     const before = this.preparing > 0 ? this.#attaching : true;
@@ -181,9 +201,22 @@ export class Chat {
   }
 
   #add(attachment: Attachment): void {
-    if (this.attachments.length === MAX_PICTURES) {
+    const documents = this.#documents.length;
+    const pictures = this.attachments.length - documents;
+    const size = [...this.attachments, attachment]
+      .map(({ file }) => file?.size ?? 0)
+      .reduce((sum, size) => sum + size);
+    const problem =
+      attachment.isDocument && documents === MAX_DOCUMENTS
+        ? "too-many-files"
+        : !attachment.isDocument && pictures === MAX_PICTURES
+          ? "too-many-pictures"
+          : size > MAX_UPLOAD
+            ? "too-large"
+            : "";
+    if (problem) {
       release(attachment);
-      throw new api.ApiError("too-many-pictures");
+      throw new api.ApiError(problem);
     }
     this.attachments = [...this.attachments, attachment];
   }
@@ -360,7 +393,8 @@ export class Chat {
       const first = this.entries[0];
       this.title =
         first?.role === "user"
-          ? (first.text.split("\n")[0] ?? "") || "Picture"
+          ? (first.text.split("\n")[0] ?? "") ||
+            (first.documents[0]?.name ?? "Picture")
           : "";
     }
     this.#chats.active(this);
@@ -409,7 +443,7 @@ export class Chat {
     }
   }
 
-  /** The server has the pictures of the last message now, so the previews are not needed. */
+  /** The server has the files of the last message now, so the previews are not needed. */
   #stored(files: FileInfo[]): void {
     const asked = this.entries.findLast((entry) => entry.role === "user");
     if (asked?.role === "user") {
@@ -418,7 +452,7 @@ export class Chat {
           URL.revokeObjectURL(picture.url);
         }
       }
-      asked.pictures = files.map(shown);
+      Object.assign(asked, sortOut(files));
     }
   }
 }

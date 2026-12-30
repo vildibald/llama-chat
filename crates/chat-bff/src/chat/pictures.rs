@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::{EXTRA, is_from_user};
 use crate::{
     db::{Db, FileInfo},
+    documents::{self, Texts},
     media,
 };
 
@@ -20,6 +21,26 @@ const MAX_BYTES: usize = 20 << 20;
 
 /// The pictures that the model can look at, by their id, as URLs with the content.
 pub type Seen = HashMap<String, String>;
+
+/// The documents of a conversation with their texts.
+#[derive(Default)]
+pub struct Documents {
+    pub all: Vec<FileInfo>,
+    pub texts: Texts,
+}
+
+impl Documents {
+    pub async fn load(db: &Db, user: i64, conversation: &str, items: &[Value]) -> Result<Self> {
+        let items = items.iter().filter(|item| is_from_user(item));
+        let all = documents::all(items.flat_map(files_of));
+        let texts = if all.is_empty() {
+            Texts::new()
+        } else {
+            db.texts(user, conversation).await?
+        };
+        Ok(Self { all, texts })
+    }
+}
 
 pub fn files_of(item: &Value) -> Vec<FileInfo> {
     let files = item[EXTRA]["files"].as_array().into_iter().flatten();
@@ -44,7 +65,8 @@ pub fn all(items: &[Value]) -> Vec<FileInfo> {
 pub async fn load(db: &Db, user: i64, items: &[Value]) -> Result<Seen> {
     let (mut seen, mut left) = (Seen::new(), MAX_BYTES);
     let items = items.iter().rev().filter(|item| is_from_user(item));
-    for info in items.flat_map(files_of) {
+    let files = items.flat_map(files_of);
+    for info in files.filter(|file| media::is_picture(&file.mime)) {
         if seen.contains_key(&info.id) {
             continue;
         }
@@ -64,8 +86,8 @@ pub async fn load(db: &Db, user: i64, items: &[Value]) -> Result<Seen> {
     Ok(seen)
 }
 
-/// Replaces what only the web page understands with notes and pictures.
-pub fn explain(item: &mut Value, all: &[FileInfo], seen: &Seen) {
+/// Replaces what only the web page understands with notes, pictures and the texts of documents.
+pub fn explain(item: &mut Value, all: &[FileInfo], seen: &Seen, documents: &Documents) {
     let Some(extra) = item.as_object_mut().and_then(|item| item.remove(EXTRA)) else {
         return;
     };
@@ -95,6 +117,12 @@ pub fn explain(item: &mut Value, all: &[FileInfo], seen: &Seen) {
             };
             let _ = write!(text, "[The user has attached picture {number}.{note}]");
             pictures.push(url);
+        }
+        for document in documents::explain(&files, &documents.all, &documents.texts) {
+            if !text.is_empty() {
+                text.push_str("\n\n");
+            }
+            text.push_str(&document);
         }
         let pictures = pictures.into_iter().flatten();
         let pictures =

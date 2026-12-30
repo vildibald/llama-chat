@@ -26,7 +26,7 @@ const SESSION_COOKIE: &str = "llama_chat_session";
 const PENDING_COOKIE: &str = "llama_chat_oidc";
 
 /// Why a request failed. The web page has a text for each code.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
     /// llama-lb or the provider cannot be reached or does not work.
     Unavailable,
@@ -58,12 +58,15 @@ pub enum Failure {
     TooLarge,
     /// A file is not a PNG, JPEG or WebP.
     NotAPicture,
+    /// A document has no text for a model. With its name and the reason, for the user.
+    UnreadableFile(String),
+    TooManyFiles,
     /// The user has to delete something before there can be more files.
     StorageFull,
 }
 
 impl Failure {
-    pub const fn code(self) -> &'static str {
+    pub const fn code(&self) -> &'static str {
         match self {
             Self::Unavailable => "unavailable",
             Self::Failed => "failed",
@@ -84,11 +87,13 @@ impl Failure {
             Self::ModelNotFound => "model-not-found",
             Self::TooLarge => "too-large",
             Self::NotAPicture => "not-a-picture",
+            Self::UnreadableFile(_) => "unreadable-file",
+            Self::TooManyFiles => "too-many-files",
             Self::StorageFull => "storage-full",
         }
     }
 
-    const fn status(self) -> StatusCode {
+    const fn status(&self) -> StatusCode {
         match self {
             Self::Unavailable => StatusCode::BAD_GATEWAY,
             Self::Failed | Self::Expired | Self::WrongPassword | Self::NotLoggedIn => {
@@ -96,9 +101,9 @@ impl Failure {
             }
             Self::NotFound | Self::ModelNotFound => StatusCode::NOT_FOUND,
             Self::Answering => StatusCode::CONFLICT,
-            Self::BadRequest => StatusCode::BAD_REQUEST,
+            Self::BadRequest | Self::TooManyFiles => StatusCode::BAD_REQUEST,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
-            Self::NotAPicture => StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            Self::NotAPicture | Self::UnreadableFile(_) => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             Self::StorageFull => StatusCode::INSUFFICIENT_STORAGE,
             Self::TooManyAttempts => StatusCode::TOO_MANY_REQUESTS,
             Self::NoRole
@@ -121,7 +126,11 @@ impl From<anyhow::Error> for Failure {
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
-        let body = Json(json!({"error": self.code()}));
+        let mut body = json!({"error": self.code()});
+        if let Self::UnreadableFile(reason) = &self {
+            body["message"] = reason.as_str().into();
+        }
+        let body = Json(body);
         if self == Self::NotLoggedIn {
             let cookie = session_cookie("", 0);
             return (self.status(), [(header::SET_COOKIE, cookie)], body).into_response();
@@ -261,7 +270,7 @@ async fn oidc_login(State(app): State<Arc<App>>) -> Response {
         Ok((url, sealed)) => redirect(url.as_str(), &[pending_cookie(&sealed, LOGIN_SECS)]),
         Err(error) => {
             tracing::error!("the single sign-on provider is not available: {error:#}");
-            failed(Failure::Unavailable)
+            failed(&Failure::Unavailable)
         }
     }
 }
@@ -277,7 +286,7 @@ async fn oidc_callback(
     };
     match finish(&app, provider, callback, &headers).await {
         Ok(session) => redirect("/", &[session, pending_cookie("", 0)]),
-        Err(failure) => failed(failure),
+        Err(failure) => failed(&failure),
     }
 }
 
@@ -332,7 +341,7 @@ async fn logout(
 }
 
 /// Back to the web page, which says what went wrong.
-fn failed(failure: Failure) -> Response {
+fn failed(failure: &Failure) -> Response {
     let to = format!("/?login_error={}", failure.code());
     redirect(&to, &[pending_cookie("", 0)])
 }

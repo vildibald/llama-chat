@@ -261,7 +261,7 @@ test("a picture goes from the chat to the editor and back", async ({
   await button(page, "Send to chat").click();
   await expect(page).toHaveURL(address);
   const attached = page
-    .getByRole("list", { name: "Attached pictures" })
+    .getByRole("list", { name: "Attached files" })
     .getByRole("listitem");
   await expect(attached).toHaveCount(1);
 

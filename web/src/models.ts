@@ -33,6 +33,10 @@ export const SIZES: [string, string][] = [
 
 /** How many pictures a message can have. */
 export const MAX_PICTURES = 4;
+/** How many other files. */
+export const MAX_DOCUMENTS = 4;
+/** Of all files of a message, in bytes. */
+export const MAX_UPLOAD = 20 * 1024 * 1024;
 
 /** Why a message cannot be sent as it is. Empty when it can. */
 export function obstacle(

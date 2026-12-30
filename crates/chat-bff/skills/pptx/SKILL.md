@@ -1,6 +1,6 @@
 ---
 name: pptx
-description: Makes and changes PowerPoint presentations (.pptx) with bullets, columns, tables, charts and notes. Use it whenever the user wants a presentation or slides.
+description: Makes and changes PowerPoint presentations (.pptx) with bullets, columns, tables, charts and notes. Use it whenever the user wants a presentation or slides. Not for questions about an attached file, whose text you have already.
 metadata:
   llama-chat-tools: docs__create_pptx
 ---
@@ -35,6 +35,8 @@ Make the presentation with the tool `docs__create_pptx`. Do not write the slides
 ## Changes
 
 The tool always makes a new file. Send the whole presentation again, with all slides and notes, and change only what the user wants.
+
+The same goes for a file that the user has attached: you only have its text. Make a new presentation with all of it, and say that its own look, pictures and charts are not in the new file.
 
 ## Afterwards
 

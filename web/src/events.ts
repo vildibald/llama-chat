@@ -4,6 +4,8 @@ export interface FileInfo {
   name: string;
   mime: string;
   size: number;
+  /** The length of its text, only of documents that the user has attached. */
+  chars?: number;
 }
 
 /** The events of an answer, see docs/chat.md. */
@@ -21,7 +23,7 @@ export type AnswerEvent =
         is_error: boolean;
       };
     }
-  /** The pictures that came with the message, as the server has stored them. */
+  /** The files that came with the message, as the server has stored them. */
   | { name: "question"; data: { files: FileInfo[] } }
   /** For the editor: base64 that has to be joined, and then its type. */
   | { name: "part"; data: { content: string } }

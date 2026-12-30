@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Document from "./Document.svelte";
   import Files from "./Files.svelte";
   import Spinner from "./Spinner.svelte";
   import ToolCall from "./ToolCall.svelte";
@@ -54,6 +55,9 @@
         {/each}
       </div>
     {/if}
+    {#each entry.documents as file, index (index)}
+      <Document {file} />
+    {/each}
     {#if entry.text}<div class="text">{entry.text}</div>{/if}
   </article>
 {:else}
@@ -98,6 +102,8 @@
 
 <style>
   .user {
+    display: grid;
+    gap: 0.5rem;
     justify-self: end;
     max-width: 85%;
     padding: 0.6rem 1rem;
@@ -114,10 +120,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-  }
-
-  .pictures + .text {
-    margin-top: 0.5rem;
   }
 
   img {

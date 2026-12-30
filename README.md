@@ -6,7 +6,7 @@ A chat for self-hosted models behind [llama-lb](https://github.com/vildibald/lla
 
 - Streams answers, and shows the reasoning and the tools of the model
 - Makes, edits and shows images, and makes videos
-- Makes and shows Excel, Word and PowerPoint files
+- Reads text, PDF and Office files, and makes Excel, Word and PowerPoint files
 - Uses the tools of your MCP servers
 - Login with Rauthy or with the password of llama-lb
 

@@ -1,4 +1,4 @@
-import type { FileInfo } from "./events.ts";
+import type { Attached } from "./items.ts";
 
 /** What preview.html can show. */
 export type Format = "docx" | "pptx" | "xlsx";
@@ -27,7 +27,7 @@ const TYPES: Record<string, Format> = {
 };
 
 /** Null if there is no preview for the file. */
-export function formatOf({ mime, name }: FileInfo): Format | null {
+export function formatOf({ mime, name }: Attached): Format | null {
   const [, ending] = /\.(docx|pptx|xlsx)$/i.exec(name) ?? [];
   // Some tools do not know the type of their files.
   return TYPES[mime] ?? (ending?.toLowerCase() as Format | undefined) ?? null;

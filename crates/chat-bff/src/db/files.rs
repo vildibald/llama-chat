@@ -1,6 +1,8 @@
 //! Pictures of the user, and what tools and models have made besides text. A file goes with the
 //! message that it was sent with or made for.
 
+use std::collections::HashMap;
+
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, SqliteConnection};
@@ -15,6 +17,27 @@ pub struct FileInfo {
     pub name: String,
     pub mime: String,
     pub size: usize,
+    /// The length of the text, only of documents that the user has attached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chars: Option<usize>,
+}
+
+/// What comes with a message of the user.
+#[derive(Debug, Clone)]
+pub struct Upload {
+    pub info: FileInfo,
+    pub file: File,
+    /// Only of documents.
+    pub text: Option<String>,
+}
+
+impl Upload {
+    #[must_use]
+    pub fn new(file: File, text: Option<String>) -> Self {
+        let mut info = FileInfo::of(&file);
+        info.chars = text.as_ref().map(|text| text.chars().count());
+        Self { info, file, text }
+    }
 }
 
 impl FileInfo {
@@ -26,8 +49,28 @@ impl FileInfo {
             name: file.name.clone(),
             mime: file.mime.clone(),
             size: file.content.len(),
+            chars: None,
         }
     }
+}
+
+/// Adds a file of the user to a message.
+pub(super) async fn insert_upload(
+    db: &mut SqliteConnection,
+    message: i64,
+    upload: &Upload,
+) -> Result<()> {
+    let Upload { info, file, text } = upload;
+    insert(db, message, info, file, true).await?;
+    if let Some(text) = text {
+        sqlx::query("UPDATE files SET text = ? WHERE id = ?")
+            .bind(text)
+            .bind(&info.id)
+            .execute(db)
+            .await
+            .context("saving the text of a file")?;
+    }
+    Ok(())
 }
 
 /// Adds a file to a message.
@@ -95,7 +138,8 @@ impl Db {
     pub(crate) async fn stored_bytes(&self, user: i64) -> Result<i64> {
         sqlx::query_scalar(
             "SELECT
-                 (SELECT coalesce(sum(length(content)), 0) FROM conversations
+                 (SELECT coalesce(sum(length(content) + coalesce(octet_length(text), 0)), 0)
+                  FROM conversations
                   JOIN items ON conversation_id = conversations.id
                   JOIN files ON message_id = items.id
                   WHERE user_id = ?1)
@@ -107,6 +151,26 @@ impl Db {
         .fetch_one(&self.pool)
         .await
         .context("measuring the files of a user")
+    }
+
+    /// The texts of all documents in a conversation, by the id of the file.
+    pub(crate) async fn texts(
+        &self,
+        user: i64,
+        conversation: &str,
+    ) -> Result<HashMap<String, String>> {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT files.id, text FROM files
+             JOIN items ON items.id = message_id
+             JOIN conversations ON conversations.id = conversation_id
+             WHERE user_id = ? AND conversation_id = ? AND text IS NOT NULL",
+        )
+        .bind(user)
+        .bind(conversation)
+        .fetch_all(&self.pool)
+        .await
+        .context("reading the texts of files")?;
+        Ok(rows.into_iter().collect())
     }
 
     /// A file from a conversation of the user.

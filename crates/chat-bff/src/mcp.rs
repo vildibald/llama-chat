@@ -20,6 +20,7 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 
 use crate::{
     config::McpServer,
+    documents,
     tools::{Call, Output, Server, Tool, Tools},
 };
 
@@ -87,10 +88,20 @@ impl Tools for McpTools {
                 tools: online
                     .into_iter()
                     .flat_map(|online| online.tools.into_iter().map(|found| found.tool))
+                    // Only this server calls it.
+                    .filter(|tool| tool.name != documents::READER)
                     .collect(),
             }
         });
         servers.collect()
+    }
+
+    fn has(&self, name: &str) -> bool {
+        let mut online = self
+            .servers
+            .iter()
+            .filter_map(|connection| connection.online());
+        online.any(|online| online.tools.iter().any(|found| found.tool.name == name))
     }
 
     fn call<'a>(&'a self, name: &'a str, arguments: Map<String, Value>) -> Call<'a> {

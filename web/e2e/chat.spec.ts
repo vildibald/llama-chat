@@ -253,7 +253,7 @@ test("switches tools off", async ({ page }) => {
   const button = page.getByRole("button", { name: /^Tools/ });
   const tools = page.getByRole("group", { name: "Tools" });
   const toggle = (name: string) => tools.getByRole("checkbox", { name });
-  await expect(button).toHaveAccessibleName("Tools, 9 on");
+  await expect(button).toHaveAccessibleName("Tools, 10 on");
   await button.click();
   await expect(tools).toContainText("gone not reachable");
   await toggle("draw").uncheck();
@@ -265,7 +265,7 @@ test("switches tools off", async ({ page }) => {
   );
 
   await page.reload();
-  await expect(button).toHaveAccessibleName("Tools, 8 on");
+  await expect(button).toHaveAccessibleName("Tools, 9 on");
   await button.click();
   await toggle("docs").uncheck();
   await toggle("media").uncheck();
@@ -277,7 +277,7 @@ test("switches tools off", async ({ page }) => {
   await expect(answers(page).last()).toContainText("has nothing.");
   // A new conversation has all of them.
   await list(page).getByRole("link", { name: "New chat" }).click();
-  await expect(button).toHaveAccessibleName("Tools, 9 on");
+  await expect(button).toHaveAccessibleName("Tools, 10 on");
 });
 
 test("the model loads a skill and uses its tool", async ({ page }) => {
