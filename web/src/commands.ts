@@ -1,6 +1,6 @@
 import type { Mode } from "./models.ts";
 
-/** What a message can begin with: `/image`, or `/` and the name of a skill. */
+/** What a message can begin with: `/video`, or `/` and the name of a skill. */
 export interface Command {
   name: string;
   description: string;
@@ -18,18 +18,18 @@ interface Skill {
 
 /** Only what the user can use. */
 export function commandsFor(modes: Mode[], skills: Skill[]): Command[] {
-  const media: Command[] = [
-    { name: "image", description: "Make or change a picture", mode: "image" },
-    { name: "video", description: "Make a video", mode: "video" },
-  ];
-  const own = media.filter(({ mode }) => modes.includes(mode));
+  const video: Command = {
+    name: "video",
+    description: "Make a video",
+    mode: "video",
+  };
+  const own = modes.includes("video") ? [video] : [];
   if (!modes.includes("chat")) {
     return own;
   }
-  // Nobody should get a skill where all others get a picture.
+  // Nobody should get a skill where all others get a video.
   const free = skills.filter(
-    ({ name, usable }) =>
-      usable && media.every((command) => command.name !== name),
+    ({ name, usable }) => usable && name !== video.name,
   );
   const loading = free.map(({ name, description }): Command => {
     return { name, description, mode: "chat", skill: name };

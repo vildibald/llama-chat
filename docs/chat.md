@@ -8,7 +8,7 @@ A message can begin with a command. After `/`, the page shows those that are ava
 
 | Command | Meaning |
 |---|---|
-| `/image`, `/video` | Sends the message to a model for [images or videos](media.md), like the buttons above it |
+| `/video` | Sends the message to a model for [videos](media.md), like the button above it |
 | `/xlsx`, `/docx`, `/pptx`, and all other [skills](skills.md) | Switches the skill on for the conversation, like the menu **Skills** |
 
 The page takes the command out of the text, so the server and the model do not see it. Anything else that begins with `/` is normal text.

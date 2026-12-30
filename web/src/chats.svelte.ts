@@ -89,15 +89,14 @@ export class Chat {
     const pictures = attachments.map(({ url, name, stored }) =>
       stored ? shown(stored) : { url, name },
     );
-    const makes = mode === "chat" ? {} : { makes: mode };
-    this.entries.push({ role: "user", text, pictures, ...makes });
+    this.entries.push({ role: "user", text, pictures });
     const question: api.NewMessage = {
       text,
       pictures: attachments.flatMap(({ stored }) => stored?.id ?? []),
       files: attachments.flatMap(({ file }) => file ?? []),
     };
-    if (mode !== "chat") {
-      question.media = toOrder(mode, this.#chats.choices[mode]);
+    if (mode === "video") {
+      question.media = toOrder(this.#chats.video);
     }
     const isSent = await this.#answer(question);
     if (!isSent) {
@@ -112,9 +111,7 @@ export class Chat {
 
   /** The model for the next message. */
   get currentModel(): string {
-    return this.mode === "chat"
-      ? this.model
-      : this.#chats.choices[this.mode].model;
+    return this.mode === "chat" ? this.model : this.#chats.video.model;
   }
 
   /** Why the message cannot be sent, if the user has to know. */
@@ -325,7 +322,7 @@ export class Chat {
   }
 
   async #create(): Promise<string> {
-    // Someone may have only models for pictures.
+    // Someone may have only models for videos.
     const model = this.model || this.currentModel;
     const created = await api.createConversation(
       model,
@@ -390,15 +387,11 @@ export class Chat {
   }
 }
 
-function lastChoices(): Record<"image" | "video", Choice> {
-  const none = { model: "", size: "", amount: "" };
-  const last = JSON.parse(localStorage.getItem(LAST_CHOICE) ?? "{}") as Partial<
-    Record<"image" | "video", Choice>
-  >;
-  return {
-    image: { ...none, ...last.image },
-    video: { ...none, ...last.video },
+function lastChoice(): Choice {
+  const last = JSON.parse(localStorage.getItem(LAST_CHOICE) ?? "{}") as {
+    video?: Choice;
   };
+  return { model: "", size: "", amount: "", ...last.video };
 }
 
 /** Everything behind the login. */
@@ -406,8 +399,8 @@ export class Chats {
   list = $state<Summary[]>([]);
   next = $state<string | null>(null);
   models = $state.raw<Model[]>([]);
-  /** What the user has last chosen for pictures and videos. */
-  choices = $state<Record<"image" | "video", Choice>>(lastChoices());
+  /** What the user has last chosen for videos. */
+  video = $state<Choice>(lastChoice());
   /** The servers with tools, without a connection as well. */
   servers = $state<api.ToolServer[]>([]);
   skills = $state.raw<api.Skill[]>([]);
@@ -434,7 +427,7 @@ export class Chats {
       this.servers = servers;
       this.skills = skills;
       this.models = models;
-      this.#checkChoices();
+      this.#checkChoice();
       this.list = page.items;
       this.next = page.next;
       if (!this.open.model && this.open.id === null) {
@@ -581,17 +574,15 @@ export class Chats {
   }
 
   /** Models can be gone since the last visit. */
-  #checkChoices(): void {
-    for (const kind of ["image", "video"] as const) {
-      const names = modelsFor(this.models, kind);
-      if (!names.includes(this.choices[kind].model)) {
-        this.choices[kind].model = names[0] ?? "";
-      }
+  #checkChoice(): void {
+    const names = modelsFor(this.models, "video");
+    if (!names.includes(this.video.model)) {
+      this.video.model = names[0] ?? "";
     }
   }
 
-  choose(kind: "image" | "video", change: Partial<Choice>): void {
-    Object.assign(this.choices[kind], change);
-    localStorage.setItem(LAST_CHOICE, JSON.stringify(this.choices));
+  chooseVideo(change: Partial<Choice>): void {
+    Object.assign(this.video, change);
+    localStorage.setItem(LAST_CHOICE, JSON.stringify({ video: this.video }));
   }
 }

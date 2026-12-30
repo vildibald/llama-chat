@@ -316,15 +316,10 @@ test("commands choose what gets the message", async ({ page }) => {
   const mode = (name: string) => page.getByRole("radio", { name });
   await input.pressSequentially("/");
   // The other skills have no tools here.
-  await expect(commands.getByRole("option")).toContainText([
-    "/image",
-    "/video",
-    "/memo",
-  ]);
-  await expect(chosen).toContainText("/image");
+  await expect(commands.getByRole("option")).toContainText(["/video", "/memo"]);
+  await expect(chosen).toContainText("/video");
   await page.keyboard.press("ArrowUp");
   await expect(chosen).toContainText("/memo");
-  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(mode("Video")).toBeChecked();
@@ -339,16 +334,18 @@ test("commands choose what gets the message", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(answers(page)).toContainText("Memos are short.");
 
-  await input.pressSequentially("/image A cat");
-  await expect(input).toHaveValue("A cat");
+  await input.pressSequentially("/video endless");
+  await expect(input).toHaveValue("endless");
   await page.keyboard.press("Enter");
-  await expect(answers(page).last().getByRole("img")).toHaveCount(1);
+  const cancel = page.getByRole("button", { name: "Cancel video" });
+  await cancel.click();
+  await expect(cancel).toBeHidden();
 
-  await input.pressSequentially("/i");
+  await input.pressSequentially("/v");
   await expect(commands).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(commands).toBeHidden();
-  await expect(input).toHaveValue("/i");
+  await expect(input).toHaveValue("/v");
   await mode("Chat").check();
   await say(page, "/etc/hosts is a file");
   await expect(answers(page).last()).toContainText("/etc/hosts is a file");

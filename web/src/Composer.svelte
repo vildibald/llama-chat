@@ -7,7 +7,7 @@
   import type { Chats } from "./chats.svelte";
   import { commandsFor, matching, split, type Command } from "./commands";
   import type { Studio } from "./editor/studio.svelte";
-  import { AMOUNTS, MODES, SIZES, modelsFor, type Mode } from "./models";
+  import { LENGTHS, MODES, SIZES, modelsFor, type Mode } from "./models";
   import { ACCEPT } from "./pictures";
 
   interface Props {
@@ -22,8 +22,6 @@
   const modes = $derived(
     MODES.filter(({ mode }) => modelsFor(chats.models, mode).length > 0),
   );
-  const kind = $derived(chat.mode === "chat" ? null : chat.mode);
-  const choice = $derived(kind && chats.choices[kind]);
   const models = $derived(modelsFor(chats.models, chat.mode));
   const canAttach = $derived(
     chats.models.some(({ can }) =>
@@ -113,7 +111,7 @@
     }
   }
 
-  // Someone may have only models for pictures.
+  // Someone may have only models for videos.
   $effect(() => {
     const first = modes[0];
     if (first && !modes.some(({ mode }) => mode === chat.mode)) {
@@ -125,7 +123,7 @@
     if (chat.mode === "chat") {
       void chat.setModel(model);
     } else {
-      chats.choose(chat.mode, { model });
+      chats.chooseVideo({ model });
     }
   }
 
@@ -174,9 +172,6 @@
       chat: commands.length
         ? "Write a message, or / for commands"
         : "Write a message",
-      image: chat.attachments.length
-        ? "Describe the change"
-        : "Describe the picture",
       video: "Describe the video",
     }[chat.mode],
   );
@@ -300,15 +295,12 @@
           <option value={model}>{model}</option>
         {/each}
       </select>
-      {#if kind && choice}
-        {@render options("Size", choice.size, SIZES[kind], (size) =>
-          chats.choose(kind, { size }),
+      {#if chat.mode === "video"}
+        {@render options("Size", chats.video.size, SIZES.video, (size) =>
+          chats.chooseVideo({ size }),
         )}
-        {@render options(
-          kind === "image" ? "Number" : "Length",
-          choice.amount,
-          AMOUNTS[kind],
-          (amount) => chats.choose(kind, { amount }),
+        {@render options("Length", chats.video.amount, LENGTHS, (amount) =>
+          chats.chooseVideo({ amount }),
         )}
       {:else}
         {#if chats.servers.length > 0}

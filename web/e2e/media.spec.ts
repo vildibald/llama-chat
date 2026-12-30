@@ -25,32 +25,25 @@ test("makes pictures and goes on with one", async ({ page }) => {
       violations.push(message.text());
     }
   });
-  await mode(page, "Image").check();
-  await expect(page.getByLabel("Model")).toHaveValue("painter");
-  await page.getByLabel("Number").selectOption("2 pictures");
-  await say(page, "A cat");
+  // Pictures are for the tools of the chat model.
+  await expect(page.getByRole("radio")).toHaveCount(2);
+  await expect(mode(page, "Image")).toHaveCount(0);
+  await say(page, "draw");
   const pictures = answers(page).getByRole("img");
-  await expect(pictures).toHaveCount(2);
+  await expect(pictures).toHaveCount(1);
   await expect.poll(() => widthOf(pictures.first())).toBe(8);
-  await expect(page).toHaveTitle("A cat");
+  await expect(stop(page)).toBeHidden();
 
-  await answers(page).getByRole("button", { name: "Use" }).first().click();
+  await answers(page).getByRole("button", { name: "Use" }).click();
   await expect(attached(page)).toHaveCount(1);
-  await page.getByLabel("Model").selectOption("upscaler");
-  await page.getByLabel("Number").selectOption("1 picture");
-  // Upscaling needs no text.
-  await page.getByRole("button", { name: "Send" }).click();
+  await say(page, "change it");
   await expect(answers(page)).toHaveCount(2);
+  await expect(answers(page).last()).toContainText("media › edit_image");
   await expect(answers(page).last().getByRole("img")).toHaveCount(1);
   await expect(attached(page)).toHaveCount(0);
 
   await page.reload();
-  await expect(page.getByRole("img", { name: /^picture-/ })).toHaveCount(4);
-  await mode(page, "Image").check();
-  await expect(page.getByLabel("Model")).toHaveValue("upscaler");
-  await expect(page.getByText("needs a picture")).toBeVisible();
-  await mode(page, "Chat").check();
-  await expect(page.getByLabel("Model")).toHaveValue("alpha");
+  await expect(page.getByRole("img", { name: /^picture-/ })).toHaveCount(3);
   expect(violations).toEqual([]);
 });
 
@@ -112,15 +105,6 @@ test("photos become smaller, and other files are refused", async ({ page }) => {
   await expect(attached(page)).toHaveCount(4);
 });
 
-test("a picture can be stopped and tried again", async ({ page }) => {
-  await mode(page, "Image").check();
-  await say(page, "slow");
-  await stop(page).click();
-  await expect(answers(page)).toHaveCount(0);
-  await expect(page.getByText("has no answer")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
-});
-
 test("a wheel turns until a picture is there", async ({ page }) => {
   const status = answers(page).getByRole("status");
   const wheel = status.locator(".wheel");
@@ -131,16 +115,9 @@ test("a wheel turns until a picture is there", async ({ page }) => {
   await expect(answers(page)).toContainText("failed");
   await expect(status).toHaveCount(0);
 
-  await mode(page, "Image").check();
-  await say(page, "slow");
-  await expect(status).toHaveText("The picture is being made…");
-  await expect(wheel).toBeVisible();
-  await stop(page).click();
-  await expect(status).toHaveCount(0);
-
   await attach(page, cat);
   await expect(attached(page)).toHaveCount(1);
-  await say(page, "slow");
+  await say(page, "change slow");
   await expect(status).toHaveText("The picture is being edited…");
   await page.emulateMedia({ reducedMotion: "reduce" });
   const animation = wheel.evaluate((node) => getComputedStyle(node).animation);
@@ -155,11 +132,10 @@ test("goes to the wheel also right after a click", async ({ page }) => {
     await expect(answers(page)).toHaveCount(count);
     await expect(stop(page)).toBeHidden();
   }
-  await mode(page, "Image").check();
   await answers(page)
     .last()
     .click({ position: { x: 5, y: 5 } });
-  await say(page, "slow");
+  await say(page, "draw slow");
   const wheel = page.locator(".wheel");
   await expect(wheel).toBeAttached();
   await expect(wheel).toBeInViewport({ ratio: 1 });
@@ -230,7 +206,7 @@ test.describe("on a phone", () => {
   test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
 
   test("the message box fits", async ({ page }) => {
-    await mode(page, "Image").check();
+    await mode(page, "Video").check();
     await attach(page, cat, cat, cat, cat);
     await expect(attached(page)).toHaveCount(4);
     const send = page.getByRole("button", { name: "Send" });

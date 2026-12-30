@@ -13,15 +13,11 @@ const models: Model[] = [
   { id: "eyes", can: ["chat", "see"] },
   { id: "blind", can: ["chat"] },
   { id: "painter", can: ["make_image", "edit_image"] },
-  { id: "upscaler", can: ["edit_image"] },
-  { id: "drawer", can: ["make_image"] },
   { id: "filmer", can: ["make_video"] },
 ];
 
 test("each mode has its models", () => {
   assert.deepEqual(modelsFor(models, "chat"), ["eyes", "blind"]);
-  const image = ["painter", "upscaler", "drawer"];
-  assert.deepEqual(modelsFor(models, "image"), image);
   assert.deepEqual(modelsFor(models, "video"), ["filmer"]);
 });
 
@@ -30,10 +26,6 @@ test("says what is in the way of a message", () => {
     ["chat", "eyes", "", 1, /^$/],
     ["chat", "blind", "", 1, /cannot see/],
     ["chat", "blind", "Make it blue", 1, /^$/],
-    ["image", "painter", "A cat", 0, /^$/],
-    ["image", "upscaler", "", 0, /needs a picture/],
-    ["image", "upscaler", "", 1, /^$/],
-    ["image", "drawer", "Blue", 1, /cannot change/],
     ["video", "filmer", "Waves", 1, /^$/],
     ["video", "filmer", "Waves", 2, /one picture/],
   ];
@@ -44,9 +36,9 @@ test("says what is in the way of a message", () => {
 
 test("only what the user has chosen is sent", () => {
   const none = { model: "m", size: "", amount: "" };
-  assert.deepEqual(toOrder("image", none), { kind: "image", model: "m" });
+  assert.deepEqual(toOrder(none), { kind: "video", model: "m" });
   const chosen = { model: "m", size: "832x480", amount: "5" };
-  assert.deepEqual(toOrder("video", chosen), {
+  assert.deepEqual(toOrder(chosen), {
     kind: "video",
     model: "m",
     size: "832x480",

@@ -3,7 +3,7 @@ import type { AnswerEvent, FileInfo } from "./events.ts";
 export const fileUrl = (id: string): string =>
   `/api/files/${encodeURIComponent(id)}`;
 
-/** What a message can want instead of an answer in text. */
+/** What a message can want instead of an answer in text. The page once had a mode for pictures. */
 export type Makes = "image" | "video";
 
 /** What is stored of a conversation: input items of the Responses API. */

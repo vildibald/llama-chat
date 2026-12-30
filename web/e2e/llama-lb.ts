@@ -107,6 +107,12 @@ async function answer(
     call("media__make_image", { prompt, format: "square" });
     return;
   }
+  // "change a" and "change slow" work on the first picture.
+  if (text.startsWith("change ")) {
+    const prompt = text.startsWith("change slow") ? "slow" : "A dog";
+    call("media__edit_image", { model: "painter", pictures: [1], prompt });
+    return;
+  }
   let words: string[];
   if (text.startsWith("slow")) {
     words = Array.from({ length: 300 }, (_, i) => `word${i} \n\n`);
