@@ -85,4 +85,10 @@
     border-radius: 10px;
     background: var(--surface);
   }
+
+  @media (max-width: 48rem) {
+    .list {
+      width: 100%;
+    }
+  }
 </style>
