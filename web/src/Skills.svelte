@@ -24,7 +24,7 @@
     always loaded in this conversation.
   </p>
   {#each chats.skills as { name, description, usable } (name)}
-    <label title={description}>
+    <label>
       <input
         type="checkbox"
         checked={isPinned(name)}
@@ -71,15 +71,9 @@
     font-size: 13px;
   }
 
-  /* The rest is for the model. */
   .description {
-    display: -webkit-box;
     flex-basis: 100%;
     margin-left: 1.35rem;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
   }
 
   input {

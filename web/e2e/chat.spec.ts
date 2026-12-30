@@ -420,6 +420,28 @@ test.describe("on a phone", () => {
     ).toBeVisible();
   });
 
+  test("descriptions of skills can be read to the end", async ({ page }) => {
+    await page.getByRole("button", { name: /^Skills/ }).tap();
+    const list = page.getByRole("group", { name: "Skills" });
+    const descriptions = list.locator(".description");
+    await expect(descriptions.first()).toBeVisible();
+    for (const text of await descriptions.all()) {
+      const isWhole = await text.evaluate(
+        (node) => node.scrollHeight <= node.clientHeight,
+      );
+      expect(isWhole).toBe(true);
+    }
+    const last = list.getByRole("checkbox").last();
+    await last.scrollIntoViewIfNeeded();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    const [menu, box] = await Promise.all([
+      list.boundingBox(),
+      page.locator(".box").boundingBox(),
+    ]);
+    // Without the border of the box.
+    expect(menu?.width).toBe((box?.width ?? 0) - 2);
+  });
+
   test("the end stays visible above the keyboard", async ({ page }) => {
     // Browsers in tests have no keyboard, so this asks for the behavior and imitates it.
     await expect(page.locator("meta[name=viewport]")).toHaveAttribute(
