@@ -46,8 +46,14 @@ export class Chat {
   draft = $state("");
   /** The pictures for the next message. */
   attachments = $state.raw<Attachment[]>([]);
+  /** How many more pictures are being made ready. */
+  preparing = $state(0);
+  /** The message goes out as soon as its pictures are ready. */
+  waiting = $state(false);
 
   #controller: AbortController | null = null;
+  /** Whether all pictures could be attached, once they are ready. */
+  #attaching: Promise<boolean> = Promise.resolve(true);
   /** Whether it worked, while a skill is being switched on or off. */
   #pinning: Promise<boolean> | null = null;
   readonly #chats: Chats;
@@ -76,7 +82,7 @@ export class Chat {
   }
 
   async send(): Promise<void> {
-    if (!this.canSend) {
+    if (!this.canSend || !(await this.#hasPictures()) || !this.canSend) {
       return;
     }
     const text = this.draft.trim();
@@ -104,31 +110,62 @@ export class Chat {
     }
   }
 
+  /** Waits for the pictures of the message. False if one is missing, which the user sees. */
+  async #hasPictures(): Promise<boolean> {
+    let isComplete = true;
+    this.waiting = this.preparing > 0;
+    while (this.preparing > 0) {
+      isComplete = (await this.#attaching) && isComplete;
+    }
+    this.waiting = false;
+    return isComplete;
+  }
+
   /** Why the message cannot be sent, if the user has to know. */
   get obstacle(): string {
-    const { model, draft, attachments } = this;
     const { models } = this.#chats;
-    return obstacle(models, model, draft.trim(), attachments.length);
+    const pictures = this.attachments.length + this.preparing;
+    return obstacle(models, this.model, this.draft.trim(), pictures);
   }
 
   get canSend(): boolean {
     const hasText = this.draft.trim() !== "";
-    const isEnough = hasText || this.attachments.length > 0;
+    const hasPictures = this.attachments.length + this.preparing > 0;
+    const isFree = !this.answering && !this.waiting;
     return (
-      isEnough && !this.answering && this.model !== "" && this.obstacle === ""
+      (hasText || hasPictures) &&
+      isFree &&
+      this.model !== "" &&
+      this.obstacle === ""
     );
   }
 
   /** Adds pictures from the computer. */
-  async attach(files: Iterable<File>): Promise<void> {
+  async attach(files: File[]): Promise<void> {
     this.problem = null;
+    const before = this.preparing > 0 ? this.#attaching : true;
+    this.preparing += files.length;
+    const added = this.#prepare(files);
+    this.#attaching = Promise.all([before, added]).then((all) =>
+      all.every(Boolean),
+    );
+    await added;
+  }
+
+  /** False if one of them cannot be used. */
+  async #prepare(files: File[]): Promise<boolean> {
+    let isComplete = true;
     for (const file of files) {
       try {
         this.#add(await prepare(file));
       } catch (error) {
+        isComplete = false;
         this.fail(error);
+      } finally {
+        this.preparing -= 1;
       }
     }
+    return isComplete;
   }
 
   /** Adds a picture of the conversation. */

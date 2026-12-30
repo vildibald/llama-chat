@@ -18,7 +18,7 @@ If the `/mcp` of llama-lb is in `mcp_servers`, remove it: its tools do the same,
 
 ## Pictures of the user
 
-A message can have 4 pictures, as PNG, JPEG or WebP, by button, paste or drag. **Use** below a picture attaches it to the next message, so it can be changed further. **Edit** opens it in the [editor](editor.md). New ones can have 20 MB together. The page makes pictures smaller that have more than 2048 pixels on a side, and turns photos upright.
+A message can have 4 pictures, as PNG, JPEG or WebP, by button, paste or drag. **Use** below a picture attaches it to the next message, so it can be changed further. **Edit** opens it in the [editor](editor.md). New ones can have 20 MB together. The page makes pictures smaller that have more than 2048 pixels on a side, and turns photos upright. A message that is sent before that is done waits for it.
 
 | Sent to | Meaning of the pictures |
 |---|---|
