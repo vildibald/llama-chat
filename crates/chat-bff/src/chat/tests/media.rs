@@ -12,7 +12,7 @@ const MADE: &[u8] = b"\x89PNG\r\n\x1a\nmade";
 const MP4: &[u8] = b"\0\0\0\x18ftypisom and so on";
 
 /// `m` can see pictures, `blind` cannot.
-async fn setup(format: Format) -> Setup {
+pub async fn setup(format: Format) -> Setup {
     setup_with(format, |_| {}).await
 }
 
@@ -124,17 +124,19 @@ fn id_of(files: &Value, at: usize) -> String {
 async fn the_switch_sends_the_text_to_an_image_model() {
     for format in FORMATS {
         let setup = setup(format).await;
-        setup.llama_lb.lock().media.pictures = Some(pictures(2));
+        setup.llama_lb.lock().media.pictures = Some(pictures(1));
         let order = json!({"kind": "image", "model": "painter", "size": "1024x768", "n": 2});
         let events = setup.send(json!({"text": " A cat ", "media": order})).await;
         assert_eq!(names(&events), ["media", "done"]);
         assert_eq!(events[1].1["conversation"]["title"], "A cat");
         let expected = Made {
             path: "/v1/images/generations".into(),
-            fields: json!({"model": "painter", "prompt": "A cat", "size": "1024x768", "n": 2}),
+            fields: json!({"model": "painter", "prompt": "A cat", "size": "1024x768"}),
             files: vec![],
         };
-        assert_eq!(setup.made(), std::slice::from_ref(&expected));
+        // Many engines refuse to make several at once.
+        let twice = [expected.clone(), expected];
+        assert_eq!(setup.made(), twice);
         let old = id_of(&events[0].1, 1);
         let shown = setup.file("ana", &old).await;
         assert_eq!(shown.headers()["content-type"], "image/png");
@@ -142,7 +144,7 @@ async fn the_switch_sends_the_text_to_an_image_model() {
 
         // Once more, with the same model and options.
         let events = setup.send(json!({"again": true})).await;
-        assert_eq!(setup.made(), [expected.clone(), expected]);
+        assert_eq!(setup.made(), [twice.clone(), twice].concat());
         assert_eq!(setup.file("ana", &old).await.status(), 404);
         assert_eq!(setup.items().await.len(), 2);
 
@@ -448,6 +450,108 @@ async fn a_chat_model_makes_and_edits_pictures() {
         let asked = setup.asked(1).to_string();
         assert!(asked.contains("is picture 2.]"), "{asked}");
     }
+}
+
+#[tokio::test]
+async fn a_chat_model_chooses_formats_and_the_number_of_pictures() {
+    let format = Format::Completions;
+    let setup = setup(format).await;
+    let make = "media__make_image";
+    let edit = "media__edit_image";
+    let film = "media__make_video";
+    let calls = [
+        (
+            make,
+            json!({"prompt": "A", "format": "large_square", "count": 3}),
+        ),
+        // Too many, and what is usual.
+        (make, json!({"prompt": "B", "format": "square", "count": 9})),
+        (make, json!({"prompt": "C", "count": 1})),
+        (make, json!({"prompt": "D", "format": "round"})),
+        (
+            edit,
+            json!({"pictures": [1], "prompt": "E", "model": "painter",
+            "format": "landscape", "count": 2}),
+        ),
+        (
+            edit,
+            json!({"pictures": [1], "prompt": "F", "model": "painter",
+            "format": "same", "count": 1}),
+        ),
+        (film, json!({"prompt": "G", "format": "large_portrait"})),
+        (
+            film,
+            json!({"prompt": "H", "pictures": [], "format": "any", "seconds": 3}),
+        ),
+        (film, json!({"prompt": "I", "format": "square"})),
+    ]
+    .map(|(name, input)| (name, input.to_string()));
+    let calls = calls
+        .each_ref()
+        .map(|(name, input)| (*name, input.as_str()));
+    setup.reply(called(format, &calls));
+    setup.reply(said(format, "Here."));
+    let events = setup.upload_ok(json!({"text": "Go"}), &[PNG]).await;
+    let results = events.iter().filter(|(name, _)| name == "tool_result");
+    let failed: Vec<_> = results
+        .filter(|(_, data)| data["is_error"] == true)
+        .map(|(_, data)| data["output"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        failed,
+        [
+            "Set format to one of these: square, landscape, portrait, large_square.",
+            "Set format to one of these: any, landscape, portrait, large_landscape, large_portrait.",
+        ]
+    );
+    let mut orders: Vec<_> = setup.made().into_iter().map(|made| made.fields).collect();
+    orders.sort_by_key(|fields| fields["prompt"].to_string());
+    // Several pictures are several requests.
+    let orders: Vec<_> = orders
+        .chunk_by(|a, b| a == b)
+        .map(|same| {
+            let mut order = same[0].clone();
+            if same.len() > 1 {
+                order["times"] = same.len().into();
+            }
+            order
+        })
+        .collect();
+    assert_eq!(
+        orders,
+        [
+            json!({"model": "painter", "prompt": "A", "size": "1536x1536", "times": 3}),
+            json!({"model": "painter", "prompt": "B", "size": "1024x1024", "times": 4}),
+            json!({"model": "painter", "prompt": "C", "size": "1024x1024"}),
+            json!({"model": "painter", "prompt": "E", "size": "1216x832", "times": 2}),
+            json!({"model": "painter", "prompt": "F"}),
+            json!({"model": "filmer", "prompt": "G", "size": "720x1280"}),
+            json!({"model": "filmer", "prompt": "H", "seconds": 3}),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn pictures_that_were_made_count_if_the_next_one_fails() {
+    let format = Format::Responses;
+    let setup = setup(format).await;
+    setup.llama_lb.lock().media.pictures = Some(pictures(1));
+    setup.llama_lb.lock().media.working = Some(2);
+    let input = json!({"prompt": "A", "format": "square", "count": 4}).to_string();
+    setup.reply(called(format, &[("media__make_image", &input)]));
+    setup.reply(said(format, "Here."));
+    let events = setup.say("Four cats").await;
+    let (_, result) = events
+        .iter()
+        .find(|(name, _)| name == "tool_result")
+        .unwrap();
+    assert_eq!(result["is_error"], false);
+    let output = result["output"].as_str().unwrap();
+    assert!(output.starts_with("Only 2 of 4 pictures could be made."));
+    let files = result["files"].as_array().unwrap();
+    let names: Vec<_> = files.iter().map(|file| &file["name"]).collect();
+    assert_eq!(names, ["picture-1.png", "picture-2.png"]);
+    assert_eq!(setup.made().len(), 3);
 }
 
 #[tokio::test]

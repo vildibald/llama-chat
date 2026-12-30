@@ -56,6 +56,18 @@ async function answer(
   const parts =
     typeof content === "string" ? [{ type: "text", text: content }] : content;
   const text = parts.map((part) => part.text ?? "").join("");
+  // For names. Without one, everything keeps the name that it has.
+  if (JSON.stringify(question.messages[0]).includes("Always safe for work")) {
+    const name = parts.some((part) => part.type === "image_url")
+      ? `Seen by ${question.model}`
+      : text.includes("fox")
+        ? '"Clever foxes."'
+        : "";
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    const choice = { delta: { content: name }, finish_reason: "stop" };
+    response.end(`data: ${JSON.stringify({ choices: [choice] })}\n\n`);
+    return;
+  }
   const times = (asked.get(user + text) ?? 0) + 1;
   asked.set(user + text, times);
   if (text.startsWith("fail") && times === 1) {
@@ -102,8 +114,21 @@ async function answer(
     response.end("data: [DONE]\n\n");
     return;
   }
-  if (text === "draw") {
-    call("media__make_image", { prompt: "A cat", format: "square" });
+  if (text === "draw" || text === "draw slow") {
+    const prompt = text === "draw" ? "A cat" : "slow";
+    call("media__make_image", { prompt, format: "square" });
+    return;
+  }
+  // "film waves" makes a video of waves.
+  if (text.startsWith("film ")) {
+    const prompt = text.slice("film ".length);
+    call("media__make_video", { prompt, pictures: [], seconds: 5 });
+    return;
+  }
+  // "change a" and "change slow" work on the first picture.
+  if (text.startsWith("change ")) {
+    const prompt = text.startsWith("change slow") ? "slow" : "A dog";
+    call("media__edit_image", { model: "painter", pictures: [1], prompt });
     return;
   }
   let words: string[];

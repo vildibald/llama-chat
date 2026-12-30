@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from "../Spinner.svelte";
   import { SIZES } from "../models";
   import { ACCEPT } from "../pictures";
   import { MAX_SIDE } from "./change.svelte";
@@ -15,8 +16,6 @@
   const { change } = $derived(studio);
   const models = $derived(change.models("make"));
 
-  /** Without "Any size", because an empty picture needs one. */
-  const sizes = SIZES.image.filter(([size]) => size);
   let preset = $state("1024x1024");
   let width = $state(1024);
   let height = $state(1024);
@@ -56,10 +55,21 @@
     hidden
     onchange={(event) => onfile(event.currentTarget.files ?? [])}
   />
-  <button class="primary" onclick={() => picker?.click()}>
+  <button
+    class="primary"
+    data-hint="Opens a PNG, JPEG or WebP file from this device."
+    onclick={() => picker?.click()}
+  >
     Open a picture
   </button>
-  <button onclick={() => dialog?.showModal()}>Create a picture</button>
+  <button
+    data-hint={models.length > 0
+      ? "Begins with an empty picture, or with one that a model makes from your description."
+      : "Begins with an empty picture."}
+    onclick={() => dialog?.showModal()}
+  >
+    Create a picture
+  </button>
 </div>
 
 <dialog
@@ -100,7 +110,7 @@
           value={preset}
           onchange={(event) => setPreset(event.currentTarget.value)}
         >
-          {#each sizes as [size, name] (size)}
+          {#each SIZES as [size, name] (size)}
             <option value={size}>{name} ({size.replace("x", " × ")})</option>
           {/each}
           <option value="own">Own size</option>
@@ -137,13 +147,25 @@
       {/if}
     </fieldset>
     {#if change.working}
-      <p role="status">The model is working…</p>
+      <p role="status"><Spinner /> The model is working…</p>
     {:else if change.problem}
       <p role="alert">{change.problem}</p>
     {/if}
     <div class="buttons">
-      <button type="button" onclick={() => dialog?.close()}>Cancel</button>
-      <button class="primary" disabled={change.working}>
+      <button
+        type="button"
+        data-hint="Closes this window. A model that is working stops."
+        onclick={() => dialog?.close()}
+      >
+        Cancel
+      </button>
+      <button
+        class="primary"
+        data-hint={hasPrompt
+          ? "The model makes a picture from your description."
+          : "Creates an empty picture."}
+        disabled={change.working}
+      >
         {hasPrompt ? "Generate" : "Create"}
       </button>
     </div>

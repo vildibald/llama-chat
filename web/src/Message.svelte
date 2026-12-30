@@ -1,24 +1,33 @@
 <script lang="ts">
   import Files from "./Files.svelte";
+  import Spinner from "./Spinner.svelte";
   import ToolCall from "./ToolCall.svelte";
-  import { answerText, type Entry, type PictureActions } from "./items";
+  import {
+    answerText,
+    toolWork,
+    type Entry,
+    type PictureActions,
+  } from "./items";
   import { copyCode } from "./copy";
   import { render } from "./markdown";
 
   interface Props {
     entry: Entry;
     answering: boolean;
+    /** What the model does if it makes a picture, or an empty text. */
+    work: string;
     /** Only for the last answer. */
     onagain?: (() => void) | undefined;
     actions: PictureActions;
   }
 
-  let { entry, answering, onagain, actions }: Props = $props();
+  let { entry, answering, work, onagain, actions }: Props = $props();
   let copied = $state(false);
-  /** Text comes bit by bit, which shows that something happens. */
+  /** Text comes bit by bit and tools have a wheel, which shows that something happens. */
   const isDone = $derived(
     entry.role === "assistant" &&
-      ["text", "media"].includes(entry.parts.at(-1)?.kind ?? ""),
+      (["text", "media"].includes(entry.parts.at(-1)?.kind ?? "") ||
+        entry.parts.some((part) => toolWork(part) !== "")),
   );
 
   async function copy(): Promise<void> {
@@ -68,7 +77,9 @@
         <ToolCall {part} {actions} />
       {/if}
     {/each}
-    {#if answering && !isDone}
+    {#if answering && !isDone && work}
+      <p class="work" role="status"><Spinner /> {work}</p>
+    {:else if answering && !isDone}
       <span class="waiting" role="status" aria-label="The model is working"
       ></span>
     {/if}
@@ -157,6 +168,11 @@
   .pictures button:hover {
     border-color: var(--axis);
     color: var(--ink);
+  }
+
+  .work {
+    margin: 0;
+    color: var(--ink-2);
   }
 
   .waiting {

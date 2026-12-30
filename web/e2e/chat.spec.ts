@@ -137,6 +137,27 @@ test("renames and deletes conversations", async ({ page }) => {
   await expect(better).toBeVisible();
 });
 
+test("the model gives a conversation its title", async ({ page }) => {
+  await say(page, "Tell me about foxes");
+  const named = list(page).getByRole("link", { name: "Clever foxes" });
+  await expect(named).toBeVisible();
+  await expect(page).toHaveTitle("Clever foxes");
+  await page.reload();
+  await expect(named).toBeVisible();
+
+  // One of the user stays.
+  await named.hover();
+  await list(page).getByRole("button", { name: "Rename Clever foxes" }).click();
+  await page.getByLabel("Title").fill("Mine");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveTitle("Mine");
+  const asked = page.waitForResponse(/\/name$/);
+  await say(page, "More about foxes");
+  await asked;
+  await expect(answers(page)).toHaveCount(2);
+  await expect(page).toHaveTitle("Mine");
+});
+
 test("answers two conversations at once", async ({ page }) => {
   await say(page, "slow one");
   await expect(answers(page)).toContainText("word5");
@@ -308,48 +329,36 @@ test("pins a skill", async ({ page }) => {
   await expect(answers(page).last()).toContainText("has skills__load");
 });
 
-test("commands choose what gets the message", async ({ page }) => {
+test("commands load skills", async ({ page }) => {
   const input = page.getByLabel("Message", { exact: true });
   const commands = page.getByRole("listbox", { name: "Commands" });
-  const chosen = commands.getByRole("option", { selected: true });
   const skills = page.getByRole("button", { name: /^Skills/ });
-  const mode = (name: string) => page.getByRole("radio", { name });
   await input.pressSequentially("/");
   // The other skills have no tools here.
-  await expect(commands.getByRole("option")).toContainText([
-    "/image",
-    "/video",
+  await expect(commands.getByRole("option")).toContainText(["/memo"]);
+  await expect(commands.getByRole("option", { selected: true })).toContainText(
     "/memo",
-  ]);
-  await expect(chosen).toContainText("/image");
-  await page.keyboard.press("ArrowUp");
-  await expect(chosen).toContainText("/memo");
-  await page.keyboard.press("ArrowDown");
+  );
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expect(mode("Video")).toBeChecked();
   await expect(input).toHaveValue("");
   await expect(commands).toBeHidden();
+  await expect(skills).toHaveAccessibleName("Skills, 1 on");
+  await page.getByRole("link", { name: "New chat" }).click();
+  await expect(skills).toHaveAccessibleName("Skills, 0 on");
 
   // The skill counts for the first message already.
   await input.fill("/memo tools");
   await expect(input).toHaveValue("tools");
-  await expect(mode("Chat")).toBeChecked();
   await expect(skills).toHaveAccessibleName("Skills, 1 on");
   await page.keyboard.press("Enter");
   await expect(answers(page)).toContainText("Memos are short.");
 
-  await input.pressSequentially("/image A cat");
-  await expect(input).toHaveValue("A cat");
-  await page.keyboard.press("Enter");
-  await expect(answers(page).last().getByRole("img")).toHaveCount(1);
-
-  await input.pressSequentially("/i");
+  await input.pressSequentially("/m");
   await expect(commands).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(commands).toBeHidden();
-  await expect(input).toHaveValue("/i");
-  await mode("Chat").check();
+  await expect(input).toHaveValue("/m");
   await say(page, "/etc/hosts is a file");
   await expect(answers(page).last()).toContainText("/etc/hosts is a file");
 });

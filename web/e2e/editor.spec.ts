@@ -196,8 +196,11 @@ test("keeps versions, and asks before it forgets changes", async ({ page }) => {
   await expect(button(page, "Save")).toBeDisabled();
   await color(page, "#ff0000");
   await drag(page, [100, 50], [110, 50]);
+  await expect(page).toHaveTitle("Picture");
   await button(page, "Save").click();
   await expect(button(page, "Save")).toBeDisabled();
+  // There is something on it now, so it gets a name.
+  await expect(page).toHaveTitle("Seen by alpha");
   await drag(page, [40, 50], [50, 50]);
 
   // Going to the chats and back loses nothing.
@@ -215,7 +218,7 @@ test("keeps versions, and asks before it forgets changes", async ({ page }) => {
   await expect(page.getByText("Edit a picture")).toBeVisible();
 
   await pictures(page)
-    .getByRole("link", { name: "Picture", exact: true })
+    .getByRole("link", { name: "Seen by alpha", exact: true })
     .click();
   await expect.poll(() => pixel(page, 105, 50)).toEqual([255, 0, 0, 255]);
   expect(await pixel(page, 45, 50)).toEqual([255, 255, 255, 255]);
@@ -233,7 +236,7 @@ test("keeps versions, and asks before it forgets changes", async ({ page }) => {
   await expect(button(page, "Delete Original")).toHaveCount(0);
 
   await pictures(page).getByRole("listitem").hover();
-  await button(page, "Rename Picture").click();
+  await button(page, "Rename Seen by alpha").click();
   await page.getByLabel("Title").fill("Plan");
   await page.keyboard.press("Enter");
   await expect(page).toHaveTitle("Plan");
@@ -294,10 +297,10 @@ test("opens files, and makes large ones smaller", async ({ page }) => {
   });
   await expect(page.getByText("was made smaller")).toBeVisible();
   expect(await sizeOf(page)).toBe("4096x82");
-  await expect(page).toHaveTitle("Beach");
+  await expect(page).toHaveTitle("Seen by alpha");
   const started = page.waitForEvent("download");
   await button(page, "Download").click();
-  expect((await started).suggestedFilename()).toBe("Beach.png");
+  expect((await started).suggestedFilename()).toBe("Seen by alpha.png");
 });
 
 /** All pixels outside of a rectangle. */
@@ -375,7 +378,7 @@ test("leaving waits until a picture is saved", async ({ page }) => {
   await page.getByRole("link", { name: "New picture" }).click();
   await expect(page.getByText("Edit a picture")).toBeVisible();
   await pictures(page)
-    .getByRole("link", { name: "Picture", exact: true })
+    .getByRole("link", { name: "Seen by alpha", exact: true })
     .click();
   await button(page, "Versions").click();
   const versions = page.getByRole("list", { name: "Versions" });
@@ -394,8 +397,11 @@ test("a model changes the whole picture, fails or is cancelled", async ({
   await page.getByLabel("What to change").fill("slow");
   await button(page, "Go").click();
   await expect(page.getByText("The model is working…")).toBeVisible();
+  // One is over the picture.
+  await expect(page.locator(".wheel")).toHaveCount(2);
   await expect(page.getByRole("alert")).toHaveCount(0);
   await button(page, "Cancel").click();
+  await expect(page.locator(".wheel")).toHaveCount(0);
   await expect(button(page, "Go")).toBeEnabled();
   await expect(page.getByRole("alert")).toHaveCount(0);
 
@@ -431,6 +437,7 @@ test("a new picture can begin with a description", async ({ page }) => {
   await dialog.getByLabel("Description").fill("slow");
   await dialog.getByRole("button", { name: "Generate" }).click();
   await expect(dialog.getByText("The model is working…")).toBeVisible();
+  await expect(dialog.locator(".wheel")).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
 
@@ -446,6 +453,67 @@ test("a new picture can begin with a description", async ({ page }) => {
   expect(await sizeOf(page)).toBe("1216x832");
   expect(await pixel(page, 600, 400)).toEqual(BLUE);
   await expect(button(page, "Save")).toBeDisabled();
+
+  await page.getByRole("link", { name: "New picture" }).click();
+  await button(page, "Create a picture").click();
+  await dialog.getByLabel("Description").fill("Two foxes in a forest");
+  await dialog.getByRole("button", { name: "Generate" }).click();
+  await expect(page).toHaveTitle("Clever foxes");
+  await expect(
+    pictures(page).getByRole("link", { name: "Clever foxes" }),
+  ).toBeVisible();
+});
+
+test("explains its buttons", async ({ page }) => {
+  const hint = page.getByRole("tooltip");
+  /** Those that say nothing about themselves. The one for the sidebar is only on phones. */
+  const silent = () =>
+    page
+      .getByRole("main")
+      .locator("button:not([data-hint]):not(.menu)")
+      .evaluateAll((all) => all.map((node) => node.outerHTML));
+  await page.getByRole("link", { name: "Editor" }).click();
+  await button(page, "Open a picture").hover();
+  await expect(hint).toContainText("PNG, JPEG or WebP");
+  expect(await silent()).toEqual([]);
+
+  await create(page);
+  const names = await page
+    .getByRole("toolbar", { name: "Tools" })
+    .getByRole("button")
+    .evaluateAll((all) => all.map((node) => node.ariaLabel ?? ""));
+  expect(names).toHaveLength(14);
+  for (const name of names) {
+    await tool(page, name).click();
+    await expect(hint).toBeHidden();
+    expect(await silent()).toEqual([]);
+  }
+  await tool(page, "Change with a model").hover();
+  await expect(hint).toContainText("Change with a model M Mark a part");
+  await expect(tool(page, "Change with a model")).toHaveAccessibleDescription(
+    /Mark a part/,
+  );
+  // It covers neither the tools nor what is under the mouse.
+  const [box, tools] = await Promise.all([
+    hint.boundingBox(),
+    page.getByRole("toolbar", { name: "Tools" }).boundingBox(),
+  ]);
+  expect(box?.x).toBeGreaterThanOrEqual((tools?.x ?? 0) + (tools?.width ?? 0));
+
+  // Also why something cannot be pressed yet.
+  await expect(button(page, "Undo")).toBeDisabled();
+  await button(page, "Undo").hover({ force: true });
+  await expect(hint).toContainText("Takes back the last step");
+  await page.mouse.move(600, 400);
+  await expect(hint).toBeHidden();
+
+  // And for the keyboard.
+  await button(page, "Zoom out").focus();
+  await page.keyboard.press("Tab");
+  await expect(button(page, "Zoom in")).toBeFocused();
+  await expect(hint).toContainText("Shows the picture larger");
+  await page.keyboard.press("Escape");
+  await expect(hint).toBeHidden();
 });
 
 test.describe("on a phone", () => {

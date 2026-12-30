@@ -2,6 +2,7 @@
 //! calls, see docs/chat.md.
 
 mod completions;
+pub mod names;
 mod pictures;
 mod responses;
 
@@ -172,12 +173,25 @@ fn plain_name(name: &str) -> String {
 pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
     Router::new()
         .route("/api/conversations/{id}/messages", post(send))
+        .route("/api/conversations/{id}/name", post(names::name))
         .layer(DefaultBodyLimit::max(MAX_UPLOAD + (1 << 20)))
         .route_layer(middleware::from_fn_with_state(
             Arc::clone(app),
             auth::require_session,
         ))
         .layer(middleware::from_fn(auth::guard))
+}
+
+/// The API key of a user, and the models that it may use.
+pub async fn access(app: &App, user: &User) -> Result<(Secret, Value), Failure> {
+    let Some(key) = keys::of(app, user) else {
+        return Err(auth::end_sessions(app, user).await);
+    };
+    match app.llama_lb.models(&key).await {
+        Ok(models) => Ok((key, models)),
+        Err(KeyError::Refused) => Err(auth::end_sessions(app, user).await),
+        Err(KeyError::Other(error)) => Err(error.into()),
+    }
 }
 
 /// Who answers a message.
@@ -198,14 +212,7 @@ async fn send(
     let conversation = conversation.ok_or(Failure::NotFound)?;
     let lock = Lock::take(&app, &id).ok_or(Failure::Answering)?;
 
-    let Some(key) = keys::of(&app, &user) else {
-        return Err(auth::end_sessions(&app, &user).await);
-    };
-    let models = match app.llama_lb.models(&key).await {
-        Ok(models) => models,
-        Err(KeyError::Refused) => return Err(auth::end_sessions(&app, &user).await),
-        Err(KeyError::Other(error)) => return Err(error.into()),
-    };
+    let (key, models) = access(&app, &user).await?;
     let mut items = app.db.items(user.id, &id).await?;
     let again = message.again;
     let uploads: Vec<_> = uploads
@@ -242,9 +249,8 @@ async fn send(
         if !app.db.add_message(user.id, &id, item, &uploads).await? {
             return Err(Failure::NotFound);
         }
-        let text = text_of(item);
-        let title = title(if text.is_empty() { "Picture" } else { &text });
-        app.db.set_first_title(user.id, &id, &title).await?;
+        let title = first_title(&text_of(item));
+        app.db.replace_title(user.id, &id, "", &title).await?;
     } else if again {
         app.db.remove_last_answer(user.id, &id).await?;
     }
@@ -797,7 +803,12 @@ fn text_of(item: &Value) -> String {
     parts.filter_map(|part| part["text"].as_str()).collect()
 }
 
-/// The first line of a message, shortened.
+/// The title until a model has found a better one.
+fn first_title(text: &str) -> String {
+    title(if text.is_empty() { "Picture" } else { text })
+}
+
+/// The first line of a text, shortened.
 fn title(text: &str) -> String {
     let line = text.trim().lines().next().unwrap_or_default().trim_end();
     if line.chars().count() <= MAX_TITLE_CHARS {

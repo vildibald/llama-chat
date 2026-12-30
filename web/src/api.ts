@@ -5,7 +5,7 @@ import {
   type Summary,
 } from "./events";
 import { fileUrl, type Item } from "./items";
-import type { Model, Order } from "./models";
+import type { Model } from "./models";
 import type { Schedule } from "./schedule";
 
 export { fileUrl };
@@ -325,6 +325,20 @@ export async function deleteVersion(
   await request(path, { method: "DELETE" });
 }
 
+/** What a name is made from, see `From` in pictures/naming.rs. The preview is base64. */
+export type NameSource = { description: string } | { preview: string };
+
+/** Lets a chat model find a name. One that the user gives in the meantime stays. */
+export async function namePicture(
+  id: string,
+  model: string,
+  source: NameSource,
+): Promise<PictureInfo> {
+  const sent: Sent = { method: "POST", body: { model, ...source } };
+  const response = await request(`${pictureAt(id)}/name`, sent);
+  return (await response.json()) as PictureInfo;
+}
+
 /** What a model shall make for the editor, see `Wanted` in pictures/generate.rs. */
 export interface Wanted {
   model: string;
@@ -413,6 +427,12 @@ export async function changeConversation(
   return (await response.json()) as Summary;
 }
 
+/** Lets the model find a title. One that the user has chosen stays. */
+export async function nameConversation(id: string): Promise<Summary> {
+  const response = await request(`${at(id)}/name`, { method: "POST" });
+  return (await response.json()) as Summary;
+}
+
 export async function deleteConversation(id: string): Promise<void> {
   await request(at(id), { method: "DELETE" });
 }
@@ -424,7 +444,6 @@ export interface NewMessage {
   text: string;
   /** The ids of pictures that the server has already. */
   pictures: string[];
-  media?: Order;
   files: File[];
 }
 

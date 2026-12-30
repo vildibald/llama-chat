@@ -38,7 +38,7 @@
   <button
     class="icon"
     aria-label="Versions"
-    title="Versions"
+    data-hint="Shows all saved versions, and opens an older one."
     aria-expanded={isOpen}
     disabled={versions.length === 0}
     onclick={() => (isOpen = !isOpen)}
@@ -51,6 +51,7 @@
         <li class={{ current: version.id === studio.version }}>
           <button
             class="open"
+            data-hint="Opens this version. The others stay."
             aria-current={version.id === studio.version ? "true" : undefined}
             onclick={() => {
               isOpen = false;
@@ -64,7 +65,7 @@
             <button
               class="icon"
               aria-label="Delete {name(index)}"
-              title="Delete"
+              data-hint="Deletes this version for good."
               onclick={() => studio.deleteVersion(version.id)}
             >
               <Icon name="delete" />

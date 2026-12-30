@@ -11,6 +11,8 @@ import { within, type Size } from "./geometry";
 const MAX_BYTES = 20 << 20;
 /** Photos with more as PNG are saved as JPEG. */
 const MAX_PNG_BYTES = 10 << 20;
+/** Enough for a model to see what a picture shows. */
+const PREVIEW_SIDE = 512;
 
 /** Where a picture came from, and where it goes back to. */
 export interface Origin {
@@ -42,6 +44,8 @@ export class Studio {
   readonly #chats: Chats;
   #origin: Origin | null = null;
   #saving: Promise<boolean> | null = null;
+  /** The open picture began empty, so it gets its name when there is something on it. */
+  #isUnnamed = false;
 
   constructor(chats: Chats) {
     this.#chats = chats;
@@ -120,6 +124,7 @@ export class Studio {
       }
       const isKept = !isSmaller && file.size <= MAX_BYTES;
       await this.#store(isKept ? file : await encode(board));
+      this.#findName(board);
     });
   }
 
@@ -135,6 +140,7 @@ export class Studio {
       const board = new Board(picture, size);
       this.#open(board, toName(prompt));
       await this.#store(await encode(board));
+      this.#findName(board, prompt);
     });
   }
 
@@ -165,6 +171,7 @@ export class Studio {
       }
       this.#open(board, "Picture");
       await this.#store(await encode(board));
+      this.#isUnnamed = this.drawing?.board === board;
     });
   }
 
@@ -184,6 +191,9 @@ export class Studio {
       } catch (error) {
         drawing.changed = true;
         throw error;
+      }
+      if (this.#isUnnamed) {
+        this.#findName(drawing.board);
       }
     });
     return this.#saving;
@@ -218,6 +228,7 @@ export class Studio {
       this.#update(await api.renamePicture(id, name));
       if (id === this.id) {
         this.name = name;
+        this.#isUnnamed = false;
       }
     });
   }
@@ -314,6 +325,7 @@ export class Studio {
     this.versions = [];
     this.version = null;
     this.#origin = null;
+    this.#isUnnamed = false;
     this.problem = "";
     this.note = "";
   }
@@ -341,6 +353,33 @@ export class Studio {
       this.versions = [...this.versions, version];
       this.version = version.id;
     }
+  }
+
+  /** A model finds a name for the picture that was just stored. Nothing waits for it. */
+  #findName(board: Board, description = ""): void {
+    const { id } = this;
+    const model = this.#chats.namer(description === "");
+    if (id === null || this.drawing?.board !== board || model === undefined) {
+      return;
+    }
+    this.#isUnnamed = false;
+    const source = description
+      ? { description }
+      : { preview: board.preview(PREVIEW_SIDE) };
+    void api.namePicture(id, model, source).then(
+      (picture) => {
+        // It may be deleted by now.
+        if (this.list.some((known) => known.id === id)) {
+          this.#update(picture);
+        }
+        if (this.id === id) {
+          this.name = picture.name;
+        }
+      },
+      () => {
+        // Then it keeps the name that it has.
+      },
+    );
   }
 
   /** Moves a picture to the place that it has on the server. */

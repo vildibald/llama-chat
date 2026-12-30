@@ -6,7 +6,9 @@ import {
   addEvent,
   answerText,
   cancelTools,
+  pictureWork,
   toEntries,
+  toolWork,
   type Item,
   type Part,
 } from "../src/items.ts";
@@ -118,4 +120,32 @@ test("pictures and videos of messages and answers", () => {
   assert.equal(answerText(live), "");
   const part = filmed?.role === "assistant" ? filmed.parts[0] : undefined;
   assert.deepEqual(part?.kind === "tool" && part.videos, ["v"]);
+});
+
+test("says what is done until a picture is there", () => {
+  const wants = (kind: "image" | "video", files = [file]): string => {
+    const llama_chat = { files, media: { kind } };
+    return pictureWork(toEntries([{ ...says("user", "Fox"), llama_chat }])[0]);
+  };
+  assert.equal(wants("image", []), "The picture is being made…");
+  assert.equal(wants("image"), "The picture is being edited…");
+  assert.equal(wants("video"), "");
+  const llama_chat = { files: [file] };
+  const [seen] = toEntries([{ ...says("user", "Look"), llama_chat }]);
+  assert.equal(pictureWork(seen), "");
+  assert.equal(pictureWork(undefined), "");
+
+  const calls = ["make_image", "edit_image", "make_video"];
+  const parts: Part[] = [];
+  for (const name of calls) {
+    const data = { id: name, name: `media__${name}`, arguments: "{}" };
+    addEvent(parts, { name: "tool_call", data });
+  }
+  assert.deepEqual(parts.map(toolWork), [
+    "The picture is being made…",
+    "The picture is being edited…",
+    "",
+  ]);
+  cancelTools(parts);
+  assert.deepEqual(parts.map(toolWork), ["", "", ""]);
 });

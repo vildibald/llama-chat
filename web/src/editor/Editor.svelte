@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon, { type IconName } from "../Icon.svelte";
   import Canvas from "./Canvas.svelte";
+  import Hints from "./Hints.svelte";
   import Start from "./Start.svelte";
   import ToolOptions from "./ToolOptions.svelte";
   import Versions from "./Versions.svelte";
@@ -13,21 +14,111 @@
   let canvas = $state<Canvas>();
   let dialog = $state<HTMLDialogElement>();
 
-  const TOOLS: { tool: Tool; name: string; icon: IconName; key: string }[] = [
-    { tool: "move", name: "Move", icon: "move", key: "h" },
-    { tool: "mark", name: "Change with a model", icon: "magic", key: "m" },
-    { tool: "brush", name: "Brush", icon: "brush", key: "b" },
-    { tool: "eraser", name: "Eraser", icon: "eraser", key: "e" },
-    { tool: "blur", name: "Blur", icon: "blur", key: "u" },
-    { tool: "picker", name: "Color picker", icon: "picker", key: "i" },
-    { tool: "line", name: "Line", icon: "line", key: "l" },
-    { tool: "arrow", name: "Arrow", icon: "arrow", key: "a" },
-    { tool: "rectangle", name: "Rectangle", icon: "rectangle", key: "r" },
-    { tool: "ellipse", name: "Ellipse", icon: "ellipse", key: "o" },
-    { tool: "text", name: "Text", icon: "text", key: "t" },
-    { tool: "crop", name: "Crop", icon: "crop", key: "c" },
-    { tool: "resize", name: "Resize and turn", icon: "resize", key: "s" },
-    { tool: "adjust", name: "Adjust colors", icon: "adjust", key: "j" },
+  const TOOLS: {
+    tool: Tool;
+    name: string;
+    icon: IconName;
+    key: string;
+    hint: string;
+  }[] = [
+    {
+      tool: "move",
+      name: "Move",
+      icon: "move",
+      key: "h",
+      hint: "Moves the picture around in the window. The space bar does the same with any tool.",
+    },
+    {
+      tool: "mark",
+      name: "Change with a model",
+      icon: "magic",
+      key: "m",
+      hint: "Mark a part of the picture and describe what a model should make of it.",
+    },
+    {
+      tool: "brush",
+      name: "Brush",
+      icon: "brush",
+      key: "b",
+      hint: "Paints with a color, which can let the picture through.",
+    },
+    {
+      tool: "eraser",
+      name: "Eraser",
+      icon: "eraser",
+      key: "e",
+      hint: "Removes what is there, so that the picture becomes transparent.",
+    },
+    {
+      tool: "blur",
+      name: "Blur",
+      icon: "blur",
+      key: "u",
+      hint: "Makes faces, names or number plates unrecognizable.",
+    },
+    {
+      tool: "picker",
+      name: "Color picker",
+      icon: "picker",
+      key: "i",
+      hint: "Takes a color from the picture for the other tools.",
+    },
+    {
+      tool: "line",
+      name: "Line",
+      icon: "line",
+      key: "l",
+      hint: "Draws a line. With Shift, it is straight.",
+    },
+    {
+      tool: "arrow",
+      name: "Arrow",
+      icon: "arrow",
+      key: "a",
+      hint: "Draws an arrow that points to where you let go.",
+    },
+    {
+      tool: "rectangle",
+      name: "Rectangle",
+      icon: "rectangle",
+      key: "r",
+      hint: "Draws a rectangle, empty or filled. With Shift, it is a square.",
+    },
+    {
+      tool: "ellipse",
+      name: "Ellipse",
+      icon: "ellipse",
+      key: "o",
+      hint: "Draws an ellipse, empty or filled. With Shift, it is a circle.",
+    },
+    {
+      tool: "text",
+      name: "Text",
+      icon: "text",
+      key: "t",
+      hint: "Writes text on the picture, which can be moved until it is placed.",
+    },
+    {
+      tool: "crop",
+      name: "Crop",
+      icon: "crop",
+      key: "c",
+      hint: "Cuts off the edges and keeps only the part that you choose.",
+    },
+    {
+      tool: "resize",
+      name: "Resize and turn",
+      icon: "resize",
+      key: "s",
+      hint: "Changes the size in pixels, rotates or flips the picture.",
+    },
+    {
+      tool: "adjust",
+      name: "Adjust colors",
+      icon: "adjust",
+      key: "j",
+      hint: "Changes brightness, contrast and saturation of the whole picture.",
+    },
   ];
 
   const { change } = $derived(studio);
@@ -132,7 +223,8 @@
         <button
           class="icon"
           aria-label="Undo"
-          title="Undo (Ctrl+Z)"
+          data-hint="Takes back the last step."
+          data-keys="Ctrl+Z"
           disabled={!drawing.canUndo || change.blocks}
           onclick={() => drawing.undo()}
         >
@@ -141,7 +233,8 @@
         <button
           class="icon"
           aria-label="Redo"
-          title="Redo (Ctrl+Shift+Z)"
+          data-hint="Does again what was taken back."
+          data-keys="Ctrl+Shift+Z"
           disabled={!drawing.canRedo || change.blocks}
           onclick={() => drawing.redo()}
         >
@@ -152,7 +245,7 @@
         <button
           class="icon wide"
           aria-label="Zoom out"
-          title="Zoom out"
+          data-hint="Shows more of the picture, but smaller. The picture itself stays the same."
           onclick={() => canvas?.zoomBy(0.8)}
         >
           −
@@ -161,7 +254,7 @@
         <button
           class="icon wide"
           aria-label="Zoom in"
-          title="Zoom in"
+          data-hint="Shows the picture larger. The picture itself stays the same."
           onclick={() => canvas?.zoomBy(1.25)}
         >
           +
@@ -169,7 +262,7 @@
         <button
           class="icon"
           aria-label="Show all"
-          title="Show all"
+          data-hint="Fits the whole picture into the window."
           onclick={() => canvas?.showAll()}
         >
           <Icon name="fit" />
@@ -180,13 +273,15 @@
         <button
           class="icon"
           aria-label="Download"
-          title="Download"
+          data-hint="Saves the picture as a file on this device."
           onclick={() => studio.download()}
         >
           <Icon name="download" />
         </button>
         <button
           class="save"
+          data-hint="Stores a new version on the server. Older ones stay."
+          data-keys="Ctrl+S"
           disabled={studio.busy || (!studio.changed && studio.id !== null)}
           onclick={() => studio.save()}
         >
@@ -194,6 +289,7 @@
         </button>
         <button
           class="save primary"
+          data-hint="Saves the picture and attaches it to your next message."
           disabled={studio.busy}
           onclick={() => studio.send()}
         >
@@ -210,11 +306,12 @@
   {#if drawing}
     <div class="work">
       <div class="tools" role="toolbar" aria-label="Tools">
-        {#each tools as { tool, name, icon, key } (tool)}
+        {#each tools as { tool, name, icon, key, hint } (tool)}
           <button
             class={{ icon: true, chosen: drawing.options.tool === tool }}
             aria-label={name}
-            title="{name} ({key.toUpperCase()})"
+            data-hint={hint}
+            data-keys={key.toUpperCase()}
             aria-pressed={drawing.options.tool === tool}
             disabled={change.blocks}
             onclick={() => drawing.choose(tool)}
@@ -233,6 +330,8 @@
   {/if}
 </main>
 
+<Hints />
+
 <dialog
   bind:this={dialog}
   class="card"
@@ -242,9 +341,23 @@
   <h2 id="unsaved-title">Save the changes?</h2>
   <p>“{studio.name}” has changes that are not saved.</p>
   <div class="buttons">
-    <button onclick={() => studio.asking?.("stay")}>Cancel</button>
-    <button onclick={() => studio.asking?.("discard")}>Discard</button>
-    <button class="primary" onclick={() => studio.asking?.("save")}>
+    <button
+      data-hint="Goes back to the picture."
+      onclick={() => studio.asking?.("stay")}
+    >
+      Cancel
+    </button>
+    <button
+      data-hint="Leaves the picture without saving. The changes are lost."
+      onclick={() => studio.asking?.("discard")}
+    >
+      Discard
+    </button>
+    <button
+      class="primary"
+      data-hint="Stores the changes as a new version, and then goes on."
+      onclick={() => studio.asking?.("save")}
+    >
       Save
     </button>
   </div>

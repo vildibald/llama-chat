@@ -148,14 +148,21 @@ impl Db {
         .context("changing a conversation")
     }
 
-    /// Sets the title of a conversation that has none.
-    pub(crate) async fn set_first_title(&self, user: i64, id: &str, title: &str) -> Result<()> {
+    /// Sets the title of a conversation, but only if it still has the one from before.
+    pub(crate) async fn replace_title(
+        &self,
+        user: i64,
+        id: &str,
+        before: &str,
+        title: &str,
+    ) -> Result<()> {
         sqlx::query(
-            "UPDATE conversations SET title = ? WHERE user_id = ? AND id = ? AND title = ''",
+            "UPDATE conversations SET title = ? WHERE user_id = ? AND id = ? AND title = ?",
         )
         .bind(title)
         .bind(user)
         .bind(id)
+        .bind(before)
         .execute(&self.pool)
         .await
         .context("saving the title of a conversation")?;

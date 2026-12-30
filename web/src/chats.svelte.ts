@@ -4,19 +4,18 @@ import * as api from "./api";
 import type { AnswerEvent, FileInfo, Summary } from "./events";
 import { addEvent, cancelTools, shown, toEntries, type Entry } from "./items";
 import {
+  chatModels,
   MAX_PICTURES,
-  modelsFor,
+  namer,
   obstacle,
-  toOrder,
-  type Choice,
-  type Mode,
   type Model,
 } from "./models";
 import { prepare, release, type Attachment } from "./pictures";
 import { route } from "./route.svelte";
 
 const LAST_MODEL = "llama-chat-model";
-const LAST_CHOICE = "llama-chat-media";
+/** After how many answers a conversation still can get its title, if the model was busy before. */
+const MAX_TITLE_TRIES = 3;
 
 export interface Problem {
   text: string;
@@ -47,7 +46,6 @@ export class Chat {
   draft = $state("");
   /** The pictures for the next message. */
   attachments = $state.raw<Attachment[]>([]);
-  mode = $state<Mode>("chat");
 
   #controller: AbortController | null = null;
   /** Whether it worked, while a skill is being switched on or off. */
@@ -82,7 +80,7 @@ export class Chat {
       return;
     }
     const text = this.draft.trim();
-    const { mode, attachments } = this;
+    const { attachments } = this;
     this.draft = "";
     this.attachments = [];
     const before = this.entries.length;
@@ -95,9 +93,6 @@ export class Chat {
       pictures: attachments.flatMap(({ stored }) => stored?.id ?? []),
       files: attachments.flatMap(({ file }) => file ?? []),
     };
-    if (mode !== "chat") {
-      question.media = toOrder(mode, this.#chats.choices[mode]);
-    }
     const isSent = await this.#answer(question);
     if (!isSent) {
       this.entries.splice(before);
@@ -109,30 +104,18 @@ export class Chat {
     }
   }
 
-  /** The model for the next message. */
-  get currentModel(): string {
-    return this.mode === "chat"
-      ? this.model
-      : this.#chats.choices[this.mode].model;
-  }
-
   /** Why the message cannot be sent, if the user has to know. */
   get obstacle(): string {
-    const { mode, currentModel, draft, attachments } = this;
-    const models = this.#chats.models;
-    const text = draft.trim();
-    return obstacle(models, mode, currentModel, text, attachments.length);
+    const { model, draft, attachments } = this;
+    const { models } = this.#chats;
+    return obstacle(models, model, draft.trim(), attachments.length);
   }
 
   get canSend(): boolean {
     const hasText = this.draft.trim() !== "";
-    const isEnough =
-      hasText || (this.attachments.length > 0 && this.mode !== "video");
+    const isEnough = hasText || this.attachments.length > 0;
     return (
-      isEnough &&
-      !this.answering &&
-      this.currentModel !== "" &&
-      this.obstacle === ""
+      isEnough && !this.answering && this.model !== "" && this.obstacle === ""
     );
   }
 
@@ -324,10 +307,8 @@ export class Chat {
   }
 
   async #create(): Promise<string> {
-    // Someone may have only models for pictures.
-    const model = this.model || this.currentModel;
     const created = await api.createConversation(
-      model,
+      this.model,
       this.toolsOff,
       this.pinned,
     );
@@ -354,6 +335,7 @@ export class Chat {
         this.title = event.data.conversation.title;
         this.cutOff = event.data.cut_off;
         this.#chats.update(event.data.conversation);
+        void this.#findTitle();
         return;
       }
       if (event.name === "error") {
@@ -375,6 +357,21 @@ export class Chat {
     throw new Error("the answer has no end");
   }
 
+  /** The model gives the conversation a title. The answer does not wait for it. */
+  async #findTitle(): Promise<void> {
+    const questions = this.entries.filter(({ role }) => role === "user");
+    if (this.id === null || questions.length > MAX_TITLE_TRIES) {
+      return;
+    }
+    try {
+      const { title } = await api.nameConversation(this.id);
+      this.title = title;
+      this.#chats.retitle(this.id, title);
+    } catch {
+      // Then it keeps the beginning of the first message.
+    }
+  }
+
   /** The server has the pictures of the last message now, so the previews are not needed. */
   #stored(files: FileInfo[]): void {
     const asked = this.entries.findLast((entry) => entry.role === "user");
@@ -389,24 +386,11 @@ export class Chat {
   }
 }
 
-function lastChoices(): Record<"image" | "video", Choice> {
-  const none = { model: "", size: "", amount: "" };
-  const last = JSON.parse(localStorage.getItem(LAST_CHOICE) ?? "{}") as Partial<
-    Record<"image" | "video", Choice>
-  >;
-  return {
-    image: { ...none, ...last.image },
-    video: { ...none, ...last.video },
-  };
-}
-
 /** Everything behind the login. */
 export class Chats {
   list = $state<Summary[]>([]);
   next = $state<string | null>(null);
   models = $state.raw<Model[]>([]);
-  /** What the user has last chosen for pictures and videos. */
-  choices = $state<Record<"image" | "video", Choice>>(lastChoices());
   /** The servers with tools, without a connection as well. */
   servers = $state<api.ToolServer[]>([]);
   skills = $state.raw<api.Skill[]>([]);
@@ -433,7 +417,6 @@ export class Chats {
       this.servers = servers;
       this.skills = skills;
       this.models = models;
-      this.#checkChoices();
       this.list = page.items;
       this.next = page.next;
       if (!this.open.model && this.open.id === null) {
@@ -561,6 +544,21 @@ export class Chats {
     }
   }
 
+  retitle(id: string, title: string): void {
+    const found = this.list.find((entry) => entry.id === id);
+    if (found) {
+      found.title = title;
+    }
+    if (this.open.id === id) {
+      this.open.title = title;
+    }
+  }
+
+  /** The model that finds names for pictures. */
+  namer(hasToSee: boolean): string | undefined {
+    return namer(this.models, this.#usualModel(), hasToSee);
+  }
+
   checkSession(error: unknown): void {
     if (api.isCode(error, "not-logged-in")) {
       this.stopAll();
@@ -575,22 +573,7 @@ export class Chats {
 
   #usualModel(): string {
     const last = localStorage.getItem(LAST_MODEL) ?? "";
-    const names = modelsFor(this.models, "chat");
+    const names = chatModels(this.models);
     return names.includes(last) ? last : (names[0] ?? "");
-  }
-
-  /** Models can be gone since the last visit. */
-  #checkChoices(): void {
-    for (const kind of ["image", "video"] as const) {
-      const names = modelsFor(this.models, kind);
-      if (!names.includes(this.choices[kind].model)) {
-        this.choices[kind].model = names[0] ?? "";
-      }
-    }
-  }
-
-  choose(kind: "image" | "video", change: Partial<Choice>): void {
-    Object.assign(this.choices[kind], change);
-    localStorage.setItem(LAST_CHOICE, JSON.stringify(this.choices));
   }
 }

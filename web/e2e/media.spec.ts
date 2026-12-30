@@ -5,8 +5,6 @@ import { answers, expect, list, say, stop, test } from "./setup.ts";
 
 const cat = { name: "cat.png", mimeType: "image/png", buffer: PNG };
 
-const mode = (page: Page, name: string) =>
-  page.getByRole("radio", { name, exact: true });
 const attached = (page: Page) =>
   page.getByRole("list", { name: "Attached pictures" }).getByRole("listitem");
 const widthOf = (picture: Locator) =>
@@ -25,32 +23,22 @@ test("makes pictures and goes on with one", async ({ page }) => {
       violations.push(message.text());
     }
   });
-  await mode(page, "Image").check();
-  await expect(page.getByLabel("Model")).toHaveValue("painter");
-  await page.getByLabel("Number").selectOption("2 pictures");
-  await say(page, "A cat");
+  await say(page, "draw");
   const pictures = answers(page).getByRole("img");
-  await expect(pictures).toHaveCount(2);
+  await expect(pictures).toHaveCount(1);
   await expect.poll(() => widthOf(pictures.first())).toBe(8);
-  await expect(page).toHaveTitle("A cat");
+  await expect(stop(page)).toBeHidden();
 
-  await answers(page).getByRole("button", { name: "Use" }).first().click();
+  await answers(page).getByRole("button", { name: "Use" }).click();
   await expect(attached(page)).toHaveCount(1);
-  await page.getByLabel("Model").selectOption("upscaler");
-  await page.getByLabel("Number").selectOption("1 picture");
-  // Upscaling needs no text.
-  await page.getByRole("button", { name: "Send" }).click();
+  await say(page, "change it");
   await expect(answers(page)).toHaveCount(2);
+  await expect(answers(page).last()).toContainText("media › edit_image");
   await expect(answers(page).last().getByRole("img")).toHaveCount(1);
   await expect(attached(page)).toHaveCount(0);
 
   await page.reload();
-  await expect(page.getByRole("img", { name: /^picture-/ })).toHaveCount(4);
-  await mode(page, "Image").check();
-  await expect(page.getByLabel("Model")).toHaveValue("upscaler");
-  await expect(page.getByText("needs a picture")).toBeVisible();
-  await mode(page, "Chat").check();
-  await expect(page.getByLabel("Model")).toHaveValue("alpha");
+  await expect(page.getByRole("img", { name: /^picture-/ })).toHaveCount(3);
   expect(violations).toEqual([]);
 });
 
@@ -112,13 +100,40 @@ test("photos become smaller, and other files are refused", async ({ page }) => {
   await expect(attached(page)).toHaveCount(4);
 });
 
-test("a picture can be stopped and tried again", async ({ page }) => {
-  await mode(page, "Image").check();
-  await say(page, "slow");
+test("a wheel turns until a picture is there", async ({ page }) => {
+  const status = answers(page).getByRole("status");
+  const wheel = status.locator(".wheel");
+  await say(page, "draw slow");
+  await expect(status).toHaveText("The picture is being made…");
+  await expect(wheel).toBeVisible();
   await stop(page).click();
-  await expect(answers(page)).toHaveCount(0);
-  await expect(page.getByText("has no answer")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(answers(page)).toContainText("failed");
+  await expect(status).toHaveCount(0);
+
+  await attach(page, cat);
+  await expect(attached(page)).toHaveCount(1);
+  await say(page, "change slow");
+  await expect(status).toHaveText("The picture is being edited…");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const animation = wheel.evaluate((node) => getComputedStyle(node).animation);
+  expect(await animation).toContain("fade");
+  await stop(page).click();
+  await expect(status).toHaveCount(0);
+});
+
+test("goes to the wheel also right after a click", async ({ page }) => {
+  for (const count of [1, 2]) {
+    await say(page, "markdown");
+    await expect(answers(page)).toHaveCount(count);
+    await expect(stop(page)).toBeHidden();
+  }
+  await answers(page)
+    .last()
+    .click({ position: { x: 5, y: 5 } });
+  await say(page, "draw slow");
+  const wheel = page.locator(".wheel");
+  await expect(wheel).toBeAttached();
+  await expect(wheel).toBeInViewport({ ratio: 1 });
 });
 
 test("says when the storage is full", async ({ page }) => {
@@ -126,9 +141,11 @@ test("says when the storage is full", async ({ page }) => {
   const buffer = Buffer.concat([PNG, Buffer.alloc(3 << 20)]);
   const input = page.locator('input[type="file"]');
   await input.setInputFiles({ ...cat, buffer });
+  await expect(attached(page)).toHaveCount(1);
   await say(page, "look 1");
   await expect(answers(page)).toContainText("sees 1");
   await input.setInputFiles(cat);
+  await expect(attached(page)).toHaveCount(1);
   await say(page, "look 2");
   await expect(page.getByRole("alert")).toContainText("storage is full");
   // Nothing is lost, and text still works.
@@ -148,9 +165,7 @@ test("the chat model has a tool for pictures", async ({ page }) => {
 });
 
 test("a video goes on without the page", async ({ page }) => {
-  await mode(page, "Video").check();
-  await page.getByLabel("Length").selectOption("5 seconds");
-  await say(page, "waves");
+  await say(page, "film waves");
   const progress = page.getByRole("group", { name: "Video in progress" });
   await expect(progress).toContainText("40 %");
   // The conversation is not blocked, and leaving asks nothing.
@@ -171,20 +186,20 @@ test("a video goes on without the page", async ({ page }) => {
 });
 
 test("a video can be cancelled", async ({ page }) => {
-  await mode(page, "Video").check();
-  await say(page, "endless");
+  await say(page, "film endless");
   await page.getByRole("button", { name: "Cancel video" }).click();
   await expect(answers(page)).toContainText("was cancelled");
   await page.reload();
   await expect(answers(page)).toContainText("was cancelled");
-  await expect(list(page).getByRole("link", { name: "endless" })).toBeVisible();
+  await expect(
+    list(page).getByRole("link", { name: "film endless" }),
+  ).toBeVisible();
 });
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
 
   test("the message box fits", async ({ page }) => {
-    await mode(page, "Image").check();
     await attach(page, cat, cat, cat, cat);
     await expect(attached(page)).toHaveCount(4);
     const send = page.getByRole("button", { name: "Send" });

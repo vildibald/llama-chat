@@ -163,10 +163,9 @@ withUser("from the login to a document", async ({ page, context }) => {
   await login(page, `journey-${Date.now()}`);
   await say(page, "Hello");
   await expect(answers(page)).toContainText("read 1: Hello");
-  await page.getByRole("radio", { name: "Image" }).check();
-  await say(page, "A cat");
+  await say(page, "draw");
   await expect(answers(page).last().getByRole("img")).toBeVisible();
-  await page.getByRole("radio", { name: "Chat" }).check();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
   await say(page, "use office");
   await expect(answers(page).last()).toContainText("Costs.xlsx");
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();

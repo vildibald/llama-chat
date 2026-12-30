@@ -18,6 +18,8 @@
   --on-primary: light-dark(#160e02, #091115);
   /* The background of what is selected. */
   --track: light-dark(#faecd6, #49371b);
+  /* Only for the stars of the magic wand. */
+  --stars: light-dark(#0891b2, #22d3ee);
   --good: light-dark(#0e8420, #62a36c);
   --warning: light-dark(#b83a14, #ff7a52);
   --critical: light-dark(#c7162b, #d17b85);

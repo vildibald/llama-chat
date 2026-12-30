@@ -11,6 +11,7 @@ use tokio::time::timeout;
 use super::*;
 use crate::{
     db::now_ms,
+    keys,
     sse::{Splitter, data},
     testing::{self, LlamaLbMock, Made, TOKEN, TestApp},
 };

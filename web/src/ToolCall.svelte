@@ -1,6 +1,7 @@
 <script lang="ts">
   import Files from "./Files.svelte";
-  import type { PictureActions, ToolPart } from "./items";
+  import Spinner from "./Spinner.svelte";
+  import { toolWork, type PictureActions, type ToolPart } from "./items";
 
   interface Props {
     part: ToolPart;
@@ -12,6 +13,7 @@
   const state = $derived(
     part.output === null ? "running…" : part.failed ? "failed" : "done",
   );
+  const work = $derived(toolWork(part));
   const input = $derived(pretty(part.arguments));
   const output = $derived(pretty(part.output ?? ""));
 
@@ -55,6 +57,9 @@
     <pre>{output}</pre>
   {/if}
 </details>
+{#if work}
+  <p role="status"><Spinner /> {work}</p>
+{/if}
 <Files files={part.files} videos={part.videos} {actions} />
 
 <style>
@@ -79,6 +84,11 @@
 
   .failed {
     color: var(--critical);
+  }
+
+  p {
+    margin: 0;
+    color: var(--ink-2);
   }
 
   h3 {

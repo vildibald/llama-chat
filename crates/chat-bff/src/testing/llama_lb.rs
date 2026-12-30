@@ -64,6 +64,8 @@ pub struct Media {
     pub made: Vec<Made>,
     /// The answer to every request for pictures. Without one, it never comes.
     pub pictures: Option<(StatusCode, Value)>,
+    /// How many requests for pictures work, if not all.
+    pub working: Option<usize>,
     /// The answer to the start of a video.
     pub start: Option<(StatusCode, Value)>,
     /// The states of a video, one after the other. The last one stays.
@@ -297,7 +299,14 @@ async fn pictures(
     request: Request,
 ) -> Response {
     note(&inner, request).await;
-    let answer = inner.lock().unwrap().media.pictures.clone();
+    let (answer, is_over) = {
+        let media = &inner.lock().unwrap().media;
+        let is_over = media.working.is_some_and(|count| media.made.len() > count);
+        (media.pictures.clone(), is_over)
+    };
+    if is_over {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
     let Some((status, body)) = answer else {
         let _left = Left(left);
         return std::future::pending().await;
