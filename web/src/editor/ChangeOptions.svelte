@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from "../Spinner.svelte";
   import type { Drawing } from "./drawing.svelte";
   import type { Studio } from "./studio.svelte";
 
@@ -22,7 +23,7 @@
     <button onclick={() => change.discard()}>Discard</button>
   </div>
 {:else if change.working}
-  <p role="status">The model is working…</p>
+  <p role="status"><Spinner /> The model is working…</p>
   <button onclick={() => change.stop()}>Cancel</button>
 {:else}
   <label class="check">

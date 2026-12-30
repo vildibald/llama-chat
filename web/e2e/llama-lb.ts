@@ -102,8 +102,9 @@ async function answer(
     response.end("data: [DONE]\n\n");
     return;
   }
-  if (text === "draw") {
-    call("media__make_image", { prompt: "A cat", format: "square" });
+  if (text === "draw" || text === "draw slow") {
+    const prompt = text === "draw" ? "A cat" : "slow";
+    call("media__make_image", { prompt, format: "square" });
     return;
   }
   let words: string[];

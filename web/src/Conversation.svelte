@@ -5,7 +5,7 @@
   import { getFile } from "./api";
   import type { Chats } from "./chats.svelte";
   import type { Studio } from "./editor/studio.svelte";
-  import type { PictureActions } from "./items";
+  import { pictureWork, type PictureActions } from "./items";
 
   interface Props {
     chats: Chats;
@@ -86,6 +86,8 @@
 
   function send(): void {
     following = true;
+    // A click just before does not mean that the user scrolls.
+    touched = -Infinity;
     void chat.send();
   }
 </script>
@@ -113,6 +115,7 @@
         <Message
           {entry}
           answering={chat.answering && entry === last}
+          work={pictureWork(chat.entries[index - 1])}
           {actions}
           onagain={entry === last && !chat.answering && !chat.problem
             ? () => chat.again()

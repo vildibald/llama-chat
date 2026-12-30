@@ -394,8 +394,11 @@ test("a model changes the whole picture, fails or is cancelled", async ({
   await page.getByLabel("What to change").fill("slow");
   await button(page, "Go").click();
   await expect(page.getByText("The model is working…")).toBeVisible();
+  // One is over the picture.
+  await expect(page.locator(".wheel")).toHaveCount(2);
   await expect(page.getByRole("alert")).toHaveCount(0);
   await button(page, "Cancel").click();
+  await expect(page.locator(".wheel")).toHaveCount(0);
   await expect(button(page, "Go")).toBeEnabled();
   await expect(page.getByRole("alert")).toHaveCount(0);
 
@@ -431,6 +434,7 @@ test("a new picture can begin with a description", async ({ page }) => {
   await dialog.getByLabel("Description").fill("slow");
   await dialog.getByRole("button", { name: "Generate" }).click();
   await expect(dialog.getByText("The model is working…")).toBeVisible();
+  await expect(dialog.locator(".wheel")).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toBeHidden();
 

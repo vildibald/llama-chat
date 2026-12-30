@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from "../Spinner.svelte";
   import type { Change, Result } from "./change.svelte";
   import { hasTip, isShape, type Drawing } from "./drawing.svelte";
   import {
@@ -291,6 +292,9 @@
       -50%)"
     ></div>
   {/if}
+  {#if change.working}
+    <div class="wait"><Spinner /></div>
+  {/if}
 </div>
 
 <style>
@@ -351,6 +355,25 @@
     to {
       opacity: 0.35;
     }
+  }
+
+  /* On a plate, so that it is visible on any picture. */
+  .wait {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    padding: 0.35em;
+    border-radius: 50%;
+    background: var(--surface);
+    box-shadow: 0 1px 6px rgb(0 0 0 / 40%);
+    font-size: 32px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+
+  .wait :global(.wheel) {
+    display: block;
+    margin: 0;
   }
 
   .split {

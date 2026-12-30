@@ -89,7 +89,8 @@ export class Chat {
     const pictures = attachments.map(({ url, name, stored }) =>
       stored ? shown(stored) : { url, name },
     );
-    this.entries.push({ role: "user", text, pictures });
+    const makes = mode === "chat" ? {} : { makes: mode };
+    this.entries.push({ role: "user", text, pictures, ...makes });
     const question: api.NewMessage = {
       text,
       pictures: attachments.flatMap(({ stored }) => stored?.id ?? []),

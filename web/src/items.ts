@@ -3,6 +3,9 @@ import type { AnswerEvent, FileInfo } from "./events.ts";
 export const fileUrl = (id: string): string =>
   `/api/files/${encodeURIComponent(id)}`;
 
+/** What a message can want instead of an answer in text. */
+export type Makes = "image" | "video";
+
 /** What is stored of a conversation: input items of the Responses API. */
 export interface Item {
   type: string;
@@ -18,6 +21,8 @@ export interface Item {
     files?: FileInfo[];
     videos?: string[];
     is_error?: boolean;
+    /** What the message wants, if it is not for a chat model. */
+    media?: { kind: Makes };
   };
 }
 
@@ -63,7 +68,7 @@ export const shown = (file: FileInfo): Shown => ({
 
 /** A message as it is shown. */
 export type Entry =
-  | { role: "user"; text: string; pictures: Shown[] }
+  | { role: "user"; text: string; pictures: Shown[]; makes?: Makes }
   | { role: "assistant"; parts: Part[] };
 
 export function toEntries(items: Item[]): Entry[] {
@@ -80,7 +85,9 @@ export function toEntries(items: Item[]): Entry[] {
   for (const item of items) {
     if (item.type === "message" && item.role === "user") {
       const pictures = (item.llama_chat?.files ?? []).map(shown);
-      entries.push({ role: "user", text: textOf(item.content), pictures });
+      const makes = item.llama_chat?.media?.kind;
+      const text = textOf(item.content);
+      entries.push({ role: "user", text, pictures, ...(makes && { makes }) });
     } else if (item.type === "message" && item.llama_chat) {
       const { files = [], videos = [] } = item.llama_chat;
       parts().push({ kind: "media", files, videos });
@@ -135,6 +142,29 @@ function finish(
       return;
     }
   }
+}
+
+const MAKING = "The picture is being made…";
+const EDITING = "The picture is being edited…";
+
+/** What to say until the picture is there that a message wants. Empty for all else. */
+export function pictureWork(entry: Entry | undefined): string {
+  if (entry?.role !== "user" || entry.makes !== "image") {
+    return "";
+  }
+  return entry.pictures.length > 0 ? EDITING : MAKING;
+}
+
+/** The same for a call of a tool that makes pictures. */
+export function toolWork(part: Part): string {
+  if (part.kind !== "tool" || part.output !== null) {
+    return "";
+  }
+  const texts: Record<string, string> = {
+    media__make_image: MAKING,
+    media__edit_image: EDITING,
+  };
+  return texts[part.name] ?? "";
 }
 
 /** Adds what an event brings to the answer. */

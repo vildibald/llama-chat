@@ -121,14 +121,60 @@ test("a picture can be stopped and tried again", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
+test("a wheel turns until a picture is there", async ({ page }) => {
+  const status = answers(page).getByRole("status");
+  const wheel = status.locator(".wheel");
+  await say(page, "draw slow");
+  await expect(status).toHaveText("The picture is being made…");
+  await expect(wheel).toBeVisible();
+  await stop(page).click();
+  await expect(answers(page)).toContainText("failed");
+  await expect(status).toHaveCount(0);
+
+  await mode(page, "Image").check();
+  await say(page, "slow");
+  await expect(status).toHaveText("The picture is being made…");
+  await expect(wheel).toBeVisible();
+  await stop(page).click();
+  await expect(status).toHaveCount(0);
+
+  await attach(page, cat);
+  await expect(attached(page)).toHaveCount(1);
+  await say(page, "slow");
+  await expect(status).toHaveText("The picture is being edited…");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const animation = wheel.evaluate((node) => getComputedStyle(node).animation);
+  expect(await animation).toContain("fade");
+  await stop(page).click();
+  await expect(status).toHaveCount(0);
+});
+
+test("goes to the wheel also right after a click", async ({ page }) => {
+  for (const count of [1, 2]) {
+    await say(page, "markdown");
+    await expect(answers(page)).toHaveCount(count);
+    await expect(stop(page)).toBeHidden();
+  }
+  await mode(page, "Image").check();
+  await answers(page)
+    .last()
+    .click({ position: { x: 5, y: 5 } });
+  await say(page, "slow");
+  const wheel = page.locator(".wheel");
+  await expect(wheel).toBeAttached();
+  await expect(wheel).toBeInViewport({ ratio: 1 });
+});
+
 test("says when the storage is full", async ({ page }) => {
   // What follows the picture does not matter for browsers, but for its size.
   const buffer = Buffer.concat([PNG, Buffer.alloc(3 << 20)]);
   const input = page.locator('input[type="file"]');
   await input.setInputFiles({ ...cat, buffer });
+  await expect(attached(page)).toHaveCount(1);
   await say(page, "look 1");
   await expect(answers(page)).toContainText("sees 1");
   await input.setInputFiles(cat);
+  await expect(attached(page)).toHaveCount(1);
   await say(page, "look 2");
   await expect(page.getByRole("alert")).toContainText("storage is full");
   // Nothing is lost, and text still works.

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Spinner from "../Spinner.svelte";
   import { SIZES } from "../models";
   import { ACCEPT } from "../pictures";
   import { MAX_SIDE } from "./change.svelte";
@@ -137,7 +138,7 @@
       {/if}
     </fieldset>
     {#if change.working}
-      <p role="status">The model is working…</p>
+      <p role="status"><Spinner /> The model is working…</p>
     {:else if change.problem}
       <p role="alert">{change.problem}</p>
     {/if}
