@@ -66,7 +66,10 @@
     scroller?.scrollTo({ top: scroller.scrollHeight });
   }
 
-  /** Runs whenever the content becomes longer, also when a picture or a detail opens. */
+  /**
+   * Runs whenever the content becomes longer, also when a picture or a detail opens, and when the
+   * keyboard of a phone leaves less room for it.
+   */
   function follow(content: HTMLElement): () => void {
     const observer = new ResizeObserver(() => {
       if (following) {
@@ -74,6 +77,9 @@
       }
     });
     observer.observe(content);
+    if (content.parentElement) {
+      observer.observe(content.parentElement);
+    }
     return () => observer.disconnect();
   }
 
