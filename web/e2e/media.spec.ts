@@ -5,8 +5,6 @@ import { answers, expect, list, say, stop, test } from "./setup.ts";
 
 const cat = { name: "cat.png", mimeType: "image/png", buffer: PNG };
 
-const mode = (page: Page, name: string) =>
-  page.getByRole("radio", { name, exact: true });
 const attached = (page: Page) =>
   page.getByRole("list", { name: "Attached pictures" }).getByRole("listitem");
 const widthOf = (picture: Locator) =>
@@ -25,9 +23,6 @@ test("makes pictures and goes on with one", async ({ page }) => {
       violations.push(message.text());
     }
   });
-  // Pictures are for the tools of the chat model.
-  await expect(page.getByRole("radio")).toHaveCount(2);
-  await expect(mode(page, "Image")).toHaveCount(0);
   await say(page, "draw");
   const pictures = answers(page).getByRole("img");
   await expect(pictures).toHaveCount(1);
@@ -170,9 +165,7 @@ test("the chat model has a tool for pictures", async ({ page }) => {
 });
 
 test("a video goes on without the page", async ({ page }) => {
-  await mode(page, "Video").check();
-  await page.getByLabel("Length").selectOption("5 seconds");
-  await say(page, "waves");
+  await say(page, "film waves");
   const progress = page.getByRole("group", { name: "Video in progress" });
   await expect(progress).toContainText("40 %");
   // The conversation is not blocked, and leaving asks nothing.
@@ -193,20 +186,20 @@ test("a video goes on without the page", async ({ page }) => {
 });
 
 test("a video can be cancelled", async ({ page }) => {
-  await mode(page, "Video").check();
-  await say(page, "endless");
+  await say(page, "film endless");
   await page.getByRole("button", { name: "Cancel video" }).click();
   await expect(answers(page)).toContainText("was cancelled");
   await page.reload();
   await expect(answers(page)).toContainText("was cancelled");
-  await expect(list(page).getByRole("link", { name: "endless" })).toBeVisible();
+  await expect(
+    list(page).getByRole("link", { name: "film endless" }),
+  ).toBeVisible();
 });
 
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 375, height: 667 }, hasTouch: true });
 
   test("the message box fits", async ({ page }) => {
-    await mode(page, "Video").check();
     await attach(page, cat, cat, cat, cat);
     await expect(attached(page)).toHaveCount(4);
     const send = page.getByRole("button", { name: "Send" });

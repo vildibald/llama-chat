@@ -8,26 +8,17 @@ const skill = (name: string, usable = true) => ({
   description: `About ${name}`,
   usable,
 });
-const skills = [skill("xlsx"), skill("video-notes"), skill("docx", false)];
-const all = commandsFor(["chat", "video"], skills);
+const all = commandsFor([
+  skill("xlsx"),
+  skill("video"),
+  skill("video-notes"),
+  skill("docx", false),
+]);
 const names = (commands: { name: string }[]): string[] =>
   commands.map(({ name }) => name);
 
 test("offers only what the user can use", () => {
-  assert.deepEqual(names(all), ["video", "xlsx", "video-notes"]);
-  assert.deepEqual(names(commandsFor(["chat"], skills)), [
-    "xlsx",
-    "video-notes",
-  ]);
-  // Skills are for chat models.
-  assert.deepEqual(names(commandsFor(["video"], skills)), ["video"]);
-});
-
-test("a skill does not take the name of a mode", () => {
-  const commands = commandsFor(["chat", "video"], [skill("video")]);
-  assert.deepEqual(names(commands), ["video"]);
-  assert.equal(commands[0]?.skill, undefined);
-  assert.deepEqual(commandsFor(["chat"], [skill("video")]), []);
+  assert.deepEqual(names(all), ["xlsx", "video", "video-notes"]);
 });
 
 test("finds commands by their beginning", () => {

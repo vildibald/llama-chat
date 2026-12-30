@@ -107,6 +107,12 @@ async function answer(
     call("media__make_image", { prompt, format: "square" });
     return;
   }
+  // "film waves" makes a video of waves.
+  if (text.startsWith("film ")) {
+    const prompt = text.slice("film ".length);
+    call("media__make_video", { prompt, pictures: [], seconds: 5 });
+    return;
+  }
   // "change a" and "change slow" work on the first picture.
   if (text.startsWith("change ")) {
     const prompt = text.startsWith("change slow") ? "slow" : "A dog";

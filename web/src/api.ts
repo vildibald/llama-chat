@@ -5,7 +5,7 @@ import {
   type Summary,
 } from "./events";
 import { fileUrl, type Item } from "./items";
-import type { Model, Order } from "./models";
+import type { Model } from "./models";
 import type { Schedule } from "./schedule";
 
 export { fileUrl };
@@ -424,7 +424,6 @@ export interface NewMessage {
   text: string;
   /** The ids of pictures that the server has already. */
   pictures: string[];
-  media?: Order;
   files: File[];
 }
 

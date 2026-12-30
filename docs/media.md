@@ -2,10 +2,9 @@
 
 llama-chat gets images and videos from the models that llama-lb has for them, see [its documentation](https://github.com/vildibald/llama-lb/blob/main/docs/media.md). There is nothing to configure here. Every request uses the API key of the user, so the limits and the usage in llama-lb are those of the right person.
 
-There are two ways:
+The chat model makes them: it calls the built-in [tools](tools.md) `make_image`, `edit_image` and `make_video`. Each is there if the user has a model for it. The user can switch them off in the list of tools, under `media`. An MCP server cannot have that name.
 
-- **In a chat**, the model calls the built-in [tools](tools.md) `make_image`, `edit_image` and `make_video`. The user can switch them off in the list of tools, under `media`. An MCP server cannot have that name.
-- **The switch** Chat / Video in the message box sends the text as it is to a model for videos. It is there if the user has one. The model of the conversation stays the same. For images, only the [API](chat.md#messages) can do that.
+The page has no other way, but the [API](chat.md#messages) can also send a message directly to such a model.
 
 If the `/mcp` of llama-lb is in `mcp_servers`, remove it: its tools do the same, but with one key for everyone.
 
@@ -15,7 +14,7 @@ A message can have 4 pictures, as PNG, JPEG or WebP, by button, paste or drag. *
 
 | Sent to | Meaning of the pictures |
 |---|---|
-| Image model, over the API | They are changed, combined or upscaled. Upscalers need no text |
+| Image model | They are changed, combined or upscaled. Upscalers need no text |
 | Video model | One picture, with which the video begins |
 | Chat model | It looks at them, if `/v1/models` lists `image` in its `input_modalities`. Any other model only learns that they are there, and can still use its tools on them |
 

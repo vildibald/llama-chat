@@ -16,8 +16,6 @@
   const { change } = $derived(studio);
   const models = $derived(change.models("make"));
 
-  /** Without "Any size", because an empty picture needs one. */
-  const sizes = SIZES.image.filter(([size]) => size);
   let preset = $state("1024x1024");
   let width = $state(1024);
   let height = $state(1024);
@@ -112,7 +110,7 @@
           value={preset}
           onchange={(event) => setPreset(event.currentTarget.value)}
         >
-          {#each sizes as [size, name] (size)}
+          {#each SIZES as [size, name] (size)}
             <option value={size}>{name} ({size.replace("x", " × ")})</option>
           {/each}
           <option value="own">Own size</option>

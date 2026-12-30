@@ -1,41 +1,16 @@
-import type { Mode } from "./models.ts";
-
-/** What a message can begin with: `/video`, or `/` and the name of a skill. */
+/** What a message can begin with: `/` and the name of a skill, which it loads. */
 export interface Command {
   name: string;
   description: string;
-  /** What gets the message then. */
-  mode: Mode;
-  /** The skill to load. */
-  skill?: string;
-}
-
-interface Skill {
-  name: string;
-  description: string;
-  usable: boolean;
 }
 
 /** Only what the user can use. */
-export function commandsFor(modes: Mode[], skills: Skill[]): Command[] {
-  const video: Command = {
-    name: "video",
-    description: "Make a video",
-    mode: "video",
-  };
-  const own = modes.includes("video") ? [video] : [];
-  if (!modes.includes("chat")) {
-    return own;
-  }
-  // Nobody should get a skill where all others get a video.
-  const free = skills.filter(
-    ({ name, usable }) => usable && name !== video.name,
-  );
-  const loading = free.map(({ name, description }): Command => {
-    return { name, description, mode: "chat", skill: name };
-  });
-  return [...own, ...loading];
-}
+export const commandsFor = (
+  skills: (Command & { usable: boolean })[],
+): Command[] =>
+  skills
+    .filter(({ usable }) => usable)
+    .map(({ name, description }) => ({ name, description }));
 
 /** The commands that a text can become. None if it is not the beginning of one. */
 export function matching(commands: Command[], text: string): Command[] {

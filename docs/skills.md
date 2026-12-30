@@ -58,8 +58,6 @@ It is that of [Agent Skills](https://agentskills.io/specification), so skills fr
 | Instructions | Markdown, up to 100 KB with everything above it |
 | Other files | Texts up to 100 KB each, and up to 200 files. Others are left out, and the log says so |
 
-A skill named `video` has no command, because that one is for [videos](media.md).
-
 If something is wrong, llama-chat does not start and says what. `chat-bff config check` finds the same. Unknown fields are only mentioned in the log. `allowed-tools` has no effect, because tools run without asking anyway.
 
 **Scripts do not run.** The model can read the scripts of a skill, but llama-chat cannot run code.

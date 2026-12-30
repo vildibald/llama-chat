@@ -7,7 +7,7 @@
   import type { Chats } from "./chats.svelte";
   import { commandsFor, matching, split, type Command } from "./commands";
   import type { Studio } from "./editor/studio.svelte";
-  import { LENGTHS, MODES, SIZES, modelsFor, type Mode } from "./models";
+  import { chatModels } from "./models";
   import { ACCEPT } from "./pictures";
 
   interface Props {
@@ -18,11 +18,7 @@
 
   let { chats, studio, onsend }: Props = $props();
   const chat = $derived(chats.open);
-  /** Only what the user has models for. */
-  const modes = $derived(
-    MODES.filter(({ mode }) => modelsFor(chats.models, mode).length > 0),
-  );
-  const models = $derived(modelsFor(chats.models, chat.mode));
+  const models = $derived(chatModels(chats.models));
   const canAttach = $derived(
     chats.models.some(({ can }) =>
       can.some((ability) => !["chat", "make_image"].includes(ability)),
@@ -32,14 +28,9 @@
   let picker = $state<HTMLInputElement>();
   let isOver = $state(false);
   /** The model of an old conversation can be gone. */
-  const isKnown = $derived(models.includes(chat.currentModel));
+  const isKnown = $derived(models.includes(chat.model));
 
-  const commands = $derived(
-    commandsFor(
-      modes.map(({ mode }) => mode),
-      chats.skills,
-    ),
-  );
+  const commands = $derived(commandsFor(chats.skills));
   let hasFocus = $state(false);
   /** The user does not want the list for this text. */
   let isDismissed = $state(false);
@@ -97,11 +88,10 @@
     }
   }
 
-  function run({ mode, skill }: Command, rest: string): void {
+  function run({ name }: Command, rest: string): void {
     chat.draft = rest;
-    chat.mode = mode;
-    if (skill !== undefined && !chat.pinned.includes(skill)) {
-      void chat.pin(skill, true);
+    if (!chat.pinned.includes(name)) {
+      void chat.pin(name, true);
     }
   }
 
@@ -109,27 +99,6 @@
     if (chat.canSend) {
       onsend();
     }
-  }
-
-  // Someone may have only models for videos.
-  $effect(() => {
-    const first = modes[0];
-    if (first && !modes.some(({ mode }) => mode === chat.mode)) {
-      chat.mode = first.mode;
-    }
-  });
-
-  function choose(model: string): void {
-    if (chat.mode === "chat") {
-      void chat.setModel(model);
-    } else {
-      chats.chooseVideo({ model });
-    }
-  }
-
-  function setMode(mode: Mode): void {
-    chat.mode = mode;
-    input?.focus();
   }
 
   function pick(event: Event & { currentTarget: HTMLInputElement }): void {
@@ -168,12 +137,9 @@
   }
 
   const placeholder = $derived(
-    {
-      chat: commands.length
-        ? "Write a message, or / for commands"
-        : "Write a message",
-      video: "Describe the video",
-    }[chat.mode],
+    commands.length > 0
+      ? "Write a message, or / for commands"
+      : "Write a message",
   );
 </script>
 
@@ -188,24 +154,6 @@
   }}
 />
 
-{#snippet options(
-  label: string,
-  value: string,
-  all: [string, string][],
-  onchange: (value: string) => void,
-)}
-  <select
-    aria-label={label}
-    disabled={chat.answering}
-    {value}
-    onchange={(event) => onchange(event.currentTarget.value)}
-  >
-    {#each all as [value, name] (value)}
-      <option {value}>{name}</option>
-    {/each}
-  </select>
-{/snippet}
-
 <form
   onsubmit={(event) => {
     event.preventDefault();
@@ -213,22 +161,6 @@
   }}
 >
   <div class={{ box: true, over: isOver }}>
-    {#if modes.length > 1}
-      <div class="modes" role="radiogroup" aria-label="What to make">
-        {#each modes as { mode, name } (mode)}
-          <label class={{ chosen: chat.mode === mode }}>
-            <input
-              type="radio"
-              name="mode"
-              value={mode}
-              checked={chat.mode === mode}
-              onchange={() => setMode(mode)}
-            />
-            {name}
-          </label>
-        {/each}
-      </div>
-    {/if}
     {#if chat.attachments.length > 0}
       <Attachments {chat} {studio} />
     {/if}
@@ -281,34 +213,23 @@
       <select
         aria-label="Model"
         disabled={chat.answering}
-        value={chat.currentModel}
-        onchange={(event) => choose(event.currentTarget.value)}
+        value={chat.model}
+        onchange={(event) => void chat.setModel(event.currentTarget.value)}
       >
         {#if !isKnown}
-          <option value={chat.currentModel} disabled>
-            {chat.currentModel
-              ? `${chat.currentModel} (not available)`
-              : "No model"}
+          <option value={chat.model} disabled>
+            {chat.model ? `${chat.model} (not available)` : "No model"}
           </option>
         {/if}
         {#each models as model (model)}
           <option value={model}>{model}</option>
         {/each}
       </select>
-      {#if chat.mode === "video"}
-        {@render options("Size", chats.video.size, SIZES.video, (size) =>
-          chats.chooseVideo({ size }),
-        )}
-        {@render options("Length", chats.video.amount, LENGTHS, (amount) =>
-          chats.chooseVideo({ amount }),
-        )}
-      {:else}
-        {#if chats.servers.length > 0}
-          <Tools {chats} />
-        {/if}
-        {#if chats.skills.length > 0}
-          <Skills {chats} />
-        {/if}
+      {#if chats.servers.length > 0}
+        <Tools {chats} />
+      {/if}
+      {#if chats.skills.length > 0}
+        <Skills {chats} />
       {/if}
       {#if chat.answering}
         <button
@@ -356,37 +277,6 @@
 
   .over {
     border: 1px dashed var(--accent);
-  }
-
-  .modes {
-    display: flex;
-    gap: 0.25rem;
-    padding: 0 0.25rem 0.25rem;
-  }
-
-  .modes label {
-    position: relative;
-    padding: 0.15rem 0.6rem;
-    border-radius: 6px;
-    cursor: pointer;
-  }
-
-  .modes .chosen {
-    background: var(--track);
-    color: var(--ink);
-  }
-
-  .modes label:focus-within {
-    outline: 2px solid var(--accent);
-  }
-
-  /* The label shows its state. */
-  .modes input {
-    position: absolute;
-    inset: 0;
-    margin: 0;
-    opacity: 0;
-    cursor: pointer;
   }
 
   .obstacle {
