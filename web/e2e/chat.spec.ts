@@ -420,6 +420,34 @@ test.describe("on a phone", () => {
     ).toBeVisible();
   });
 
+  test("the end stays visible above the keyboard", async ({ page }) => {
+    // Browsers in tests have no keyboard, so this asks for the behavior and imitates it.
+    await expect(page.locator("meta[name=viewport]")).toHaveAttribute(
+      "content",
+      /interactive-widget=resizes-content/,
+    );
+    const toEnd = () =>
+      page.locator(".scroller").evaluate((node) => {
+        return node.scrollHeight - node.scrollTop - node.clientHeight;
+      });
+    for (const count of [1, 2, 3]) {
+      await say(page, "markdown");
+      await expect(answers(page)).toHaveCount(count);
+      await expect(stop(page)).toBeHidden();
+    }
+    await expect.poll(toEnd).toBeLessThan(2);
+    const top = () =>
+      page.locator(".scroller").evaluate((node) => node.scrollTop);
+    expect(await top()).toBeGreaterThan(0);
+    await page.setViewportSize({ width: 375, height: 370 });
+    await expect.poll(toEnd).toBeLessThan(2);
+    const send = page.getByRole("button", { name: "Send" });
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 375, height: 667 });
+    await expect.poll(toEnd).toBeLessThan(2);
+    await expect(send).toBeInViewport({ ratio: 1 });
+  });
+
   test("the list lies over the conversation", async ({ page }) => {
     // A title and code that are wider than the screen.
     await say(page, "markdown ".repeat(12));
