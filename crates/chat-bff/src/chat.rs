@@ -25,11 +25,12 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc::{self, Sender};
 
-use self::pictures::Seen;
+use self::pictures::{Documents, Seen};
 use crate::{
     auth::{self, Failure, Session},
     config::Secret,
-    db::{Conversation, FileInfo, User},
+    db::{Conversation, FileInfo, Upload, User},
+    documents,
     events::{self, Event, Problem},
     keys,
     llama_lb::KeyError,
@@ -37,7 +38,7 @@ use crate::{
     skills::{self, Offer},
     sse::{Splitter, data},
     state::App,
-    tools::{self, File, Output, Tool},
+    tools::{self, File, Output, Tool, Tools},
 };
 
 /// How often the model may call tools before it has to answer.
@@ -45,7 +46,7 @@ const MAX_ROUNDS: usize = 20;
 const MAX_TITLE_CHARS: usize = 60;
 /// What only the web page needs to know about an item.
 const EXTRA: &str = "llama_chat";
-/// The pictures of one message. llama-lb takes requests of 32 MB by default, and base64 makes them
+/// The files of one message. For pictures, llama-lb takes requests of 32 MB by default, and base64 makes them
 /// longer by a third.
 const MAX_UPLOAD: usize = 20 << 20;
 const MAX_FILE_NAME_CHARS: usize = 100;
@@ -123,8 +124,8 @@ struct Message {
     media: Option<Order>,
 }
 
-/// JSON, or a form with the JSON as `message` and pictures as `file`.
-async fn read(request: Request) -> Result<(Message, Vec<File>), Failure> {
+/// JSON, or a form with the JSON as `message` and pictures and documents as `file`.
+async fn read(tools: &dyn Tools, request: Request) -> Result<(Message, Vec<Upload>), Failure> {
     let kind = request.headers().get(header::CONTENT_TYPE);
     let is_form = kind.is_some_and(|kind| kind.as_bytes().starts_with(b"multipart/form-data"));
     if !is_form {
@@ -136,20 +137,37 @@ async fn read(request: Request) -> Result<(Message, Vec<File>), Failure> {
     let form = Multipart::from_request(request, &()).await;
     let mut form = form.map_err(|_| Failure::BadRequest)?;
     let (mut message, mut files) = (None, Vec::new());
+    let mut documents = Vec::new();
     while let Some(field) = form.next_field().await.map_err(failed)? {
         let name = field.name().unwrap_or_default().to_owned();
-        let file_name = field.file_name().map(plain_name).unwrap_or_default();
+        let file_name = field.file_name().unwrap_or_default().to_owned();
         let content = field.bytes().await.map_err(failed)?;
         match name.as_str() {
             "message" => message = serde_json::from_slice(&content).ok(),
             "file" => {
-                let file = media::picture(&file_name, content.into());
-                files.push(file.ok_or(Failure::NotAPicture)?);
+                if let Some(file) = media::picture(&picture_name(&file_name), content.to_vec()) {
+                    files.push(Upload::new(file, None));
+                } else {
+                    documents.push((file_name, content));
+                }
             }
             _ => return Err(Failure::BadRequest),
         }
     }
-    Ok((message.ok_or(Failure::BadRequest)?, files))
+    let message: Message = message.ok_or(Failure::BadRequest)?;
+    if documents.len() > documents::MAX {
+        return Err(Failure::TooManyFiles);
+    }
+    // Models for pictures have no use for them.
+    if message.media.is_some() && !documents.is_empty() {
+        return Err(Failure::NotAPicture);
+    }
+    for (name, content) in documents {
+        let name = document_name(&name);
+        let (file, text) = documents::read(tools, &name, content.into()).await?;
+        files.push(Upload::new(file, Some(text)));
+    }
+    Ok((message, files))
 }
 
 pub fn too_large_or_bad(status: StatusCode) -> Failure {
@@ -160,14 +178,28 @@ pub fn too_large_or_bad(status: StatusCode) -> Failure {
     }
 }
 
-/// The name of a file without its path and its end, which follows from the content.
-fn plain_name(name: &str) -> String {
+/// The name of a picture without its end, which follows from the content.
+fn picture_name(name: &str) -> String {
     let name = name.rsplit(['/', '\\']).next().unwrap_or_default();
     let name = name.rsplit_once('.').map_or(name, |(name, _)| name);
+    clean_name(name, "picture")
+}
+
+fn document_name(name: &str) -> String {
+    let name = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    // The end tells what it is.
+    let end = name.rfind('.').filter(|at| name.len() - at <= 12);
+    let (name, end) = name.split_at(end.unwrap_or(name.len()));
+    let end = end.chars().filter(|c| !c.is_control());
+    clean_name(name, "file") + &end.collect::<String>()
+}
+
+/// Without a path.
+fn clean_name(name: &str, usual: &str) -> String {
     let name = name.chars().filter(|c| !c.is_control());
     let name: String = name.take(MAX_FILE_NAME_CHARS).collect();
     let name = name.trim().trim_start_matches('.');
-    if name.is_empty() { "picture" } else { name }.to_owned()
+    if name.is_empty() { usual } else { name }.to_owned()
 }
 
 pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
@@ -207,7 +239,7 @@ async fn send(
     Path(id): Path<String>,
     request: Request,
 ) -> Result<Response, Failure> {
-    let (message, uploads) = read(request).await?;
+    let (message, uploads) = read(&*app.tools, request).await?;
     let conversation = app.db.conversation(user.id, &id).await?;
     let conversation = conversation.ok_or(Failure::NotFound)?;
     let lock = Lock::take(&app, &id).ok_or(Failure::Answering)?;
@@ -215,10 +247,6 @@ async fn send(
     let (key, models) = access(&app, &user).await?;
     let mut items = app.db.items(user.id, &id).await?;
     let again = message.again;
-    let uploads: Vec<_> = uploads
-        .into_iter()
-        .map(|file| (FileInfo::of(&file), file))
-        .collect();
     let new = new_item(message, &uploads, &items)?;
     if let Some(item) = &new {
         items.push(item.clone());
@@ -249,7 +277,7 @@ async fn send(
         if !app.db.add_message(user.id, &id, item, &uploads).await? {
             return Err(Failure::NotFound);
         }
-        let title = first_title(&text_of(item));
+        let title = first_title(item);
         app.db.replace_title(user.id, &id, "", &title).await?;
     } else if again {
         app.db.remove_last_answer(user.id, &id).await?;
@@ -288,7 +316,7 @@ async fn send(
 /// A new message as it is stored. None if the last one is meant.
 fn new_item(
     message: Message,
-    uploads: &[(FileInfo, File)],
+    uploads: &[Upload],
     items: &[Value],
 ) -> Result<Option<Value>, Failure> {
     let Message {
@@ -304,13 +332,14 @@ fn new_item(
     let find = |id: &String| known.iter().find(|file| file.id == *id).cloned();
     let files: Option<Vec<FileInfo>> = ids.iter().map(find).collect();
     let mut files = files.ok_or(Failure::BadRequest)?;
-    files.extend(uploads.iter().map(|(info, _)| info.clone()));
+    files.extend(uploads.iter().map(|upload| upload.info.clone()));
     let text = text.as_deref().unwrap_or_default().trim();
     let is_empty = text.is_empty() && files.is_empty();
+    let pictures = files.iter().filter(|file| file.chars.is_none()).count();
     let fits = media
         .as_ref()
-        .is_none_or(|order| order.fits(text, files.len()));
-    if again || is_empty || files.len() > media::MAX_PICTURES || !fits {
+        .is_none_or(|order| order.fits(text, pictures));
+    if again || is_empty || pictures > media::MAX_PICTURES || !fits {
         return Err(Failure::BadRequest);
     }
     let mut item = user_item(text);
@@ -432,8 +461,15 @@ impl Turn {
         } else {
             Seen::new()
         };
+        let (user, id) = (self.user.id, &self.conversation.id);
+        let documents = Documents::load(&self.app.db, user, id, &self.items).await?;
+        let context = Context { seen, documents };
         let mut servers = self.app.tools.servers();
         servers.extend(media::tools::server(&self.models));
+        let messages: Vec<_> = self.items.iter().map(pictures::files_of).collect();
+        if documents::is_cut(messages.iter().map(Vec::as_slice)) {
+            servers.push(documents::server());
+        }
         let app = Arc::clone(&self.app);
         let Conversation {
             tools_off: off,
@@ -451,7 +487,7 @@ impl Turn {
             let end = tokio::select! {
                 biased;
                 problem = self.stopped() => Err(problem),
-                end = self.ask(format, &offer.tools, guide.as_ref(), &seen, &mut *reader) => end,
+                end = self.ask(format, &offer.tools, guide.as_ref(), &context, &mut *reader) => end,
             };
             let mut items = reader.items();
             if !matches!(end, Ok(End::Finished)) {
@@ -459,7 +495,7 @@ impl Turn {
                 items.retain(|item| item["type"] != "function_call");
             }
             let calls: Vec<Call> = items.iter_mut().filter_map(Call::of).collect();
-            let results = self.run_tools(&offer, &calls).await;
+            let results = self.run_tools(&offer, &calls, &context.documents).await;
             items.extend(results);
             self.save(items).await?;
             let end = end?;
@@ -497,11 +533,11 @@ impl Turn {
         format: Format,
         tools: &[Tool],
         guide: Option<&Value>,
-        seen: &Seen,
+        context: &Context,
         reader: &mut dyn Reader,
     ) -> Result<End, Problem> {
         let model = &self.conversation.model;
-        let history = history(&self.items, seen);
+        let history = history(&self.items, context);
         let history: Vec<_> = guide.cloned().into_iter().chain(history).collect();
         let (path, body) = format.request(model, &history, tools);
         let asked = self
@@ -560,7 +596,7 @@ impl Turn {
 
     /// Runs the calls one after the other. Each one gets a result, because models do not accept a
     /// history where one is missing.
-    async fn run_tools(&self, offer: &Offer, calls: &[Call]) -> Vec<Value> {
+    async fn run_tools(&self, offer: &Offer, calls: &[Call], documents: &Documents) -> Vec<Value> {
         let mut results = Vec::new();
         for call in calls {
             let shown = json!({"id": call.id, "name": call.name, "arguments": call.arguments});
@@ -569,7 +605,7 @@ impl Turn {
                 _ = self.stopped() => Output::error("The user cancelled this call."),
                 output = async {
                     self.send("tool_call", shown).await;
-                    self.run_tool(offer, call).await
+                    self.run_tool(offer, call, documents).await
                 } => output,
             };
             self.drop_excess(call, &mut output).await;
@@ -633,13 +669,16 @@ impl Turn {
         kept
     }
 
-    async fn run_tool(&self, offer: &Offer, call: &Call) -> Output {
+    async fn run_tool(&self, offer: &Offer, call: &Call, documents: &Documents) -> Output {
         if let Some(refusal) = offer.refusal(&call.name) {
             return Output::error(refusal);
         }
         match &call.parsed {
             Ok(arguments) if skills::is_built_in(&call.name) => {
                 self.app.skills.call(&call.name, arguments)
+            }
+            Ok(arguments) if documents::is_built_in(&call.name) => {
+                documents::call(arguments, &documents.all, &documents.texts)
             }
             Ok(arguments) if media::tools::is_built_in(&call.name) => {
                 let context = media::tools::Context {
@@ -722,8 +761,14 @@ impl Call {
     }
 }
 
+/// What belongs to the messages of a conversation.
+struct Context {
+    seen: Seen,
+    documents: Documents,
+}
+
 /// What the model gets to see of a conversation.
-fn history(items: &[Value], seen: &Seen) -> Vec<Value> {
+fn history(items: &[Value], context: &Context) -> Vec<Value> {
     let all = pictures::all(items);
     let turn = items.iter().rposition(is_from_user).unwrap_or_default();
     // Reasoning only matters while the model still works on the same message. After the last call,
@@ -736,7 +781,7 @@ fn history(items: &[Value], seen: &Seen) -> Vec<Value> {
             continue;
         }
         let mut item = item.clone();
-        pictures::explain(&mut item, &all, seen);
+        pictures::explain(&mut item, &all, &context.seen, &context.documents);
         // A message without an answer. Many chat templates want the roles to alternate.
         if let Some(last) = history
             .last_mut()
@@ -804,8 +849,14 @@ fn text_of(item: &Value) -> String {
 }
 
 /// The title until a model has found a better one.
-fn first_title(text: &str) -> String {
-    title(if text.is_empty() { "Picture" } else { text })
+fn first_title(message: &Value) -> String {
+    let text = text_of(message);
+    if !text.is_empty() {
+        return title(&text);
+    }
+    let files = pictures::files_of(message);
+    let document = files.iter().find(|file| file.chars.is_some());
+    title(document.map_or("Picture", |file| &file.name))
 }
 
 /// The first line of a text, shortened.

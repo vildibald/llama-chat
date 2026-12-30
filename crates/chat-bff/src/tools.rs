@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     auth::{self, Session},
     db::User,
-    keys, media,
+    documents, keys, media,
     state::App,
 };
 
@@ -70,6 +70,14 @@ pub type Call<'a> = Pin<Box<dyn Future<Output = Output> + Send + 'a>>;
 pub trait Tools: Send + Sync {
     fn servers(&self) -> Vec<Server>;
 
+    /// Whether a tool can be called now, also one that is not in the list.
+    fn has(&self, name: &str) -> bool {
+        let servers = self.servers();
+        servers
+            .iter()
+            .any(|server| server.tools.iter().any(|tool| tool.name == name))
+    }
+
     /// Runs one of the listed tools. Dropping the future cancels it.
     fn call<'a>(&'a self, name: &'a str, arguments: Map<String, Value>) -> Call<'a>;
 }
@@ -112,5 +120,6 @@ pub async fn servers(app: &App, user: &User) -> Vec<Server> {
     {
         servers.extend(media::tools::server(&models));
     }
+    servers.push(documents::server());
     servers
 }

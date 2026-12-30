@@ -9,7 +9,6 @@
   import { commandsFor, matching, split, type Command } from "./commands";
   import type { Studio } from "./editor/studio.svelte";
   import { chatModels } from "./models";
-  import { ACCEPT } from "./pictures";
 
   interface Props {
     chats: Chats;
@@ -20,11 +19,6 @@
   let { chats, studio, onsend }: Props = $props();
   const chat = $derived(chats.open);
   const models = $derived(chatModels(chats.models));
-  const canAttach = $derived(
-    chats.models.some(({ can }) =>
-      can.some((ability) => !["chat", "make_image"].includes(ability)),
-    ),
-  );
   let input = $state<HTMLTextAreaElement>();
   let picker = $state<HTMLInputElement>();
   let isOver = $state(false);
@@ -112,14 +106,14 @@
     const files = [...(event.clipboardData?.files ?? [])];
     // Office programs copy text also as a picture.
     const hasText = event.clipboardData?.types.includes("text/plain");
-    if (canAttach && files.length > 0 && !hasText) {
+    if (files.length > 0 && !hasText) {
       event.preventDefault();
       void chat.attach(files);
     }
   }
 
   const hasFiles = (event: DragEvent): boolean =>
-    canAttach && (event.dataTransfer?.types.includes("Files") ?? false);
+    event.dataTransfer?.types.includes("Files") ?? false;
 
   function drag(event: DragEvent): void {
     if (hasFiles(event)) {
@@ -197,25 +191,17 @@
       </p>
     {/if}
     <div class="row">
-      {#if canAttach}
-        <input
-          bind:this={picker}
-          type="file"
-          accept={ACCEPT}
-          multiple
-          hidden
-          onchange={pick}
-        />
-        <button
-          type="button"
-          class="icon"
-          aria-label="Attach pictures"
-          title="Attach pictures"
-          onclick={() => picker?.click()}
-        >
-          <Icon name="picture" />
-        </button>
-      {/if}
+      <!-- The server decides by the content what it can use. -->
+      <input bind:this={picker} type="file" multiple hidden onchange={pick} />
+      <button
+        type="button"
+        class="icon"
+        aria-label="Attach files"
+        title="Attach files"
+        onclick={() => picker?.click()}
+      >
+        <Icon name="attach" />
+      </button>
       <select
         aria-label="Model"
         disabled={chat.answering}

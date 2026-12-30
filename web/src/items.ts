@@ -52,6 +52,9 @@ export interface Shown {
   file?: FileInfo;
 }
 
+/** A document of the user, also one that is not stored yet. */
+export type Attached = Omit<FileInfo, "id"> & { id?: string };
+
 /** What a user can do with a picture of a conversation. */
 export interface PictureActions {
   /** Attaches it to the next message. */
@@ -66,9 +69,27 @@ export const shown = (file: FileInfo): Shown => ({
   file,
 });
 
+/** The files of a message of the user as they are shown. */
+export function sortOut(files: FileInfo[]): {
+  pictures: Shown[];
+  documents: Attached[];
+} {
+  const isDocument = ({ chars }: FileInfo): boolean => chars !== undefined;
+  return {
+    pictures: files.filter((file) => !isDocument(file)).map(shown),
+    documents: files.filter(isDocument),
+  };
+}
+
 /** A message as it is shown. */
 export type Entry =
-  | { role: "user"; text: string; pictures: Shown[]; makes?: Makes }
+  | {
+      role: "user";
+      text: string;
+      pictures: Shown[];
+      documents: Attached[];
+      makes?: Makes;
+    }
   | { role: "assistant"; parts: Part[] };
 
 export function toEntries(items: Item[]): Entry[] {
@@ -84,10 +105,10 @@ export function toEntries(items: Item[]): Entry[] {
   };
   for (const item of items) {
     if (item.type === "message" && item.role === "user") {
-      const pictures = (item.llama_chat?.files ?? []).map(shown);
+      const files = sortOut(item.llama_chat?.files ?? []);
       const makes = item.llama_chat?.media?.kind;
       const text = textOf(item.content);
-      entries.push({ role: "user", text, pictures, ...(makes && { makes }) });
+      entries.push({ role: "user", text, ...files, ...(makes && { makes }) });
     } else if (item.type === "message" && item.llama_chat) {
       const { files = [], videos = [] } = item.llama_chat;
       parts().push({ kind: "media", files, videos });

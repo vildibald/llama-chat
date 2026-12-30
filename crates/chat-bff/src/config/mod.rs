@@ -14,7 +14,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use url::{Host, Url};
 
-use crate::{media, skills};
+use crate::{documents, media, skills};
 
 pub use secret::Secret;
 pub use yaml::load;
@@ -186,7 +186,7 @@ impl McpServer {
                 "{field}: a name has 1 to {MAX_MCP_NAME} characters: a-z, 0-9 and -"
             ));
         }
-        if [media::SERVER, skills::SERVER].contains(&name) {
+        if [media::SERVER, skills::SERVER, documents::SERVER].contains(&name) {
             out.push(format!(
                 "{field}: this name belongs to the built-in tools, choose another"
             ));

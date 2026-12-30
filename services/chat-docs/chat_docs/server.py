@@ -1,6 +1,7 @@
 """The MCP server. See docs/documents.md."""
 
 import base64
+import binascii
 import hmac
 import logging
 from urllib.parse import quote
@@ -13,11 +14,22 @@ from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
-from . import tools
+from . import read, tools
 from .tools import Refused, Tool
 
-# Far more than a model can write in one answer.
-MAX_REQUEST = 4 << 20
+# For a file of 20 MB in base64, which llama-chat takes from users. Models write far less.
+MAX_REQUEST = 30 << 20
+# llama-chat calls it when a user attaches a file, and does not show it to models.
+READ = types.Tool(
+    name="read_attachment",
+    description="Returns the text of a PDF, .docx, .xlsx or .pptx file.",
+    input_schema={
+        "type": "object",
+        "required": ["content"],
+        "properties": {"content": {"type": "string", "description": "The file in base64"}},
+    },
+    annotations=types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
+)
 
 log = logging.getLogger("chat_docs")
 
@@ -39,9 +51,12 @@ def app(all_tools: list[Tool], key: str):
                 )
                 for tool in all_tools
             ]
+            + [READ]
         )
 
     async def call_tool(_, params: types.CallToolRequestParams) -> types.CallToolResult:
+        if params.name == READ.name:
+            return await read_attachment(params.arguments or {})
         tool = by_name.get(params.name)
         if tool is None:
             return failure(f"There is no tool {params.name!r}.")
@@ -55,17 +70,26 @@ def app(all_tools: list[Tool], key: str):
             log.exception("%s failed", tool.name)
             return failure("The file could not be made because of an error in the server.")
         log.info("%s: %d bytes", tool.name, len(file.content))
-        resource = types.BlobResourceContents(
-            uri=f"file:///{quote(file.name)}",
-            mime_type=file.mime,
-            blob=base64.b64encode(file.content).decode(),
-        )
         return types.CallToolResult(
             content=[
                 types.TextContent(type="text", text=file.outline),
-                types.EmbeddedResource(resource=resource),
+                blob(file.name, file.mime, file.content),
             ]
         )
+
+    async def read_attachment(arguments: dict) -> types.CallToolResult:
+        try:
+            content = base64.b64decode(arguments.get("content", ""), validate=True)
+        except (TypeError, ValueError, binascii.Error):
+            return failure("content is not base64")
+        try:
+            text = await anyio.to_thread.run_sync(read.read, content, limiter=one)
+        except read.Unreadable as reason:
+            log.info("read_attachment: %d bytes refused: %s", len(content), reason)
+            return failure(str(reason))
+        log.info("read_attachment: %d bytes", len(content))
+        # Not as text, which clients may cut.
+        return types.CallToolResult(content=[blob("text.txt", "text/plain", text.encode())])
 
     async def healthz(_) -> PlainTextResponse:
         return PlainTextResponse("ok")
@@ -80,6 +104,14 @@ def app(all_tools: list[Tool], key: str):
         custom_starlette_routes=[Route("/healthz", healthz)],
     )
     return KeyCheck(inner, key)
+
+
+def blob(name: str, mime: str, content: bytes) -> types.EmbeddedResource:
+    data = base64.b64encode(content).decode()
+    uri = f"file:///{quote(name)}"
+    return types.EmbeddedResource(
+        resource=types.BlobResourceContents(uri=uri, mime_type=mime, blob=data)
+    )
 
 
 def failure(text: str) -> types.CallToolResult:

@@ -53,6 +53,7 @@ impl From<Row> for Video {
             name: row.name.unwrap_or_default(),
             mime: row.mime.unwrap_or_default(),
             size: row.size.and_then(|n| n.try_into().ok()).unwrap_or_default(),
+            chars: None,
         });
         Self {
             id: row.id,

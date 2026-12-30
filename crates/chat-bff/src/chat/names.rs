@@ -84,15 +84,16 @@ pub async fn name(
     let conversation = conversation.ok_or(Failure::NotFound)?;
     let items = app.db.items(user.id, &id).await?;
     let mut items = items.iter().skip_while(|item| !is_from_user(item));
-    let Some(question) = items.next().map(text_of) else {
+    let Some(first) = items.next() else {
         return Ok(Json(conversation));
     };
+    let question = text_of(first);
     let answer = items
         .filter(|item| item["role"] == "assistant")
         .map(text_of)
         .find(|text| !text.is_empty())
         .unwrap_or_default();
-    let before = first_title(&question);
+    let before = first_title(first);
     if conversation.title != before || (question.is_empty() && answer.is_empty()) {
         return Ok(Json(conversation));
     }

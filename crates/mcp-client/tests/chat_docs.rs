@@ -50,7 +50,15 @@ async fn makes_a_file_of_each_kind() -> anyhow::Result<()> {
     };
 
     let names: Vec<_> = client.tools().await?.into_iter().map(|t| t.name).collect();
-    assert_eq!(names, ["create_xlsx", "create_docx", "create_pptx"]);
+    assert_eq!(
+        names,
+        [
+            "create_xlsx",
+            "create_docx",
+            "create_pptx",
+            "read_attachment"
+        ]
+    );
     for kind in ["xlsx", "docx", "pptx"] {
         let sample = std::fs::read_to_string(folder.join(format!("samples/{kind}.json")))?;
         let result = client

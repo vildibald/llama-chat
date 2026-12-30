@@ -9,6 +9,7 @@ pub mod config;
 mod conversations;
 pub mod crypto;
 pub mod db;
+mod documents;
 mod events;
 mod files;
 mod healthcheck;

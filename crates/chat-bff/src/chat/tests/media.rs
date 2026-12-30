@@ -296,8 +296,8 @@ async fn wrong_messages_change_nothing() {
     for (message, files, expected) in [
         (
             json!({"text": "a"}),
-            &[&b"<svg>"[..]][..],
-            (415, "not-a-picture"),
+            &[&b"\0svg"[..]][..],
+            (415, "unreadable-file"),
         ),
         (json!({"text": "a"}), &[PNG; 5], (400, "bad-request")),
         (json!({"again": true}), &[PNG], (400, "bad-request")),
@@ -590,7 +590,8 @@ async fn the_built_in_tools_depend_on_the_models() {
 
     setup.llama_lb.lock().models = Some(json!({"data": [{"id": "m"}]}));
     let list: Value = setup.get("ana", "/api/tools").await.json().await.unwrap();
-    assert_eq!(list, json!({"servers": []}));
+    assert_eq!(list["servers"].as_array().unwrap().len(), 1);
+    assert_eq!(list["servers"][0]["name"], "files");
 }
 
 #[tokio::test]

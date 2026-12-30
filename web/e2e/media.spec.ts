@@ -6,13 +6,13 @@ import { answers, expect, list, say, stop, test } from "./setup.ts";
 const cat = { name: "cat.png", mimeType: "image/png", buffer: PNG };
 
 const attached = (page: Page) =>
-  page.getByRole("list", { name: "Attached pictures" }).getByRole("listitem");
+  page.getByRole("list", { name: "Attached files" }).getByRole("listitem");
 const widthOf = (picture: Locator) =>
   picture.evaluate((img: HTMLImageElement) => img.naturalWidth);
 
 async function attach(page: Page, ...files: (typeof cat)[]): Promise<void> {
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Attach pictures" }).click();
+  await page.getByRole("button", { name: "Attach files" }).click();
   await (await chooser).setFiles(files);
 }
 

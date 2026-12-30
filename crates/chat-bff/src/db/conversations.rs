@@ -6,8 +6,7 @@ use serde::Serialize;
 use serde_json::Value;
 use sqlx::{AssertSqlSafe, FromRow, types::Json};
 
-use super::{Db, FileInfo, files, now_ms, random_id};
-use crate::tools::File;
+use super::{Db, Upload, files, now_ms, random_id};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, FromRow)]
 pub struct Conversation {
@@ -226,20 +225,14 @@ impl Db {
         user: i64,
         id: &str,
         item: &Value,
-        files: &[(FileInfo, File)],
+        files: &[Upload],
     ) -> Result<bool> {
         self.append(user, id, std::slice::from_ref(item), files)
             .await
     }
 
     /// The files belong to the last item.
-    async fn append(
-        &self,
-        user: i64,
-        id: &str,
-        items: &[Value],
-        files: &[(FileInfo, File)],
-    ) -> Result<bool> {
+    async fn append(&self, user: i64, id: &str, items: &[Value], files: &[Upload]) -> Result<bool> {
         let now = now_ms();
         let mut tx = self.pool.begin().await.context("saving items")?;
         // First, so that the transaction begins with a write and waits for others.
@@ -267,8 +260,8 @@ impl Db {
             .context("saving an item")?;
             last = added.last_insert_rowid();
         }
-        for (info, file) in files {
-            files::insert(&mut tx, last, info, file, true).await?;
+        for upload in files {
+            files::insert_upload(&mut tx, last, upload).await?;
         }
         tx.commit().await.context("saving items")?;
         Ok(true)

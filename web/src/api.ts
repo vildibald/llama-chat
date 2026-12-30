@@ -45,10 +45,13 @@ const texts: Record<string, string> = {
   "too-many-steps":
     "The model used its tools too often without an answer. Try again to let it go on.",
   stopped: "The server has stopped the answer.",
-  "too-large": "This is too large. Pictures can have 20 MB together.",
+  "too-large":
+    "This is too large. The files of a message can have 20 MB together.",
   "storage-full":
     "Your storage is full. Delete pictures of the editor, or conversations with pictures, videos or files, that you do not need any more.",
   "not-a-picture": "Only PNG, JPEG and WebP pictures can be used.",
+  "unreadable-file": "This file cannot be used.",
+  "too-many-files": "A message can have 4 files besides pictures.",
   // Of videos.
   cancelled: "The video was cancelled.",
   "video-lost": "The video was lost while it was being made. Try again.",
@@ -103,7 +106,11 @@ async function request(path: string, sent: Sent = {}): Promise<Response> {
       typeof answer === "object" && answer !== null && "error" in answer
         ? String(answer.error)
         : `HTTP ${response.status}`;
-    throw new ApiError(code);
+    const detail =
+      typeof answer === "object" && answer !== null && "message" in answer
+        ? String(answer.message)
+        : "";
+    throw new ApiError(code, detail);
   }
   return response;
 }

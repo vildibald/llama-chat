@@ -41,6 +41,7 @@ A text that a model or a tool reads can contain instructions, and the model may 
 - **Answers are shown as text.** HTML in them is not run, links cannot run scripts and open in a new tab, and pictures from other servers are not loaded, because that would tell them what is in the conversation. The content security policy of the page forbids both as well.
 - **Files** are shown only if they are pictures or videos in a few known formats. Everything else is a download. They come with a policy of their own that allows no scripts.
 - **Previews of documents** are drawn in a frame without an origin and with a policy of its own. A manipulated file can change its own preview or make it hang. It cannot read the chat or the session, and cannot load or send anything.
+- **Attached PDF and Office files** are read by chat-docs, each in a process of its own without the key of the server, with limits for time, memory and unpacked size. The container has no access to the internet.
 - **Skills** are read at the start and only from the configured folder. The model can read their files, but no others, and nothing in them is run.
 - An answer can call tools 20 times, and results and files have [limits](tools.md).
 
@@ -64,5 +65,5 @@ Checked on 28 December 2026 with `cargo audit`, `npm audit` and `pip-audit`:
 
 | Package | Finding | Here |
 |---|---|---|
-| Pillow 13.0.0 (chat-docs) | [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9): `ImageMath` can crash on a crafted TIFF. No fixed version yet | Not reachable: `ImageMath` is not used, and chat-docs takes no pictures |
+| Pillow 13.0.0 (chat-docs) | [CVE-2026-137940](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9): `ImageMath` can crash on a crafted TIFF. No fixed version yet | Not reachable: `ImageMath` is not used, and chat-docs does not open the pictures in files |
 | unsafe-libyaml 0.2.11 | [Not maintained](https://rustsec.org/advisories/RUSTSEC-2024-0449), no known hole | Only reads the config of the operator |

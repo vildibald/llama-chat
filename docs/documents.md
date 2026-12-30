@@ -1,6 +1,6 @@
 # Office documents
 
-`services/chat-docs` is an MCP server that makes Excel, Word and PowerPoint files. The model writes the content, and the server takes care of the look. The user gets the file as a download in the chat.
+`services/chat-docs` is an MCP server that makes Excel, Word and PowerPoint files. The model writes the content, and the server takes care of the look. The user gets the file as a download in the chat. It also reads the PDF and Office files that users [attach](chat.md#files).
 
 | Tool | Content |
 |---|---|
@@ -10,7 +10,7 @@
 
 The model gets these tools together with the [skills](skills.md) `xlsx`, `docx` and `pptx`, which tell it how to make good files.
 
-To change a file, tell the model what should be different. It makes a new one from the content in the conversation. The server cannot read files.
+To change a file, tell the model what should be different. It makes a new one from the content in the conversation. That also works for a file that you attach, but only with its text, tables and formulas: its own look, pictures and charts are lost.
 
 ## Preview
 
@@ -73,12 +73,15 @@ There is no template for workbooks.
 
 | What | Limit |
 |---|---|
-| Request | 4 MiB |
+| Request | 30 MiB |
+| Reading a file | 30 seconds, 700 MiB of memory, 300 MiB unpacked, 2 million characters |
 | Workbook | 20 sheets, 50,000 cells |
 | Document | 1,000 blocks, 10,000 cells in tables |
 | Deck | 100 slides, each with about 12 lines of text |
 
-Files are made one at a time. The largest take a few seconds.
+Files are made and read one at a time. The largest take a few seconds.
+
+llama-chat calls the tool `read_attachment` when a user attaches a file. Models do not see it.
 
 Wrong input is refused before a file is made, with a list of what to correct, so the model can try again.
 
