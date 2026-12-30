@@ -6,6 +6,12 @@ llama-chat keeps conversations in its own database, and not in llama-lb. They st
 
 For a backup, copy the database and keep `security.secret`. While the server runs, copy it with `sqlite3 llama-chat.sqlite ".backup copy.sqlite"`, because the newest data is in a second file next to it.
 
+## Titles
+
+A conversation begins with the first line of its first message as the title. After the answer, its model is asked for a better one of a few words. It gets the beginning of the first message and of the answer, and is told that the title must be safe for work, whatever the conversation is about. That is an instruction to the model and not a filter.
+
+A title that the user has chosen is never replaced. If the model is busy or gives no usable answer, the title stays, and the page asks again after the next two answers. These requests use the API key of the user like all others.
+
 ## API
 
 For the web page, with its session cookie. Every request that changes something needs the header `X-Requested-With: llama-chat`.
@@ -16,6 +22,7 @@ For the web page, with its session cookie. Every request that changes something 
 | `POST /api/conversations` | Creates one, from `model` and optionally `title`, `tools_off` and `skills` |
 | `GET /api/conversations/{id}` | One with its `items` |
 | `POST /api/conversations/{id}/messages` | Sends a message to the model, see [chat.md](chat.md) |
+| `POST /api/conversations/{id}/name` | Lets the model find a title, if the conversation still has its first one. The answer is the conversation with the title that it has then |
 | `PATCH /api/conversations/{id}` | Changes `title`, `model`, `tools_off`, `skills` or several of them |
 | `DELETE /api/conversations/{id}` | Deletes one with everything in it |
 

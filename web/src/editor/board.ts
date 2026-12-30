@@ -1,7 +1,7 @@
 import { adjust, type Adjustment } from "./adjust.ts";
 import { toHex } from "./colors.ts";
 import { encode } from "./encode.ts";
-import { clip, type Point, type Rect, type Size } from "./geometry.ts";
+import { clip, within, type Point, type Rect, type Size } from "./geometry.ts";
 import { History } from "./history.ts";
 
 /** What was there before a change. With another size, it is the whole picture. */
@@ -158,6 +158,17 @@ export class Board {
 
   async toBlob(type: "image/png" | "image/jpeg"): Promise<Blob> {
     return encode(this.#picture.canvas, type);
+  }
+
+  /** A small copy as the base64 of a JPEG. What is transparent becomes white. */
+  preview(side: number): string {
+    const size = within(this.size, side);
+    const small = canvas(size);
+    small.fillStyle = "#ffffff";
+    small.fillRect(0, 0, size.width, size.height);
+    small.imageSmoothingQuality = "high";
+    small.drawImage(this.#picture.canvas, 0, 0, size.width, size.height);
+    return small.canvas.toDataURL("image/jpeg").split(",")[1] ?? "";
   }
 
   isOpaque(): boolean {

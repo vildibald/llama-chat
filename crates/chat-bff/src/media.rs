@@ -145,9 +145,6 @@ impl Order {
         if let Some(size) = &self.size {
             fields.insert("size".into(), size.clone().into());
         }
-        if let Some(n) = self.n {
-            fields.insert("n".into(), n.into());
-        }
         if let Some(seconds) = self.seconds {
             fields.insert("seconds".into(), seconds.into());
         }
@@ -157,6 +154,9 @@ impl Order {
 
 /// Makes pictures from a text, or changes the given ones. Dropping the future cancels it. What is
 /// transparent in the mask may change.
+///
+/// Several come one after the other, because many engines make only one at a time and refuse `n`.
+/// If one fails, those before it count.
 pub async fn make_pictures(
     llama_lb: &LlamaLb,
     key: &Secret,
@@ -164,6 +164,30 @@ pub async fn make_pictures(
     prompt: &str,
     pictures: Vec<File>,
     mask: Option<File>,
+) -> Result<Vec<File>, AskError> {
+    let mut all: Vec<File> = Vec::new();
+    for _ in 0..order.n.unwrap_or(1) {
+        let (pictures, mask) = (pictures.clone(), mask.clone());
+        match make_once(llama_lb, key, order, prompt, pictures, mask, all.len()).await {
+            Ok(made) => all.extend(made),
+            Err(error) if all.is_empty() => return Err(error),
+            Err(error) => {
+                tracing::warn!("only {} pictures were made: {error:?}", all.len());
+                break;
+            }
+        }
+    }
+    Ok(all)
+}
+
+async fn make_once(
+    llama_lb: &LlamaLb,
+    key: &Secret,
+    order: &Order,
+    prompt: &str,
+    pictures: Vec<File>,
+    mask: Option<File>,
+    before: usize,
 ) -> Result<Vec<File>, AskError> {
     let path = if pictures.is_empty() {
         "/v1/images/generations"
@@ -189,7 +213,7 @@ pub async fn make_pictures(
     let made: Vec<File> = data
         .filter_map(|entry| STANDARD.decode(entry["b64_json"].as_str()?).ok())
         .enumerate()
-        .filter_map(|(at, content)| picture(&format!("picture-{}", at + 1), content))
+        .filter_map(|(at, content)| picture(&format!("picture-{}", before + at + 1), content))
         .collect();
     if made.is_empty() {
         tracing::warn!("the answer of {} has no pictures", order.model);

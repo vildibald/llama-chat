@@ -11,6 +11,18 @@ export interface Model {
 export const chatModels = (models: Model[]): string[] =>
   models.filter(({ can }) => can.includes("chat")).map(({ id }) => id);
 
+/** The one that finds names: the usual one, or another one if it cannot see but has to. */
+export function namer(
+  models: Model[],
+  usual: string,
+  hasToSee: boolean,
+): string | undefined {
+  const able = models.filter(
+    ({ can }) => can.includes("chat") && (!hasToSee || can.includes("see")),
+  );
+  return (able.find(({ id }) => id === usual) ?? able[0])?.id;
+}
+
 /** For new pictures, which can also have any other size. */
 export const SIZES: [string, string][] = [
   ["1024x1024", "Square"],

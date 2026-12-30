@@ -106,6 +106,25 @@ impl Db {
         .context("renaming a picture")
     }
 
+    /// Renames a picture, but only if it still has the name from before.
+    pub(crate) async fn replace_name(
+        &self,
+        user: i64,
+        id: &str,
+        before: &str,
+        name: &str,
+    ) -> Result<()> {
+        sqlx::query("UPDATE pictures SET name = ? WHERE user_id = ? AND id = ? AND name = ?")
+            .bind(name)
+            .bind(user)
+            .bind(id)
+            .bind(before)
+            .execute(&self.pool)
+            .await
+            .context("naming a picture")?;
+        Ok(())
+    }
+
     /// Whether there was one.
     pub(crate) async fn delete_picture(&self, user: i64, id: &str) -> Result<bool> {
         let deleted = sqlx::query("DELETE FROM pictures WHERE user_id = ? AND id = ?")

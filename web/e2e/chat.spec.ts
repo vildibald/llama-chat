@@ -137,6 +137,27 @@ test("renames and deletes conversations", async ({ page }) => {
   await expect(better).toBeVisible();
 });
 
+test("the model gives a conversation its title", async ({ page }) => {
+  await say(page, "Tell me about foxes");
+  const named = list(page).getByRole("link", { name: "Clever foxes" });
+  await expect(named).toBeVisible();
+  await expect(page).toHaveTitle("Clever foxes");
+  await page.reload();
+  await expect(named).toBeVisible();
+
+  // One of the user stays.
+  await named.hover();
+  await list(page).getByRole("button", { name: "Rename Clever foxes" }).click();
+  await page.getByLabel("Title").fill("Mine");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveTitle("Mine");
+  const asked = page.waitForResponse(/\/name$/);
+  await say(page, "More about foxes");
+  await asked;
+  await expect(answers(page)).toHaveCount(2);
+  await expect(page).toHaveTitle("Mine");
+});
+
 test("answers two conversations at once", async ({ page }) => {
   await say(page, "slow one");
   await expect(answers(page)).toContainText("word5");

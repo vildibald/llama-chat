@@ -56,6 +56,18 @@ async function answer(
   const parts =
     typeof content === "string" ? [{ type: "text", text: content }] : content;
   const text = parts.map((part) => part.text ?? "").join("");
+  // For names. Without one, everything keeps the name that it has.
+  if (JSON.stringify(question.messages[0]).includes("Always safe for work")) {
+    const name = parts.some((part) => part.type === "image_url")
+      ? `Seen by ${question.model}`
+      : text.includes("fox")
+        ? '"Clever foxes."'
+        : "";
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    const choice = { delta: { content: name }, finish_reason: "stop" };
+    response.end(`data: ${JSON.stringify({ choices: [choice] })}\n\n`);
+    return;
+  }
   const times = (asked.get(user + text) ?? 0) + 1;
   asked.set(user + text, times);
   if (text.startsWith("fail") && times === 1) {

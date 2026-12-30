@@ -3,11 +3,19 @@ import { SvelteMap } from "svelte/reactivity";
 import * as api from "./api";
 import type { AnswerEvent, FileInfo, Summary } from "./events";
 import { addEvent, cancelTools, shown, toEntries, type Entry } from "./items";
-import { chatModels, MAX_PICTURES, obstacle, type Model } from "./models";
+import {
+  chatModels,
+  MAX_PICTURES,
+  namer,
+  obstacle,
+  type Model,
+} from "./models";
 import { prepare, release, type Attachment } from "./pictures";
 import { route } from "./route.svelte";
 
 const LAST_MODEL = "llama-chat-model";
+/** After how many answers a conversation still can get its title, if the model was busy before. */
+const MAX_TITLE_TRIES = 3;
 
 export interface Problem {
   text: string;
@@ -327,6 +335,7 @@ export class Chat {
         this.title = event.data.conversation.title;
         this.cutOff = event.data.cut_off;
         this.#chats.update(event.data.conversation);
+        void this.#findTitle();
         return;
       }
       if (event.name === "error") {
@@ -346,6 +355,21 @@ export class Chat {
       }
     }
     throw new Error("the answer has no end");
+  }
+
+  /** The model gives the conversation a title. The answer does not wait for it. */
+  async #findTitle(): Promise<void> {
+    const questions = this.entries.filter(({ role }) => role === "user");
+    if (this.id === null || questions.length > MAX_TITLE_TRIES) {
+      return;
+    }
+    try {
+      const { title } = await api.nameConversation(this.id);
+      this.title = title;
+      this.#chats.retitle(this.id, title);
+    } catch {
+      // Then it keeps the beginning of the first message.
+    }
   }
 
   /** The server has the pictures of the last message now, so the previews are not needed. */
@@ -518,6 +542,21 @@ export class Chats {
     if (this.open.id === summary.id) {
       this.open.title = summary.title;
     }
+  }
+
+  retitle(id: string, title: string): void {
+    const found = this.list.find((entry) => entry.id === id);
+    if (found) {
+      found.title = title;
+    }
+    if (this.open.id === id) {
+      this.open.title = title;
+    }
+  }
+
+  /** The model that finds names for pictures. */
+  namer(hasToSee: boolean): string | undefined {
+    return namer(this.models, this.#usualModel(), hasToSee);
   }
 
   checkSession(error: unknown): void {

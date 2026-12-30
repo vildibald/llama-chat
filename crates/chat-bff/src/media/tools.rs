@@ -20,6 +20,43 @@ const MAKE_IMAGE: &str = "media__make_image";
 const EDIT_IMAGE: &str = "media__edit_image";
 const MAKE_VIDEO: &str = "media__make_video";
 
+/// What a model can choose, and the size for it. Without one, the engine decides.
+type Formats = [(&'static str, Option<&'static str>)];
+
+const NEW_IMAGE: &Formats = &[
+    ("square", Some("1024x1024")),
+    ("landscape", Some("1216x832")),
+    ("portrait", Some("832x1216")),
+    ("large_square", Some("1536x1536")),
+];
+const EDITED_IMAGE: &Formats = &[
+    ("same", None),
+    ("square", Some("1024x1024")),
+    ("landscape", Some("1216x832")),
+    ("portrait", Some("832x1216")),
+    ("large_square", Some("1536x1536")),
+];
+const VIDEO: &Formats = &[
+    ("any", None),
+    ("landscape", Some("832x480")),
+    ("portrait", Some("480x832")),
+    ("large_landscape", Some("1280x720")),
+    ("large_portrait", Some("720x1280")),
+];
+
+/// The size for a format. The first one counts if the model has not chosen.
+fn size_of(formats: &Formats, name: &str) -> Result<Option<String>, String> {
+    let names = || formats.iter().map(|(name, _)| *name).collect::<Vec<_>>();
+    let found = if name.is_empty() {
+        formats.first()
+    } else {
+        formats.iter().find(|(known, _)| *known == name)
+    };
+    found
+        .map(|(_, size)| size.map(str::to_owned))
+        .ok_or_else(|| format!("Set format to one of these: {}.", names().join(", ")))
+}
+
 /// For the model, which tells the user.
 pub const STORAGE_FULL: &str = "The storage of the user is full, so no file was saved. Do not try it \
                                 again. Tell the user to delete old conversations that have pictures, \
@@ -74,7 +111,14 @@ pub fn server(models: &Value) -> Option<Server> {
             parameters: json!({"type": "object", "properties": fields, "required": required}),
         })
     };
-    let format = json!({"type": "string", "enum": ["square", "landscape", "portrait"]});
+    let format = |formats: &Formats, description: &str| {
+        let names: Vec<_> = formats.iter().map(|(name, _)| *name).collect();
+        json!({"type": "string", "enum": names, "description": description})
+    };
+    let count = json!({
+        "type": "integer", "minimum": 1, "maximum": MAX_PICTURES,
+        "description": "How many variants to make. 1 unless the user wants more",
+    });
     let pictures = |description: String| json!({"type": "array", "items": {"type": "integer"}, "description": description});
     let tools = [
         tool(
@@ -83,13 +127,14 @@ pub fn server(models: &Value) -> Option<Server> {
             Ability::MakeImage,
             "Makes a new picture from a description. Use it whenever the user wants a picture. \
              Example: {\"prompt\": \"A red fox in fresh snow, morning light, photo\", \
-             \"format\": \"landscape\"}",
+             \"format\": \"landscape\", \"count\": 1}",
             json!({
                 "prompt": {
                     "type": "string",
                     "description": "What the picture shows and its style, in detail, in English",
                 },
-                "format": format,
+                "format": format(NEW_IMAGE, "The one that suits the picture"),
+                "count": count,
             }),
         ),
         tool(
@@ -98,7 +143,7 @@ pub fn server(models: &Value) -> Option<Server> {
             Ability::EditImage,
             "Changes, combines or upscales pictures of this conversation, and returns a new \
              picture. Example: {\"pictures\": [2], \"prompt\": \"Make the sky darker, keep \
-             everything else\"}",
+             everything else\", \"format\": \"same\", \"count\": 1}",
             json!({
                 "pictures": pictures(format!(
                     "The numbers of 1 to {MAX_PICTURES} pictures. [2] is picture 2"
@@ -107,6 +152,11 @@ pub fn server(models: &Value) -> Option<Server> {
                     "type": "string",
                     "description": "What to change, in English. Empty for a model that only upscales",
                 },
+                "format": format(
+                    EDITED_IMAGE,
+                    "same keeps the size, which is right unless the user wants another one",
+                ),
+                "count": count,
             }),
         ),
         tool(
@@ -114,7 +164,8 @@ pub fn server(models: &Value) -> Option<Server> {
             "make_video",
             Ability::MakeVideo,
             "Starts a short video, which takes minutes. Example: {\"prompt\": \"Waves roll onto \
-             a beach, the camera moves slowly to the left\", \"pictures\": [], \"seconds\": 5}",
+             a beach, the camera moves slowly to the left\", \"pictures\": [], \"format\": \"landscape\", \
+             \"seconds\": 5}",
             json!({
                 "prompt": {
                     "type": "string",
@@ -123,6 +174,11 @@ pub fn server(models: &Value) -> Option<Server> {
                 "pictures": pictures(
                     "[] for a new scene, or the number of the picture that the video begins with"
                         .to_owned()
+                ),
+                "format": format(
+                    VIDEO,
+                    "The one that the user wants or that fits the picture. any if you do not know. \
+                     The large ones take much longer",
                 ),
                 "seconds": {"type": "integer", "description": "The length, such as 5"},
             }),
@@ -145,6 +201,7 @@ struct MakeImage {
     prompt: String,
     #[serde(default)]
     format: String,
+    count: Option<usize>,
     model: Option<String>,
 }
 
@@ -153,6 +210,9 @@ struct EditImage {
     pictures: Vec<usize>,
     #[serde(default)]
     prompt: String,
+    #[serde(default)]
+    format: String,
+    count: Option<usize>,
     model: Option<String>,
 }
 
@@ -161,6 +221,8 @@ struct MakeVideo {
     prompt: String,
     #[serde(default)]
     pictures: Vec<usize>,
+    #[serde(default)]
+    format: String,
     seconds: Option<u32>,
     model: Option<String>,
 }
@@ -186,16 +248,11 @@ impl Context<'_> {
 
     async fn make_image(&self, arguments: Map<String, Value>) -> Result<Output, String> {
         let input: MakeImage = parse(arguments)?;
-        let size = match input.format.as_str() {
-            "landscape" => "1216x832",
-            "portrait" => "832x1216",
-            _ => "1024x1024",
-        };
         let order = Order {
             kind: Kind::Image,
             model: self.choose(input.model, Ability::MakeImage)?,
-            size: Some(size.to_owned()),
-            n: None,
+            size: size_of(NEW_IMAGE, &input.format)?,
+            n: several(input.count),
             seconds: None,
         };
         self.images(&order, need(&input.prompt)?, Vec::new()).await
@@ -209,8 +266,8 @@ impl Context<'_> {
         let order = Order {
             kind: Kind::Image,
             model: self.choose(input.model, Ability::EditImage)?,
-            size: None,
-            n: None,
+            size: size_of(EDITED_IMAGE, &input.format)?,
+            n: several(input.count),
             seconds: None,
         };
         let pictures = self.load(&input.pictures).await?;
@@ -226,10 +283,16 @@ impl Context<'_> {
         let llama_lb = &self.app.llama_lb;
         let made = make_pictures(llama_lb, self.key, order, prompt, pictures, None);
         let files = made.await.map_err(explain)?;
+        let (made, wanted) = (files.len(), order.n.unwrap_or(1));
+        let done = if made < wanted {
+            format!("Only {made} of {wanted} pictures could be made.")
+        } else {
+            "Done.".to_owned()
+        };
         Ok(Output {
-            text:
-                "Done. The user already sees the result, so do not link to it. You cannot see it."
-                    .to_owned(),
+            text: format!(
+                "{done} The user already sees the result, so do not link to it. You cannot see it."
+            ),
             files,
             ..Output::default()
         })
@@ -247,7 +310,7 @@ impl Context<'_> {
             order: Order {
                 kind: Kind::Video,
                 model: self.choose(input.model, Ability::MakeVideo)?,
-                size: None,
+                size: size_of(VIDEO, &input.format)?,
                 n: None,
                 seconds: input.seconds.map(|seconds| seconds.clamp(1, MAX_SECONDS)),
             },
@@ -296,6 +359,13 @@ impl Context<'_> {
 fn parse<T: DeserializeOwned>(arguments: Map<String, Value>) -> Result<T, String> {
     serde_json::from_value(arguments.into())
         .map_err(|error| format!("The arguments are wrong: {error}."))
+}
+
+/// The number of pictures, if it is not the usual one.
+fn several(count: Option<usize>) -> Option<usize> {
+    count
+        .map(|count| count.min(MAX_PICTURES))
+        .filter(|&count| count > 1)
 }
 
 fn need(prompt: &str) -> Result<&str, String> {

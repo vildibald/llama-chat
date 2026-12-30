@@ -14,13 +14,11 @@ use serde_json::json;
 use tokio::sync::mpsc;
 
 use crate::{
-    auth::{self, Failure, Session},
-    chat::too_large_or_bad,
+    auth::{Failure, Session},
+    chat::{access, too_large_or_bad},
     config::Secret,
     db::User,
     events::{self, Event, Problem},
-    keys,
-    llama_lb::KeyError,
     media::{self, Ability, Kind, Order},
     state::App,
     tools::File,
@@ -72,14 +70,7 @@ pub async fn generate(
         return Err(Failure::BadRequest);
     }
 
-    let Some(key) = keys::of(&app, &user) else {
-        return Err(auth::end_sessions(&app, &user).await);
-    };
-    let models = match app.llama_lb.models(&key).await {
-        Ok(models) => models,
-        Err(KeyError::Refused) => return Err(auth::end_sessions(&app, &user).await),
-        Err(KeyError::Other(error)) => return Err(error.into()),
-    };
+    let (key, models) = access(&app, &user).await?;
     let model = media::find(&models, &order.model).ok_or(Failure::ModelNotFound)?;
     let can = media::abilities(model);
     let needed = if picture.is_some() {

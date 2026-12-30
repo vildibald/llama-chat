@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { chatModels, obstacle, type Model } from "../src/models.ts";
+import { chatModels, namer, obstacle, type Model } from "../src/models.ts";
 
 const models: Model[] = [
   { id: "eyes", can: ["chat", "see"] },
@@ -12,6 +12,13 @@ const models: Model[] = [
 
 test("only some models can answer", () => {
   assert.deepEqual(chatModels(models), ["eyes", "blind"]);
+});
+
+test("finds a model for names", () => {
+  assert.equal(namer(models, "blind", false), "blind");
+  assert.equal(namer(models, "blind", true), "eyes");
+  assert.equal(namer(models, "gone", false), "eyes");
+  assert.equal(namer(models.slice(1), "blind", true), undefined);
 });
 
 test("says what is in the way of a message", () => {

@@ -6,6 +6,8 @@ A picture begins as a file (button, drop or paste), with **Create a picture**, o
 
 **Create a picture** asks for a size and for an optional description. With one, a model makes the picture; without one, it is empty.
 
+A chat model finds the name of a new picture: from the description, or else from a small copy of the picture. An empty picture gets its name when it is saved for the first time. The name is made like the [title of a conversation](conversations.md#titles), so the model is told to keep it safe for work, and one that the user gives stays. The model is the one that was used last, or another one if that one cannot see. Without any, a picture has the name of its file or the beginning of the description.
+
 ## Tools
 
 Every button explains itself under the mouse, or when it has the focus of the keyboard.
@@ -63,6 +65,7 @@ For the web page, with its session cookie. The body of a new picture or version 
 | `POST /api/pictures?name=` | A new picture with its first version |
 | `GET /api/pictures/{id}` | The same with `versions`, each with `id`, `created_at` and `size`, the oldest first |
 | `PATCH /api/pictures/{id}` | Changes the `name` |
+| `POST /api/pictures/{id}/name` | Lets a chat model find a name, from JSON with `model` and either `description` or `preview`, which is a small copy as base64. The answer is the picture with the name that it has then |
 | `DELETE /api/pictures/{id}` | Deletes it with all versions |
 | `POST /api/pictures/{id}/versions` | Adds a version |
 | `GET /api/pictures/{id}/versions/{version}` | The content |

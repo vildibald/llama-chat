@@ -4,6 +4,14 @@ llama-chat gets images and videos from the models that llama-lb has for them, se
 
 The chat model makes them: it calls the built-in [tools](tools.md) `make_image`, `edit_image` and `make_video`. Each is there if the user has a model for it. The user can switch them off in the list of tools, under `media`. An MCP server cannot have that name.
 
+| Tool | What the user can ask for |
+|---|---|
+| `make_image` | Square, landscape, portrait or a large square, and up to 4 variants |
+| `edit_image` | The same. Otherwise, the picture keeps its size |
+| `make_video` | Landscape or portrait, both also large, and the length. Otherwise, the engine decides about the size |
+
+Variants are made one after the other, because many engines make only one picture at a time. If one fails, those before it are kept.
+
 The page has no other way, but the [API](chat.md#messages) can also send a message directly to such a model.
 
 If the `/mcp` of llama-lb is in `mcp_servers`, remove it: its tools do the same, but with one key for everyone.
