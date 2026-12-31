@@ -7,8 +7,14 @@ use tokio::sync::Mutex;
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use crate::{
-    config::Config, crypto::Keys, db::Db, llama_lb::LlamaLb, mcp::McpTools, oidc::Provider,
-    skills::Skills, tools::Tools,
+    config::{Config, ToolModels},
+    crypto::Keys,
+    db::Db,
+    llama_lb::LlamaLb,
+    mcp::McpTools,
+    oidc::Provider,
+    skills::Skills,
+    tools::Tools,
 };
 
 pub struct App {
@@ -25,6 +31,7 @@ pub struct App {
     pub provisioning: Mutex<()>,
     pub tools: Box<dyn Tools>,
     pub skills: Skills,
+    pub tool_models: ToolModels,
     /// The conversations that are getting an answer.
     pub answering: StdMutex<HashSet<String>>,
     /// The running answers, which go on after the browser has left to save what they have, and the
@@ -51,6 +58,7 @@ impl App {
             provisioning: Mutex::default(),
             tools: Box::new(McpTools::start(&config.mcp_servers, &stop)?),
             skills: Skills::load(&config.skills)?,
+            tool_models: config.media.tool_models.clone(),
             answering: StdMutex::default(),
             answers: TaskTracker::new(),
             stop,

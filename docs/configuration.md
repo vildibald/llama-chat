@@ -14,6 +14,7 @@ In every text value, `${VAR}` is replaced with an environment variable, which mu
 | `security.session_hours` | `12` | How long a login lasts |
 | `llama_lb.url` | required | Address of llama-lb |
 | `limits.storage_mb_per_user` | `5120` | How much the pictures, videos and files of one user may take, also in the editor, in MiB. `0`: no limit |
+| `media.tool_models.make_image`, `.edit_image`, `.make_video` | all | The models that the chat model may use with this [tool](media.md), by name. `[]`: none, so the tool is not there |
 | `oidc.issuer` | none | Address of the provider for [single sign-on](login.md), the same as in llama-lb. Without `oidc`, users log in with their password of llama-lb |
 | `oidc.client_id`, `oidc.client_secret` | required | Of the client at the provider |
 | `oidc.name` | `Single sign-on` | Text of the login button |

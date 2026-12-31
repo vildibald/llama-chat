@@ -5,7 +5,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use reqwest::multipart::{Form, Part};
 
 use super::*;
-use crate::{media::jobs, testing::Made};
+use crate::{config::ToolModels, media::jobs, testing::Made};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nmine";
 const MADE: &[u8] = b"\x89PNG\r\n\x1a\nmade";
@@ -592,6 +592,51 @@ async fn the_built_in_tools_depend_on_the_models() {
     let list: Value = setup.get("ana", "/api/tools").await.json().await.unwrap();
     assert_eq!(list["servers"].as_array().unwrap().len(), 1);
     assert_eq!(list["servers"][0]["name"], "files");
+}
+
+#[tokio::test]
+async fn the_config_limits_the_models_of_the_tools() {
+    for format in FORMATS {
+        let setup = setup_with(format, |config| {
+            config.media.tool_models = ToolModels {
+                make_image: None,
+                edit_image: Some(vec!["upscaler".to_owned()]),
+                make_video: Some(Vec::new()),
+            };
+        })
+        .await;
+        let list: Value = setup.get("ana", "/api/tools").await.json().await.unwrap();
+        let tools = list["servers"][0]["tools"].as_array().unwrap();
+        let titles: Vec<_> = tools.iter().map(|tool| &tool["title"]).collect();
+        assert_eq!(titles, ["make_image", "edit_image"]);
+
+        // The chat model cannot use a model that is not named for the tool.
+        let edit = r#"{"pictures": [1], "prompt": "Blue", "format": "same", "count": 1, "model": "painter"}"#;
+        setup.reply(called(format, &[("media__edit_image", edit)]));
+        setup.reply(said(format, "Sorry."));
+        setup
+            .upload_ok(json!({"text": "Make it blue"}), &[PNG])
+            .await;
+        let asked = setup.asked(1).to_string();
+        assert!(
+            asked.contains("Set model to one of these: upscaler."),
+            "{asked}"
+        );
+        assert!(setup.made().is_empty());
+
+        // The user still can.
+        let order = json!({"kind": "image", "model": "painter"});
+        let message = json!({"text": "Blue", "media": order});
+        setup.upload_ok(message, &[PNG]).await;
+        let made = setup.made().pop().unwrap();
+        assert_eq!(made.path, "/v1/images/edits");
+        assert_eq!(made.fields["model"], "painter");
+        let models: Value = setup.get("ana", "/api/models").await.json().await.unwrap();
+        assert_eq!(
+            models["data"][2]["can"],
+            json!(["make_image", "edit_image"])
+        );
+    }
 }
 
 #[tokio::test]

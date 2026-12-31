@@ -20,6 +20,14 @@ llama_lb:
 limits:
   storage_mb_per_user: 5120        # pictures, videos and files. 0: no limit
 
+# The models that the chat model may use for pictures and videos, see docs/media.md. Without a
+# list, all that can do the work. The editor always offers all.
+# media:
+#   tool_models:
+#     make_image: [qwen-image]
+#     edit_image: [qwen-image-turbo, upscale-4x]
+#     make_video: [wan2.2]
+
 # Single sign-on, see docs/login.md. Without it, users log in with their password of llama-lb.
 # oidc:
 #   issuer: https://auth.example.com/auth/v1/

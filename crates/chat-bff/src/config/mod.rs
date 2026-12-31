@@ -42,6 +42,25 @@ pub struct Config {
     pub skills: Skills,
     #[serde(default)]
     pub limits: Limits,
+    /// The built-in tools for pictures and videos.
+    #[serde(default)]
+    pub media: Media,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Media {
+    pub tool_models: ToolModels,
+}
+
+/// The models that the chat model may use with each built-in tool. Unset: all that can do the
+/// work. The editor and messages sent directly to a model are not limited by this.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ToolModels {
+    pub make_image: Option<Vec<String>>,
+    pub edit_image: Option<Vec<String>>,
+    pub make_video: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
