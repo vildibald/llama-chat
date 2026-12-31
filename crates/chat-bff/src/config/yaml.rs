@@ -286,6 +286,10 @@ mod tests {
                 "mcp_servers.memory: this name belongs to the built-in tools, choose another",
             ),
             (
+                "{web: {url: 'http://a'}}",
+                "mcp_servers.web: this name belongs to the built-in tools, choose another",
+            ),
+            (
                 "{a: {url: 'stdio://a'}}",
                 "mcp_servers.a.url: must be an http or https URL",
             ),
@@ -303,6 +307,50 @@ mod tests {
             ),
         ] {
             assert_eq!(config(servers).problems(), [expected]);
+        }
+    }
+
+    #[test]
+    fn checks_the_web() {
+        let config = |web: &str| {
+            let text = format!(
+                "security: {{secret: {SECRET}}}\nllama_lb: {{url: 'http://a'}}\nweb: {web}"
+            );
+            parse(&text, |_| None).unwrap()
+        };
+        // Unset variables leave empty values.
+        let off = config("{searxng_url: '', exa_api_key: ''}");
+        assert!(!off.web.is_on() && off.problems().is_empty());
+        let good = config(
+            "{searxng_url: 'http://searxng:8080', exa_api_key: 0123456789abcdef, \
+             private_hosts: ['wiki.lan:8080', '[::1]:80']}",
+        );
+        assert!(good.web.is_on());
+        assert_eq!(good.problems(), Vec::<String>::new());
+        assert!(!format!("{good:?}").contains("0123456789"));
+        for (web, expected) in [
+            (
+                "{searxng_url: searxng}",
+                "web.searxng_url: relative URL without a base",
+            ),
+            (
+                "{exa_api_key: a, exa_url: 'http://api.exa.ai'}",
+                "web.exa_url: must be an https URL, except on this machine",
+            ),
+            (
+                "{exa_api_key: \"a\\n\"}",
+                "web.exa_api_key: not a valid value",
+            ),
+            (
+                "{private_hosts: [wiki.lan]}",
+                "web.private_hosts: \"wiki.lan\" must be a host with its port, such as wiki.lan:443",
+            ),
+            (
+                "{private_hosts: ['http://wiki.lan:80']}",
+                "web.private_hosts: \"http://wiki.lan:80\" must be a host with its port, such as wiki.lan:443",
+            ),
+        ] {
+            assert_eq!(config(web).problems(), [expected]);
         }
     }
 }

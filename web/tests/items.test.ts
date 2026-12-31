@@ -7,6 +7,7 @@ import {
   answerText,
   cancelTools,
   isAsking,
+  browsed,
   noted,
   pictureWork,
   readArguments,
@@ -219,4 +220,44 @@ test("only a note that was saved is shown", () => {
   assert.equal(save('{"text":"Likes tea"}', true), "");
   assert.equal(save("{", true), "");
   assert.equal(save("{}"), "");
+});
+
+test("a call on the web shows its pages, but only real addresses", () => {
+  const call = (name: string, input: string, is_error = false) => {
+    const sources = [
+      "https://www.a.example/b",
+      "javascript:alert(1)",
+      "http://",
+    ];
+    const items: Item[] = [
+      { type: "function_call", call_id: "1", name, arguments: input },
+      {
+        type: "function_call_output",
+        call_id: "1",
+        output: "",
+        llama_chat: {
+          is_error,
+          sources: sources.map((url) => ({ title: "A", url })),
+        },
+      },
+    ];
+    const [entry] = toEntries(items);
+    assert.ok(entry?.role === "assistant" && entry.parts[0]?.kind === "tool");
+    return browsed(entry.parts[0]);
+  };
+  const page = {
+    title: "A",
+    url: "https://www.a.example/b",
+    host: "a.example",
+  };
+  assert.deepEqual(call("web__search", '{"words":"tea"}'), {
+    words: "tea",
+    pages: [page],
+  });
+  assert.deepEqual(call("web__read", '{"url":"x"}'), {
+    words: "",
+    pages: [page],
+  });
+  assert.equal(call("web__read", "{", true), null);
+  assert.equal(call("docs__read", "{}"), null);
 });

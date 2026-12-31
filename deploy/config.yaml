@@ -23,6 +23,11 @@ mcp_servers:
     headers:
       Authorization: Bearer ${CHAT_DOCS_KEY}
 
+# Lets models search the web and read pages, if .env has one of these, see docs/web.md.
+web:
+  searxng_url: ${SEARXNG_URL:-}
+  exa_api_key: ${EXA_API_KEY:-}
+
 # Lets users connect apps on their own computers, such as Blender, see docs/computers.md.
 # computers:
 #   enabled: true

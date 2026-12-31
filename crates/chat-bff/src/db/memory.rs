@@ -227,6 +227,14 @@ impl Db {
             .await
             .context("reading the date")
     }
+
+    pub(crate) async fn day_ago(&self, days: u32) -> Result<String> {
+        sqlx::query_scalar("SELECT date('now', ?)")
+            .bind(format!("-{days} days"))
+            .fetch_one(&self.pool)
+            .await
+            .context("reading an earlier date")
+    }
 }
 
 #[cfg(test)]

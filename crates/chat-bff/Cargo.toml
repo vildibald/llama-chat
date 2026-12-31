@@ -16,6 +16,10 @@ anyhow = "1"
 axum = { version = "0.8", features = ["multipart", "ws"] }
 # Decoding of the configured secret.
 base64 = "0.23"
+# Finds the main text of a web page.
+dom_smoothie = "0.20"
+# Pages that are not in UTF-8.
+encoding_rs = "0.8"
 # Encryption of API keys in the database.
 chacha20poly1305 = "0.11"
 # Subcommands of the single binary. env: LLAMA_CHAT_CONFIG.
@@ -26,10 +30,14 @@ hkdf = "0.13"
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs"] }
 # Calls the tools of MCP servers.
 mcp-client = { path = "../mcp-client" }
+# Compares addresses of web pages.
+percent-encoding = "2.3"
 # Nonces and the ids of sessions.
 rand = "0.10"
 # Requests to llama-lb and to the provider of single sign-on.
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "multipart"] }
+# Limits for the process that reads web pages.
+rustix = { version = "1.1", features = ["process"] }
 # The web page, inside the binary.
 rust-embed = "8.14"
 # Config model.
@@ -42,8 +50,8 @@ sha2 = "0.11"
 # SQLite is bundled. macros: only for `migrate!`; queries are checked at run time, so builds need
 # no DATABASE_URL. json: lists in a column.
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "json"] }
-# signal: graceful shutdown on SIGTERM and Ctrl-C.
-tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+# signal: graceful shutdown on SIGTERM and Ctrl-C. process, io-util: reading web pages.
+tokio = { version = "1.55", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "process", "io-util"] }
 # The events of an answer on their way to the browser.
 tokio-stream = "0.1"
 # rt: waits for running answers when the server stops.

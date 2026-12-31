@@ -28,6 +28,7 @@ With Docker Compose, next to a running llama-lb: see [Deployment](docs/deploymen
 - [Office documents](docs/documents.md)
 - [Skills](docs/skills.md)
 - [Memory](docs/memory.md)
+- [Web search](docs/web.md)
 - [Announcements](docs/announcements.md)
 - [Security](docs/security.md)
 - [Building and development](docs/building.md)

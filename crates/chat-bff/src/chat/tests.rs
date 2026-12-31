@@ -4,6 +4,7 @@ mod media;
 mod memory;
 mod names;
 mod skills;
+mod web;
 
 use std::{sync::Mutex, time::Duration};
 

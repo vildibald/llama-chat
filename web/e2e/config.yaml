@@ -5,6 +5,9 @@ llama_lb: { url: "http://127.0.0.1:18080" }
 limits: { storage_mb_per_user: 3 }
 skills: { path: e2e/skills }
 computers: { enabled: true }
+web:
+  searxng_url: "http://127.0.0.1:18092"
+  private_hosts: ["127.0.0.1:18092"]
 mcp_servers:
   docs: { url: "http://127.0.0.1:18090/mcp" }
   # Nothing listens there.

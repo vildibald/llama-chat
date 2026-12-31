@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds both images, starts compose.yaml with them, and waits until llama-chat has the tools of
-# chat-docs. Set VERSION and BUILD=no to try images that are there already.
+# chat-docs and SearXNG answers. Set VERSION and BUILD=no to try images that are there already.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -11,6 +11,9 @@ CHAT_DOCS_KEY="$(openssl rand -hex 32)"
 export LLAMA_CHAT_SECRET CHAT_DOCS_KEY
 # Nothing here asks it.
 export LLAMA_LB_URL=http://llama-lb.invalid
+export COMPOSE_PROFILES=web SEARXNG_URL=http://searxng:8080
+SEARXNG_SECRET="$(openssl rand -hex 32)"
+export SEARXNG_SECRET
 
 if [ "${BUILD:-yes}" = yes ]; then
   docker build -t "ghcr.io/vildibald/llama-chat:$LLAMA_CHAT_VERSION" ..
@@ -25,6 +28,9 @@ compose run --rm --no-deps llama-chat config check > /dev/null
 compose up -d --wait --wait-timeout 90 || { compose logs; exit 1; }
 curl -sSf "http://127.0.0.1:$LLAMA_CHAT_PORT/healthz"; echo
 curl -sSf "http://127.0.0.1:$LLAMA_CHAT_PORT/" | grep -F 'id="app"' > /dev/null
+# Not whether it finds something, which depends on the search engines.
+compose exec -T searxng wget -qO- 'http://127.0.0.1:8080/search?q=test&format=json' |
+  grep -F '"results"' > /dev/null
 for _ in $(seq 20); do
   if compose logs llama-chat | grep -F 'the MCP server docs has 4 tools' > /dev/null; then
     echo "The stack works."

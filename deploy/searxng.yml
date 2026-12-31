@@ -1,0 +1,15 @@
+# For the service searxng in compose.yaml, see docs/web.md. Only what differs from the defaults of
+# SearXNG: https://docs.searxng.org/admin/settings/
+use_default_settings: true
+
+search:
+  # llama-chat needs json.
+  formats: [html, json]
+
+# More than the two that are on by default, because each of them refuses a server at times.
+engines:
+  - name: brave
+    disabled: false
+  - name: mojeek
+    disabled: false
+    inactive: false

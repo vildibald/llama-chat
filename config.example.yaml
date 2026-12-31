@@ -41,6 +41,13 @@ computers:
 memory:
   enabled: true
 
+# Lets models search the web and read pages, see docs/web.md. Needs one of the two services.
+web:
+  searxng_url: ""                  # such as http://searxng:8080
+  # exa_api_key: ${EXA_API_KEY}
+  exa_url: https://api.exa.ai
+  private_hosts: []                # such as wiki.lan:443, whose pages can be read, too
+
 # Servers whose tools the models may call without asking, see docs/tools.md.
 # mcp_servers:
 #   docs:                            # the name, a-z, 0-9 and -. This one: docs/documents.md

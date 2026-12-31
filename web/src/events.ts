@@ -8,6 +8,12 @@ export interface FileInfo {
   chars?: number;
 }
 
+/** A web page that a tool has used. */
+export interface Source {
+  title: string;
+  url: string;
+}
+
 /** A tool on a computer of the user asks whether it may run. */
 export interface Question {
   id: string;
@@ -33,6 +39,7 @@ export type AnswerEvent =
         videos?: string[];
         /** The one that made the files or videos. */
         model?: string;
+        sources?: Source[];
         is_error: boolean;
       };
     }

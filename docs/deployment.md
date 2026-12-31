@@ -1,13 +1,13 @@
 # Deployment
 
-llama-chat needs a running [llama-lb](https://github.com/vildibald/llama-lb) and Docker with Compose. It consists of two containers: `llama-chat`, with the web page and one SQLite database, and `chat-docs`, which makes [Office documents](documents.md) and stores nothing.
+llama-chat needs a running [llama-lb](https://github.com/vildibald/llama-lb) and Docker with Compose. It consists of two containers: `llama-chat`, with the web page and one SQLite database, and `chat-docs`, which makes [Office documents](documents.md) and stores nothing. A third one, SearXNG, is for [searching the web](web.md#switching-it-on) and is off at first.
 
 ## Install
 
 In an empty directory:
 
 ```sh
-for file in compose.yaml config.yaml; do
+for file in compose.yaml config.yaml searxng.yml; do
   curl -fsSLO "https://raw.githubusercontent.com/vildibald/llama-chat/main/deploy/$file"
 done
 cat > .env <<END
