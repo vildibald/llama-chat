@@ -622,7 +622,7 @@ async fn the_config_limits_the_models_of_the_tools() {
             asked.contains("Set model to one of these: upscaler."),
             "{asked}"
         );
-        assert!(setup.made().is_empty());
+        assert_eq!(setup.made().len(), 0);
 
         // The user still can.
         let order = json!({"kind": "image", "model": "painter"});
