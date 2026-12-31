@@ -30,7 +30,7 @@ async fn setup(format: Format) -> (Setup, McpMock) {
 
 impl Setup {
     /// The names of the tools in a request to the model.
-    fn offered(&self, at: usize) -> Vec<String> {
+    pub(super) fn offered(&self, at: usize) -> Vec<String> {
         let tools = self.llama_lb.lock().asked[at].body["tools"].clone();
         let tools = tools.as_array().cloned().unwrap_or_default().into_iter();
         let name = |tool: Value| {

@@ -36,6 +36,7 @@ use crate::{
     keys,
     llama_lb::KeyError,
     media::{self, Ability, Kind, Order, tools::Choices},
+    memory,
     skills::{self, Offer},
     sse::{Splitter, data},
     state::App,
@@ -46,7 +47,7 @@ use crate::{
 const MAX_ROUNDS: usize = 20;
 const MAX_TITLE_CHARS: usize = 60;
 /// What only the web page needs to know about an item.
-const EXTRA: &str = "llama_chat";
+pub const EXTRA: &str = "llama_chat";
 /// The files of one message. For pictures, llama-lb takes requests of 32 MB by default, and base64 makes them
 /// longer by a third.
 const MAX_UPLOAD: usize = 20 << 20;
@@ -484,6 +485,10 @@ impl Turn {
         if documents::is_cut(messages.iter().map(Vec::as_slice)) {
             servers.push(documents::server());
         }
+        let remembers = memory::is_on(&self.app, &self.user);
+        if remembers {
+            servers.push(memory::server());
+        }
         let app = Arc::clone(&self.app);
         let Conversation {
             tools_off: off,
@@ -492,7 +497,14 @@ impl Turn {
         } = self.conversation.clone();
         let on = tools::switched_on(servers, &off);
         let skills = &app.skills;
-        let guide = skills.pinned(&on, &pinned).map(|text| system_item(&text));
+        let mut guide: Vec<_> = skills.pinned(&on, &pinned).into_iter().collect();
+        // Only once for each answer, because with another beginning, the engine reads the whole
+        // conversation again.
+        if remembers && !off.iter().any(|name| name == memory::SERVER) {
+            let notes = self.app.db.notes(user).await?;
+            guide.extend(memory::explain(&notes));
+        }
+        let guide = (!guide.is_empty()).then(|| system_item(&guide.join("\n\n")));
         for _ in 0..MAX_ROUNDS {
             // A skill that was loaded brings its tools.
             let offer = skills.offer(on.clone(), &off, &pinned, &self.items);
@@ -697,6 +709,10 @@ impl Turn {
             }
             Ok(arguments) if documents::is_built_in(&call.name) => {
                 documents::call(arguments, &documents.all, &documents.texts)
+            }
+            Ok(arguments) if memory::is_built_in(&call.name) => {
+                let (db, id) = (&self.app.db, &self.conversation.id);
+                memory::call(db, &self.user, id, &call.name, arguments).await
             }
             Ok(arguments) if media::tools::is_built_in(&call.name) => {
                 let context = media::tools::Context {
@@ -905,7 +921,7 @@ fn call_item(id: &str, name: &str, arguments: &str) -> Value {
 }
 
 /// The text of a message.
-fn text_of(item: &Value) -> String {
+pub fn text_of(item: &Value) -> String {
     let parts = item["content"].as_array().into_iter().flatten();
     parts.filter_map(|part| part["text"].as_str()).collect()
 }

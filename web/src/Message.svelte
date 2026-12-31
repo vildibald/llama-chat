@@ -24,9 +24,12 @@
     actions: PictureActions;
     /** Answers a tool that asks whether it may run. */
     ondecide: (question: string, decision: Decision) => Promise<boolean>;
+    /** Opens the notes. */
+    onmemory?: (() => void) | undefined;
   }
 
-  let { entry, answering, work, onagain, actions, ondecide }: Props = $props();
+  let { entry, answering, work, onagain, actions, ondecide, onmemory }: Props =
+    $props();
   let copied = $state(false);
   /** Text comes bit by bit and tools have a wheel, which shows that something happens. */
   const isDone = $derived(
@@ -83,7 +86,7 @@
       {:else if part.kind === "media"}
         <Files files={part.files} videos={part.videos} {actions} />
       {:else}
-        <ToolCall {part} {actions} {ondecide} />
+        <ToolCall {part} {actions} {ondecide} {onmemory} />
       {/if}
     {/each}
     {#if answering && !isDone && work}

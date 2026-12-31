@@ -12,6 +12,8 @@
     /** Whether it lies over the conversation on a small screen. */
     open: boolean;
     onlogout: () => void;
+    /** Unless the operator has switched the memory off. */
+    onmemory?: (() => void) | undefined;
     /** Only for admins. */
     onannounce?: (() => void) | undefined;
     onprefer?: (() => void) | undefined;
@@ -23,6 +25,7 @@
     username,
     open = $bindable(),
     onlogout,
+    onmemory,
     onannounce,
     onprefer,
   }: Props = $props();
@@ -144,6 +147,16 @@
   {/if}
   <div class="bottom">
     <span class="user">{username}</span>
+    {#if onmemory}
+      <button
+        class="icon"
+        aria-label="Memory"
+        title="Memory"
+        onclick={onmemory}
+      >
+        <Icon name="memory" />
+      </button>
+    {/if}
     {#if onannounce}
       <button
         class="icon"

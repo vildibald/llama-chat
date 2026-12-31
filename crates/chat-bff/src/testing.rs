@@ -15,7 +15,9 @@ pub use mcp::McpMock;
 pub use provider::ProviderMock;
 
 use crate::{
-    config::{Computers, Config, Database, Limits, LlamaLb, Secret, Security, Server, Skills},
+    config::{
+        Computers, Config, Database, Limits, LlamaLb, Memory, Secret, Security, Server, Skills,
+    },
     db::Db,
     server,
     state::App,
@@ -57,6 +59,7 @@ pub fn app_with(db: Db, edit: impl FnOnce(&mut Config)) -> Arc<App> {
         mcp_servers: BTreeMap::new(),
         computers: Computers::default(),
         skills: Skills::default(),
+        memory: Memory::default(),
         limits: Limits::default(),
     };
     edit(&mut config);

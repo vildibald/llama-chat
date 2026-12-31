@@ -19,6 +19,7 @@ mod llama_lb;
 mod logging;
 mod mcp;
 mod media;
+mod memory;
 mod models;
 mod oidc;
 mod pictures;

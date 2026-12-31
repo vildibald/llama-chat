@@ -126,6 +126,15 @@ async function answer(
     call("media__make_image", { prompt, format: "square" });
     return;
   }
+  // "note a" saves a note, and "find a b" looks for these words in earlier conversations.
+  if (text.startsWith("note ")) {
+    call("memory__save", { text: text.slice("note ".length) });
+    return;
+  }
+  if (text.startsWith("find ")) {
+    call("memory__search", { words: text.slice("find ".length) });
+    return;
+  }
   // "film waves" makes a video of waves.
   if (text.startsWith("film ")) {
     const prompt = text.slice("film ".length);

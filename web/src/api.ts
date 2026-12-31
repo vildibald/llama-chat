@@ -58,6 +58,7 @@ const texts: Record<string, string> = {
   "video-expired": "The file of the video was not available any more.",
   "video-too-large": "The video is too large to be stored.",
   // Not from the server.
+  "too-many-notes": "There is no room for more notes. Delete some first.",
   "too-many-pictures": "A message can have 4 pictures.",
   connection: "The connection broke off.",
   "not-logged-in": "Your session has ended. Log in again.",
@@ -124,10 +125,48 @@ export interface User {
   username: string;
   /** May write announcements and set the preferred models. */
   admin: boolean;
+  /** Whether this server has a memory. */
+  memory: boolean;
 }
 
 export async function getOptions(): Promise<Options> {
   return (await (await request("/auth/options")).json()) as Options;
+}
+
+/** What the models should know in every conversation. */
+export interface Note {
+  id: number;
+  text: string;
+  updated_at: number;
+}
+
+export interface Memory {
+  /** Whether the user lets the models use it. */
+  on: boolean;
+  /** The oldest first. */
+  notes: Note[];
+}
+
+const NOTES = "/api/memory/notes";
+
+export async function getMemory(): Promise<Memory> {
+  return (await (await request("/api/memory")).json()) as Memory;
+}
+
+export async function setMemory(on: boolean): Promise<void> {
+  await request("/api/memory", { method: "PUT", body: { on } });
+}
+
+/** Without an id, it is a new one. */
+export async function saveNote(id: number | null, text: string): Promise<void> {
+  const isNew = id === null;
+  const method = isNew ? "POST" : "PUT";
+  await request(isNew ? NOTES : `${NOTES}/${id}`, { method, body: { text } });
+}
+
+/** Without an id, all of them. */
+export async function deleteNote(id: number | null): Promise<void> {
+  await request(id === null ? NOTES : `${NOTES}/${id}`, { method: "DELETE" });
 }
 
 /** The logged-in user, or null. */

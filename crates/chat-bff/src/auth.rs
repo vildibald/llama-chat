@@ -66,6 +66,8 @@ pub enum Failure {
     /// The user has another computer with this name.
     ComputerExists,
     TooManyComputers,
+    /// Or their text is too long together.
+    TooManyNotes,
 }
 
 impl Failure {
@@ -95,6 +97,7 @@ impl Failure {
             Self::StorageFull => "storage-full",
             Self::ComputerExists => "computer-exists",
             Self::TooManyComputers => "too-many-computers",
+            Self::TooManyNotes => "too-many-notes",
         }
     }
 
@@ -106,7 +109,7 @@ impl Failure {
             }
             Self::NotFound | Self::ModelNotFound => StatusCode::NOT_FOUND,
             Self::Answering | Self::ComputerExists => StatusCode::CONFLICT,
-            Self::BadRequest | Self::TooManyFiles | Self::TooManyComputers => {
+            Self::BadRequest | Self::TooManyFiles | Self::TooManyComputers | Self::TooManyNotes => {
                 StatusCode::BAD_REQUEST
             }
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
@@ -333,8 +336,12 @@ async fn sign_in(app: &Arc<App>, token: Secret) -> Result<String, Failure> {
     task.await.map_err(anyhow::Error::from)?
 }
 
-async fn me(Extension(session): Extension<Session>) -> Json<Value> {
-    Json(json!({"username": session.user.username, "admin": session.user.is_admin}))
+/// `memory`: whether this server has one.
+async fn me(
+    State(app): State<Arc<App>>,
+    Extension(Session { user, .. }): Extension<Session>,
+) -> Json<Value> {
+    Json(json!({"username": user.username, "admin": user.is_admin, "memory": app.memory}))
 }
 
 /// Ends the session here, not the one at the provider.

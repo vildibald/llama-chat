@@ -7,6 +7,7 @@ import {
   answerText,
   cancelTools,
   isAsking,
+  noted,
   pictureWork,
   readArguments,
   toEntries,
@@ -200,4 +201,22 @@ test("a person can read the arguments of a call", () => {
   for (const wrong of ["{", "[1]", "null"]) {
     assert.deepEqual(readArguments(wrong), [{ name: "", text: wrong }]);
   }
+});
+
+test("only a note that was saved is shown", () => {
+  const save = (input: string, is_error = false): string => {
+    const parts: Part[] = [];
+    const data = { id: "1", name: "memory__save", arguments: input };
+    addEvent(parts, { name: "tool_call", data });
+    const [part] = parts;
+    assert.ok(part?.kind === "tool");
+    assert.equal(noted(part), "");
+    const result = { id: "1", output: "", files: [], is_error };
+    addEvent(parts, { name: "tool_result", data: result });
+    return noted(part);
+  };
+  assert.equal(save('{"text":"Likes tea"}'), "Likes tea");
+  assert.equal(save('{"text":"Likes tea"}', true), "");
+  assert.equal(save("{", true), "");
+  assert.equal(save("{}"), "");
 });

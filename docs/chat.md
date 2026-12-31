@@ -82,7 +82,7 @@ llama-chat uses `/v1/responses` if `/v1/models` of llama-lb lists `responses` in
 The model gets the whole conversation each time, and nothing is stored in llama-lb. A few things differ from what is stored:
 
 - `llama_chat` of an item is not sent. It has files and videos, the `model` that made them, `media` as it was asked, and whether a call failed. The model gets notes instead, such as `[The user has attached picture 2.]`, the texts of [files](#files), and the [pictures of the user](media.md#pictures-of-the-user).
-- [Skills](skills.md) that the user has switched on come first, as a system message. There is no other one.
+- [Skills](skills.md) that the user has switched on and the [notes about the user](memory.md) come first, as one system message. There is no other one.
 - Reasoning is only sent back while the model works on the same message, and only with Responses.
 - Messages that follow each other without an answer are joined, because many models need the roles to alternate.
 - If the arguments of a call are not a JSON object, the tool does not run. The model gets the error, and `{}` is stored in their place.

@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     auth::{self, Session},
     db::User,
-    documents, keys, media,
+    documents, keys, media, memory,
     state::App,
 };
 
@@ -92,6 +92,14 @@ pub fn switched_on(servers: Vec<Server>, off: &[String]) -> Vec<Tool> {
     tools.filter(|tool| !off.contains(&tool.name)).collect()
 }
 
+/// A number in the arguments of a call. Small models also write numbers as text.
+pub fn number(arguments: &Map<String, Value>, field: &str) -> Option<usize> {
+    let value = arguments.get(field)?;
+    let text = value.as_str().and_then(|text| text.trim().parse().ok());
+    text.or_else(|| value.as_u64())
+        .and_then(|number| usize::try_from(number).ok())
+}
+
 pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
     Router::new()
         .route("/api/tools", get(list))
@@ -126,5 +134,8 @@ pub async fn servers(app: &App, user: &User) -> Vec<Server> {
         ));
     }
     servers.push(documents::server());
+    if memory::is_on(app, user) {
+        servers.push(memory::server());
+    }
     servers
 }

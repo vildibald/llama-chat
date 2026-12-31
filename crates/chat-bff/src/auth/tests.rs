@@ -164,7 +164,7 @@ async fn a_session_lasts_from_login_to_logout() {
     let me = setup.get("/auth/me", &session).send().await.unwrap();
     assert_eq!(
         me.json::<Value>().await.unwrap(),
-        json!({"username": "ana", "admin": false})
+        json!({"username": "ana", "admin": false, "memory": true})
     );
 
     let other = setup.session().await;
@@ -233,6 +233,11 @@ async fn other_sites_cannot_make_changes() {
         "PUT /api/admin/announcements/1",
         "DELETE /api/admin/announcements/1",
         "PUT /api/admin/preferred-models",
+        "PUT /api/memory",
+        "POST /api/memory/notes",
+        "DELETE /api/memory/notes",
+        "PUT /api/memory/notes/1",
+        "DELETE /api/memory/notes/1",
     ] {
         let (method, path) = route.split_once(' ').unwrap();
         let method = method.parse().unwrap();
