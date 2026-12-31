@@ -11,8 +11,9 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates/chat-bff/Cargo.toml crates/chat-bff/
 COPY crates/mcp-client/Cargo.toml crates/mcp-client/
-RUN mkdir crates/chat-bff/src crates/mcp-client/src \
-    && echo 'fn main() {}' > crates/chat-bff/src/main.rs \
+COPY crates/connect/Cargo.toml crates/connect/
+RUN mkdir crates/chat-bff/src crates/mcp-client/src crates/connect/src \
+    && echo 'fn main() {}' | tee crates/chat-bff/src/main.rs > crates/connect/src/main.rs \
     && touch crates/chat-bff/src/lib.rs crates/mcp-client/src/lib.rs \
     && cargo build --release --locked -p chat-bff \
     && rm -r crates/*/src

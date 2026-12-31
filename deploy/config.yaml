@@ -23,6 +23,10 @@ mcp_servers:
     headers:
       Authorization: Bearer ${CHAT_DOCS_KEY}
 
+# Lets users connect apps on their own computers, such as Blender, see docs/computers.md.
+# computers:
+#   enabled: true
+
 # Your own skills, see docs/skills.md. Also mount the folder in compose.yaml.
 # skills:
 #   path: /skills

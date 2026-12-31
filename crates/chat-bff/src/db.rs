@@ -1,6 +1,7 @@
 //! SQLite storage.
 
 mod announcements;
+mod computers;
 mod conversations;
 mod files;
 mod pictures;
@@ -20,6 +21,7 @@ use sqlx::{
 };
 
 pub use announcements::{Announcement, Draft};
+pub use computers::{Computer, NotPaired};
 pub use conversations::{Change, Conversation, Cursor, Models};
 pub use files::{FileInfo, Upload};
 pub use pictures::{Deleted, Picture, Version};

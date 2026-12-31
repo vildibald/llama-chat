@@ -7,8 +7,8 @@ use tokio::sync::Mutex;
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use crate::{
-    config::Config, crypto::Keys, db::Db, llama_lb::LlamaLb, mcp::McpTools, oidc::Provider,
-    skills::Skills, tools::Tools,
+    computers::Computers, config::Config, crypto::Keys, db::Db, llama_lb::LlamaLb, mcp::McpTools,
+    oidc::Provider, skills::Skills, tools::Tools,
 };
 
 pub struct App {
@@ -24,6 +24,8 @@ pub struct App {
     /// do not make two.
     pub provisioning: Mutex<()>,
     pub tools: Box<dyn Tools>,
+    /// The tools that only one user has.
+    pub computers: Computers,
     pub skills: Skills,
     /// The conversations that are getting an answer.
     pub answering: StdMutex<HashSet<String>>,
@@ -50,6 +52,7 @@ impl App {
             },
             provisioning: Mutex::default(),
             tools: Box::new(McpTools::start(&config.mcp_servers, &stop)?),
+            computers: Computers::new(config),
             skills: Skills::load(&config.skills)?,
             answering: StdMutex::default(),
             answers: TaskTracker::new(),

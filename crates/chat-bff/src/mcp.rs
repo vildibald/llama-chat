@@ -6,6 +6,7 @@ mod schema;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     fmt::Write as _,
+    pin::Pin,
     sync::{Arc, PoisonError, RwLock},
     time::Duration,
 };
@@ -28,7 +29,7 @@ use crate::{
 const FIRST_WAIT: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 1000 });
 const LONGEST_WAIT: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 60_000 });
 /// Between looks at the tools of a server. They can change, and the server can be gone.
-const REFRESH: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 60_000 });
+pub const REFRESH: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 60_000 });
 /// The limit of `OpenAI`, which some engines have as well.
 const MAX_NAME: usize = 64;
 
@@ -47,17 +48,55 @@ struct Connection {
     doubt: Notify,
 }
 
+type Called<'a> = Pin<Box<dyn Future<Output = Result<model::CallToolResult, Error>> + Send + 'a>>;
+
+/// What is left of a [`Client`] when only calls matter.
+trait Caller: Send + Sync {
+    fn call(&self, tool: String, arguments: Map<String, Value>) -> Called<'_>;
+}
+
+impl Caller for Client {
+    fn call(&self, tool: String, arguments: Map<String, Value>) -> Called<'_> {
+        Box::pin(self.call(tool, arguments))
+    }
+}
+
 #[derive(Clone)]
-struct Online {
-    client: Arc<Client>,
-    tools: Vec<Found>,
+pub struct Online {
+    client: Arc<dyn Caller>,
+    pub tools: Vec<Found>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Found {
-    tool: Tool,
+pub struct Found {
+    pub tool: Tool,
     /// The name at the server.
     original: String,
+}
+
+impl Online {
+    /// With the current tools of a server.
+    pub async fn look(server: &str, client: &Arc<Client>) -> Result<Self, Error> {
+        Ok(Self {
+            client: Arc::<Client>::clone(client),
+            tools: named(server, client.tools().await?),
+        })
+    }
+
+    pub fn find(&self, name: &str) -> Option<&Found> {
+        self.tools.iter().find(|found| found.tool.name == name)
+    }
+
+    /// Runs a tool. `doubt` hears about it if the server does not seem to work any more.
+    pub async fn call(
+        &self,
+        found: &Found,
+        arguments: Map<String, Value>,
+        doubt: &Notify,
+    ) -> Output {
+        let called = self.client.call(found.original.clone(), arguments).await;
+        read(&found.tool.name, called, doubt)
+    }
 }
 
 impl McpTools {
@@ -101,7 +140,7 @@ impl Tools for McpTools {
             .servers
             .iter()
             .filter_map(|connection| connection.online());
-        online.any(|online| online.tools.iter().any(|found| found.tool.name == name))
+        online.any(|online| online.find(name).is_some())
     }
 
     fn call<'a>(&'a self, name: &'a str, arguments: Map<String, Value>) -> Call<'a> {
@@ -110,9 +149,8 @@ impl Tools for McpTools {
                 let Some(online) = connection.online() else {
                     continue;
                 };
-                if let Some(found) = online.tools.iter().find(|found| found.tool.name == name) {
-                    let called = online.client.call(found.original.clone(), arguments).await;
-                    return connection.read(name, called);
+                if let Some(found) = online.find(name) {
+                    return online.call(found, arguments, &connection.doubt).await;
                 }
             }
             Output::error("The server of this tool cannot be reached at the moment.")
@@ -197,33 +235,30 @@ impl Connection {
 
     /// Asks for the tools, and returns how many there are.
     async fn look(&self, client: &Arc<Client>) -> Result<usize, Error> {
-        let tools = named(&self.name, client.tools().await?);
-        let count = tools.len();
-        self.set(Some(Online {
-            client: Arc::clone(client),
-            tools,
-        }));
+        let online = Online::look(&self.name, client).await?;
+        let count = online.tools.len();
+        self.set(Some(online));
         Ok(count)
     }
+}
 
-    fn read(&self, tool: &str, called: Result<model::CallToolResult, Error>) -> Output {
-        let error = match called {
-            Ok(result) => return output::read(result),
-            Err(error) => error,
-        };
-        if let Some(reason) = error.refusal() {
-            return Output::error(format!("The tool did not accept the call: {reason}"));
-        }
-        // Details can contain addresses, which are not for the user.
-        tracing::warn!("the tool {tool} failed: {error}");
-        self.doubt.notify_one();
-        Output::error(match error {
-            Error::Timeout(limit) => {
-                format!("The tool took longer than {limit:?} and was cancelled.")
-            }
-            _ => "The server of this tool does not work at the moment.".to_owned(),
-        })
+fn read(tool: &str, called: Result<model::CallToolResult, Error>, doubt: &Notify) -> Output {
+    let error = match called {
+        Ok(result) => return output::read(result),
+        Err(error) => error,
+    };
+    if let Some(reason) = error.refusal() {
+        return Output::error(format!("The tool did not accept the call: {reason}"));
     }
+    // Details can contain addresses, which are not for the user.
+    tracing::warn!("the tool {tool} failed: {error}");
+    doubt.notify_one();
+    Output::error(match error {
+        Error::Timeout(limit) => {
+            format!("The tool took longer than {limit:?} and was cancelled.")
+        }
+        _ => "The server of this tool does not work at the moment.".to_owned(),
+    })
 }
 
 /// Gives the tools of a server names that every engine accepts.

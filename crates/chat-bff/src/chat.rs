@@ -28,6 +28,7 @@ use tokio::sync::mpsc::{self, Sender};
 use self::pictures::{Documents, Seen};
 use crate::{
     auth::{self, Failure, Session},
+    computers::{Decision, Offered},
     config::Secret,
     db::{Conversation, FileInfo, Upload, User},
     documents,
@@ -465,6 +466,7 @@ impl Turn {
         let documents = Documents::load(&self.app.db, user, id, &self.items).await?;
         let context = Context { seen, documents };
         let mut servers = self.app.tools.servers();
+        servers.extend(self.app.computers.servers(user));
         servers.extend(media::tools::server(
             &self.models,
             self.conversation.models(),
@@ -699,13 +701,56 @@ impl Turn {
                 };
                 context.call(&call.name, arguments.clone()).await
             }
-            Ok(arguments) => self.app.tools.call(&call.name, arguments.clone()).await,
+            Ok(arguments) => match self.app.computers.find(self.user.id, &call.name) {
+                Some(tool) => self.run_on_computer(call, &tool, arguments.clone()).await,
+                None => self.app.tools.call(&call.name, arguments.clone()).await,
+            },
             Err(error) => Output::error(format!(
                 "The tool did not run, because its arguments are not a JSON object: {error}. \
                  They were: {}",
                 call.arguments
             )),
         }
+    }
+
+    /// Runs a tool of the user, who has to allow it first.
+    async fn run_on_computer(
+        &self,
+        call: &Call,
+        tool: &Offered,
+        arguments: Map<String, Value>,
+    ) -> Output {
+        let db = &self.app.db;
+        let is_allowed = match tool.is_allowed(db).await {
+            Ok(is_allowed) => is_allowed,
+            Err(error) => {
+                tracing::error!("{error:#}");
+                false
+            }
+        };
+        if !is_allowed {
+            let computers = &self.app.computers;
+            let question = computers.ask(self.user.id, &self.conversation.id);
+            let mut shown = tool.shown();
+            shown["id"] = question.id.clone().into();
+            shown["call"] = call.id.clone().into();
+            self.send("approval", shown).await;
+            let decision = question.answer().await;
+            if decision == Decision::Deny {
+                return Output::error(
+                    "The tool did not run, because the user did not allow it. Do not call it again \
+                     for this. Ask the user how to go on.",
+                );
+            }
+            if decision == Decision::Always
+                && let Err(error) = tool.allow(db).await
+            {
+                // It asks again the next time.
+                tracing::error!("{error:#}");
+            }
+            self.send("approved", json!({"call": call.id})).await;
+        }
+        tool.call(arguments).await
     }
 
     async fn save(&mut self, items: Vec<Value>) -> Result<(), Problem> {

@@ -63,6 +63,9 @@ pub enum Failure {
     TooManyFiles,
     /// The user has to delete something before there can be more files.
     StorageFull,
+    /// The user has another computer with this name.
+    ComputerExists,
+    TooManyComputers,
 }
 
 impl Failure {
@@ -90,6 +93,8 @@ impl Failure {
             Self::UnreadableFile(_) => "unreadable-file",
             Self::TooManyFiles => "too-many-files",
             Self::StorageFull => "storage-full",
+            Self::ComputerExists => "computer-exists",
+            Self::TooManyComputers => "too-many-computers",
         }
     }
 
@@ -100,8 +105,10 @@ impl Failure {
                 StatusCode::UNAUTHORIZED
             }
             Self::NotFound | Self::ModelNotFound => StatusCode::NOT_FOUND,
-            Self::Answering => StatusCode::CONFLICT,
-            Self::BadRequest | Self::TooManyFiles => StatusCode::BAD_REQUEST,
+            Self::Answering | Self::ComputerExists => StatusCode::CONFLICT,
+            Self::BadRequest | Self::TooManyFiles | Self::TooManyComputers => {
+                StatusCode::BAD_REQUEST
+            }
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::NotAPicture | Self::UnreadableFile(_) => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             Self::StorageFull => StatusCode::INSUFFICIENT_STORAGE,

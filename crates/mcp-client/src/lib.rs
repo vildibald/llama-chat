@@ -1,4 +1,4 @@
-//! A client for MCP servers over streamable HTTP. See `docs/mcp-client.md`.
+//! A client for MCP servers over streamable HTTP, or any other transport. See `docs/mcp-client.md`.
 
 use std::{collections::HashMap, time::Duration};
 
@@ -8,7 +8,8 @@ use rmcp::{
     model::{CallToolRequestParams, CallToolResult, JsonObject, Tool},
     service::{ClientInitializeError, RunningService, ServiceError},
     transport::{
-        StreamableHttpClientTransport, streamable_http_client::StreamableHttpClientTransportConfig,
+        IntoTransport, StreamableHttpClientTransport,
+        streamable_http_client::StreamableHttpClientTransportConfig,
     },
 };
 use tokio::time::timeout;
@@ -79,14 +80,31 @@ impl Client {
             .custom_headers(server.headers)
             .max_json_response_size(server.max_response)
             .max_sse_event_size(server.max_response);
-        let transport = StreamableHttpClientTransport::from_config(config);
-        let service = timeout(server.timeout, ().serve(transport))
+        Self::over(
+            StreamableHttpClientTransport::from_config(config),
+            server.timeout,
+        )
+        .await
+    }
+
+    /// Over a transport that is there already, such as a sink and a stream of messages. `limit` is
+    /// for the handshake, for listing the tools and for each call.
+    ///
+    /// # Errors
+    ///
+    /// If the server does not speak MCP or takes too long.
+    pub async fn over<T, E, A>(transport: T, limit: Duration) -> Result<Self, Error>
+    where
+        T: IntoTransport<RoleClient, E, A>,
+        E: std::error::Error + Send + Sync + 'static,
+    {
+        let service = timeout(limit, ().serve(transport))
             .await
-            .map_err(|_| Error::Timeout(server.timeout))?
+            .map_err(|_| Error::Timeout(limit))?
             .map_err(Box::new)?;
         Ok(Self {
             service,
-            timeout: server.timeout,
+            timeout: limit,
         })
     }
 

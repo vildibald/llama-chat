@@ -32,6 +32,11 @@ limits:
 #   path: /skills                    # a folder with a folder for each of your own skills
 #   built_in: true                   # those for Office documents
 
+# Lets users connect apps on their own computers, such as Blender, see docs/computers.md.
+computers:
+  enabled: false
+  timeout_secs: 300                # for connecting and for each call
+
 # Servers whose tools the models may call without asking, see docs/tools.md.
 # mcp_servers:
 #   docs:                            # the name, a-z, 0-9 and -. This one: docs/documents.md

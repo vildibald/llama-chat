@@ -7,7 +7,7 @@ A chat for self-hosted models behind [llama-lb](https://github.com/vildibald/lla
 - Streams answers, and shows the reasoning and the tools of the model
 - Makes, edits and shows images, and makes videos
 - Reads text, PDF and Office files, and makes Excel, Word and PowerPoint files
-- Uses the tools of your MCP servers
+- Uses the tools of your MCP servers, and of [apps on your computer](docs/computers.md) such as Blender
 - Login with Rauthy or with the password of llama-lb
 
 ## Install
@@ -24,6 +24,7 @@ With Docker Compose, next to a running llama-lb: see [Deployment](docs/deploymen
 - [Images and videos](docs/media.md)
 - [Picture editor](docs/editor.md)
 - [Tools from MCP servers](docs/tools.md)
+- [Apps on your own computer](docs/computers.md)
 - [Office documents](docs/documents.md)
 - [Skills](docs/skills.md)
 - [Announcements](docs/announcements.md)

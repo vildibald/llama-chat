@@ -5,6 +5,7 @@ mod announcements;
 mod auth;
 mod chat;
 pub mod cli;
+mod computers;
 pub mod config;
 mod conversations;
 pub mod crypto;

@@ -1,5 +1,5 @@
-//! What the model can call, and `GET /api/tools`. The tools come from [`crate::mcp`], and those for
-//! pictures and videos from [`crate::media`]. Those of [`crate::skills`] decide which of them the model
+//! What the model can call, and `GET /api/tools`. The tools come from [`crate::mcp`], those of one user
+//! from [`crate::computers`], and those for pictures and videos from [`crate::media`]. Those of [`crate::skills`] decide which of them the model
 //! gets.
 
 use std::{pin::Pin, sync::Arc};
@@ -115,6 +115,7 @@ async fn list(
 /// All servers for a user, but not the skills, which depend on the others.
 pub async fn servers(app: &App, user: &User) -> Vec<Server> {
     let mut servers = app.tools.servers();
+    servers.extend(app.computers.servers(user.id));
     // Without llama-lb, the list of the models already fails with a reason.
     if let Some(key) = keys::of(app, user)
         && let Ok(models) = app.llama_lb.models(&key).await

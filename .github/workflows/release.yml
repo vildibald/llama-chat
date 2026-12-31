@@ -53,7 +53,7 @@ jobs:
           if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
             echo "::error::tag $tag already exists"; exit 1
           fi
-          # The version of the workspace, which both crates have.
+          # The version of the workspace, which all crates have.
           sed -i '0,/^version = ".*"/s//version = "'"$VERSION"'"/' Cargo.toml
           cargo update --workspace
           git config user.name "github-actions[bot]"
@@ -125,8 +125,50 @@ jobs:
           }
           for image in $IMAGES; do push "$image:${TAG#v}-$ARCH"; done
 
+  # llama-chat-connect for the computers of users. The older Ubuntu, because the program needs at least
+  # the C library that it was built with.
+  programs:
+    needs: prepare
+    strategy:
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-22.04
+          - name: linux-arm64
+            os: ubuntu-22.04-arm
+          - name: macos-arm64
+            os: macos-latest
+          - name: windows-x86_64.exe
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      NAME: llama-chat-connect-${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build and try the program
+        run: |
+          set -euo pipefail
+          cargo build --release --locked -p llama-chat-connect
+          built=target/release/llama-chat-connect
+          if [ "$RUNNER_OS" = Windows ]; then built="$built.exe"; fi
+          "$built" --version | grep -F "${TAG#v}"
+          mkdir programs
+          cp "$built" "programs/$NAME"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.NAME }}
+          path: programs
+          if-no-files-found: error
+
   publish:
-    needs: [prepare, images]
+    needs: [prepare, images, programs]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -146,6 +188,10 @@ jobs:
             if [[ "$version" != *-* ]]; then tags+=(-t "$image:latest"); fi
             docker buildx imagetools create "${tags[@]}" "$image:$version-amd64" "$image:$version-arm64"
           done
+      - uses: actions/download-artifact@v8
+        with:
+          path: programs
+          merge-multiple: true
       - name: Create release
         env:
           GH_REPO: ${{ github.repository }}
@@ -155,4 +201,5 @@ jobs:
           args=(--verify-tag --title "$TAG")
           if [ -n "$NOTES" ]; then args+=(--notes "$NOTES"); else args+=(--generate-notes); fi
           if [[ "$TAG" == *-* ]]; then args+=(--prerelease); fi
-          gh release create "$TAG" "${args[@]}"
+          (cd programs && sha256sum llama-chat-connect-* > SHA256SUMS)
+          gh release create "$TAG" "${args[@]}" programs/*

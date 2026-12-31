@@ -39,6 +39,8 @@ pub struct Config {
     #[serde(default)]
     pub mcp_servers: BTreeMap<String, McpServer>,
     #[serde(default)]
+    pub computers: Computers,
+    #[serde(default)]
     pub skills: Skills,
     #[serde(default)]
     pub limits: Limits,
@@ -143,6 +145,24 @@ const fn default_true() -> bool {
     true
 }
 
+/// Lets users connect the MCP servers on their own computers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Computers {
+    pub enabled: bool,
+    /// For connecting, which can include a download, and for each call.
+    pub timeout_secs: u32,
+}
+
+impl Default for Computers {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            timeout_secs: 300,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Skills {
@@ -176,12 +196,18 @@ impl Default for Limits {
     }
 }
 
+/// Whether the names of tools can begin with it.
+#[must_use]
+pub fn is_mcp_name(name: &str) -> bool {
+    let is_allowed = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-';
+    (1..=MAX_MCP_NAME).contains(&name.len()) && name.bytes().all(is_allowed)
+}
+
 impl McpServer {
     fn problems(&self, name: &str, out: &mut Vec<String>) {
         let field = format!("mcp_servers.{name}");
         // The names of tools begin with it. Without `_`, its end is always clear.
-        let is_allowed = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-';
-        if !(1..=MAX_MCP_NAME).contains(&name.len()) || !name.bytes().all(is_allowed) {
+        if !is_mcp_name(name) {
             out.push(format!(
                 "{field}: a name has 1 to {MAX_MCP_NAME} characters: a-z, 0-9 and -"
             ));
@@ -228,6 +254,9 @@ impl Config {
         check_http("llama_lb.url", &self.llama_lb.url, &mut out);
         for (name, server) in &self.mcp_servers {
             server.problems(name, &mut out);
+        }
+        if self.computers.timeout_secs == 0 {
+            out.push("computers.timeout_secs: must be at least 1".to_owned());
         }
         if let Some(url) = &self.server.public_url {
             // Browsers keep the cookie of the session only then.
