@@ -3,6 +3,7 @@
   import Announcements from "./Announcements.svelte";
   import Conversation from "./Conversation.svelte";
   import Login from "./Login.svelte";
+  import PreferredModels from "./PreferredModels.svelte";
   import Sidebar from "./Sidebar.svelte";
   import { Board } from "./announcements.svelte";
   import { ApiError, explain, getUser, isCode, logout } from "./api";
@@ -16,6 +17,8 @@
   let board = $state.raw(new Board());
   /** Whether an admin edits the announcements. */
   let announcing = $state(false);
+  /** Whether an admin sets the preferred models. */
+  let preferring = $state(false);
   let chats = $state.raw<Chats | null>(null);
   let studio = $state.raw<Studio | null>(null);
   let message = $state(takeLoginError());
@@ -39,6 +42,7 @@
     studio = null;
     menu = false;
     announcing = false;
+    preferring = false;
     message = text;
   }
 
@@ -121,6 +125,7 @@
         bind:open={menu}
         onlogout={leave}
         onannounce={isAdmin ? () => (announcing = true) : undefined}
+        onprefer={isAdmin ? () => (preferring = true) : undefined}
       />
       {#if route.isEditor}
         <Editor {studio} onmenu={() => (menu = true)} />
@@ -134,6 +139,9 @@
       onchange={() => board.refresh()}
       onclose={() => (announcing = false)}
     />
+  {/if}
+  {#if preferring}
+    <PreferredModels {chats} onclose={() => (preferring = false)} />
   {/if}
 {:else}
   <main>

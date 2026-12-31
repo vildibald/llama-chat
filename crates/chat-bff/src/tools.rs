@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     auth::{self, Session},
-    db::{Models, User},
+    db::User,
     documents, keys, media,
     state::App,
 };
@@ -120,7 +120,10 @@ pub async fn servers(app: &App, user: &User) -> Vec<Server> {
     if let Some(key) = keys::of(app, user)
         && let Ok(models) = app.llama_lb.models(&key).await
     {
-        servers.extend(media::tools::server(&models, Models::default()));
+        servers.extend(media::tools::server(
+            &models,
+            media::tools::Choices::default(),
+        ));
     }
     servers.push(documents::server());
     servers

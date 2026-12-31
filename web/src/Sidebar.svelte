@@ -14,6 +14,7 @@
     onlogout: () => void;
     /** Only for admins. */
     onannounce?: (() => void) | undefined;
+    onprefer?: (() => void) | undefined;
   }
 
   let {
@@ -23,6 +24,7 @@
     open = $bindable(),
     onlogout,
     onannounce,
+    onprefer,
   }: Props = $props();
 
   /** What is open stays as it is, with what is not sent or saved yet. */
@@ -150,6 +152,16 @@
         onclick={onannounce}
       >
         <Icon name="announce" />
+      </button>
+    {/if}
+    {#if onprefer}
+      <button
+        class="icon"
+        aria-label="Preferred models"
+        title="Preferred models"
+        onclick={onprefer}
+      >
+        <Icon name="models" />
       </button>
     {/if}
     <button

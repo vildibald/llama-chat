@@ -10,6 +10,9 @@ process.env["E2E_DB"] ??= join(
   "test.sqlite",
 );
 
+/** What admins change is there for all users, so nothing else may run at the same time. */
+const FOR_ALL = ["announcements.spec.ts", "preferred.spec.ts"];
+
 export default defineConfig({
   testDir: "e2e",
   // Each test has its own user, so they do not disturb each other.
@@ -24,11 +27,10 @@ export default defineConfig({
     permissions: ["clipboard-read", "clipboard-write"],
   },
   projects: [
-    { name: "chat", testIgnore: "announcements.spec.ts" },
-    // All users see announcements, so nothing else may run at the same time.
+    { name: "chat", testIgnore: FOR_ALL },
     {
-      name: "announcements",
-      testMatch: "announcements.spec.ts",
+      name: "for-all",
+      testMatch: FOR_ALL,
       dependencies: ["chat"],
     },
   ],

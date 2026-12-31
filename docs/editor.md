@@ -51,7 +51,7 @@ They move along when the picture is cropped, and grow or shrink with it. Some ch
 
 ## Models
 
-The tool is there if the user has a model with `edit_image`, see [media.md](media.md#api).
+The tool is there if the user has a model with `edit_image`, see [media.md](media.md#api). It begins with the [preferred one](media.md#preferred-models).
 
 1. Mark what may change. **Take away from the mark** corrects it. Without a mark, the whole picture changes.
 2. Choose a model, describe the change and press **Go**. It can be cancelled, also in the engine.

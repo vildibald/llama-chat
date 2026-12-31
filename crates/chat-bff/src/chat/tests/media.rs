@@ -6,8 +6,11 @@ use reqwest::multipart::{Form, Part};
 
 use super::*;
 use crate::{
-    db::Models,
-    media::{jobs, tools},
+    db::{Models, Preferred},
+    media::{
+        jobs,
+        tools::{self, Choices},
+    },
     testing::Made,
 };
 
@@ -591,6 +594,20 @@ async fn the_built_in_tools_depend_on_the_models() {
     let abilities: Value = setup.get("ana", "/api/models").await.json().await.unwrap();
     assert_eq!(abilities["data"][0]["can"], json!(["chat", "see"]));
     assert_eq!(abilities["data"][3]["can"], json!(["edit_image"]));
+    assert_eq!(abilities["data"][3]["preferred"], json!([]));
+    // The upscaler makes no new pictures.
+    let models = Preferred {
+        make_image: "upscaler".into(),
+        edit_image: "upscaler".into(),
+        make_video: "gone".into(),
+    };
+    let db = &setup.app.app.db;
+    db.set_preferred_models(&models).await.unwrap();
+    let list = setup.get("ana", "/api/models").await.text().await.unwrap();
+    assert!(!list.contains("gone"), "{list}");
+    let list: Value = serde_json::from_str(&list).unwrap();
+    assert_eq!(list["data"][3]["preferred"], json!(["edit_image"]));
+    assert_eq!(list["data"][2]["preferred"], json!([]));
 
     setup.llama_lb.lock().models = Some(json!({"data": [{"id": "m"}]}));
     let list: Value = setup.get("ana", "/api/tools").await.json().await.unwrap();
@@ -668,6 +685,98 @@ async fn the_user_chooses_the_model_for_pictures() {
     }
 }
 
+#[tokio::test]
+async fn the_admin_prefers_a_model_for_pictures() {
+    for format in FORMATS {
+        let setup = setup(format).await;
+        let edit = |model: Option<&str>| {
+            let mut input = json!({"pictures": [1], "prompt": "Blue"});
+            if let Some(model) = model {
+                input["model"] = model.into();
+            }
+            called(format, &[("media__edit_image", &input.to_string())])
+        };
+        // Answers with one call. Returns what was offered, and the model that did the work.
+        let work = async |call: String| {
+            let asked = setup.llama_lb.lock().asked.len();
+            setup.reply(call);
+            setup.reply(said(format, "Here."));
+            if asked == 0 {
+                setup.upload_ok(json!({"text": "Go"}), &[PNG]).await;
+            } else {
+                setup.say("Go").await;
+            }
+            let tools = setup.llama_lb.lock().asked[asked].body["tools"].to_string();
+            (tools, setup.made().pop().unwrap().fields["model"].clone())
+        };
+        let prefer = async |make: &str, edit: &str| {
+            let models = Preferred {
+                make_image: make.into(),
+                edit_image: edit.into(),
+                make_video: String::new(),
+            };
+            let db = &setup.app.app.db;
+            db.set_preferred_models(&models).await.unwrap();
+        };
+        let choose = async |name: &str| {
+            let change = Change {
+                image_model: Some(name),
+                ..Change::default()
+            };
+            setup.change(change).await;
+        };
+
+        prefer("", "upscaler").await;
+        let (tools, model) = work(edit(None)).await;
+        assert_eq!(model, "upscaler");
+        let first = r#""enum":["upscaler","painter"]"#;
+        assert!(tools.contains(first), "{tools}");
+        assert!(tools.contains("Usually this is upscaler"), "{tools}");
+        // The chat model can take another one.
+        assert_eq!(work(edit(Some("painter"))).await.1, "painter");
+
+        // So can the user.
+        choose("painter").await;
+        let (tools, model) = work(edit(None)).await;
+        assert_eq!(model, "painter");
+        assert!(tools.contains("has now chosen painter"), "{tools}");
+        assert!(!tools.contains("Usually"), "{tools}");
+
+        // One that is gone, and one for other work, do not count.
+        choose("").await;
+        for (make, edit_with) in [("", "gone"), ("upscaler", "")] {
+            prefer(make, edit_with).await;
+            let (tools, _) = work(edit(Some("painter"))).await;
+            assert!(!tools.contains("Usually"), "{tools}");
+        }
+    }
+}
+
+#[test]
+fn the_preferred_one_does_what_the_choice_of_the_user_cannot() {
+    let model = |id: &str, can: Value| json!({"id": id, "output_modalities": ["image"], "capabilities": can});
+    let models = json!({"data": [
+        model("painter", json!({"image_generation": true, "image_edit": true})),
+        model("sketcher", json!({"image_generation": true, "image_edit": true})),
+        model("upscaler", json!({"image_edit": true})),
+    ]});
+    let preferred = Preferred {
+        make_image: "sketcher".into(),
+        edit_image: "sketcher".into(),
+        ..Preferred::default()
+    };
+    let choices = Choices {
+        user: Models {
+            image: "upscaler",
+            ..Models::default()
+        },
+        preferred: Some(&preferred),
+    };
+    let server = tools::server(&models, choices).unwrap();
+    let first = |at: usize| server.tools[at].parameters["properties"]["model"]["enum"][0].clone();
+    assert_eq!([first(0), first(1)], ["sketcher", "upscaler"]);
+}
+
 #[test]
 fn a_choice_counts_only_for_its_kind() {
     let model = |id: &str, can: Value| {
@@ -690,7 +799,11 @@ fn a_choice_counts_only_for_its_kind() {
             image,
             video,
         };
-        let server = tools::server(&models, chosen).unwrap();
+        let choices = Choices {
+            user: chosen,
+            preferred: None,
+        };
+        let server = tools::server(&models, choices).unwrap();
         let names = |name: &str| {
             let tool = server.tools.iter().find(|tool| tool.title == name);
             tool.unwrap().parameters["properties"]["model"]["enum"].clone()

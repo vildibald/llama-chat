@@ -1,6 +1,6 @@
 import * as api from "../api";
 import type { Chats } from "../chats.svelte";
-import type { Ability } from "../models";
+import { editorModels, type Ability } from "../models";
 import { cutAround, sizeForModel, soften, toMask } from "./area";
 import { encode } from "./encode";
 import type { Drawing } from "./drawing.svelte";
@@ -22,10 +22,7 @@ export interface Result {
 }
 
 type Purpose = "edit" | "make";
-const NEEDED: Record<Purpose, Ability> = {
-  edit: "edit_image",
-  make: "make_image",
-};
+const NEEDED = { edit: "edit_image", make: "make_image" } as const;
 
 /** The work of models on pictures of the editor. */
 export class Change {
@@ -52,13 +49,7 @@ export class Change {
   }
 
   models(purpose: Purpose): string[] {
-    const able = this.#chats.models.filter(({ can }) =>
-      can.includes(NEEDED[purpose]),
-    );
-    // Upscalers are seldom what is meant.
-    return able
-      .sort((a, b) => Number(isUpscaler(a.can)) - Number(isUpscaler(b.can)))
-      .map(({ id }) => id);
+    return editorModels(this.#chats.models, NEEDED[purpose]);
   }
 
   /** The chosen model. Empty if there is none. */

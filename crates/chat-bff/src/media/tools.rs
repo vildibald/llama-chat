@@ -10,7 +10,7 @@ use super::{
 };
 use crate::{
     config::Secret,
-    db::{FileInfo, Models, User},
+    db::{FileInfo, Models, Preferred, User},
     llama_lb::AskError,
     state::App,
     tools::{File, Output, Server, Tool},
@@ -62,6 +62,29 @@ pub const STORAGE_FULL: &str = "The storage of the user is full, so no file was 
                                 again. Tell the user to delete old conversations that have pictures, \
                                 videos or files.";
 
+/// The models that the tools should use. The chat model can still take others.
+#[derive(Clone, Copy, Default)]
+pub struct Choices<'a> {
+    /// Those that the user has chosen for the conversation.
+    pub user: Models<'a>,
+    /// Those of the admins, for whatever the user has not chosen.
+    pub preferred: Option<&'a Preferred>,
+}
+
+/// Who has chosen a model.
+enum Chosen<'a> {
+    ByUser(&'a str),
+    ByAdmin(&'a str),
+}
+
+impl<'a> Chosen<'a> {
+    const fn name(&self) -> &'a str {
+        match self {
+            Self::ByUser(name) | Self::ByAdmin(name) => name,
+        }
+    }
+}
+
 /// What a call needs to know.
 pub struct Context<'a> {
     pub app: &'a Arc<App>,
@@ -70,8 +93,7 @@ pub struct Context<'a> {
     pub conversation: &'a str,
     /// The list of llama-lb.
     pub models: &'a Value,
-    /// Those that the user has chosen. The chat model can still take others.
-    pub chosen: Models<'a>,
+    pub choices: Choices<'a>,
     /// Those of the conversation. The model names them by their position, from 1.
     pub pictures: &'a [FileInfo],
 }
@@ -93,30 +115,42 @@ fn able(models: &Value, ability: Ability) -> Vec<&str> {
     able.into_iter().map(|(_, name)| name).collect()
 }
 
-/// The model that the user has chosen for this, if it can do it. An upscaler, for example, makes no
-/// new pictures.
-fn chosen<'a>(models: &Value, chosen: Models<'a>, ability: Ability) -> Option<&'a str> {
-    let name = match ability {
-        Ability::MakeImage | Ability::EditImage => chosen.image,
-        Ability::MakeVideo => chosen.video,
+/// The model that the user has chosen for this, or else the preferred one. It counts only if it can
+/// do it: an upscaler, for example, makes no new pictures.
+fn chosen<'a>(models: &Value, choices: Choices<'a>, ability: Ability) -> Option<Chosen<'a>> {
+    let by_user = match ability {
+        Ability::MakeImage | Ability::EditImage => choices.user.image,
+        Ability::MakeVideo => choices.user.video,
         _ => return None,
     };
-    able(models, ability).contains(&name).then_some(name)
+    let by_admin = choices.preferred.and_then(|models| models.of(ability));
+    let able = able(models, ability);
+    if able.contains(&by_user) {
+        return Some(Chosen::ByUser(by_user));
+    }
+    by_admin
+        .filter(|name| able.contains(name))
+        .map(Chosen::ByAdmin)
 }
 
 /// The argument for the model, if there are several.
-fn choice(models: &Value, user: Models<'_>, ability: Ability) -> Option<Value> {
+fn choice(models: &Value, choices: Choices<'_>, ability: Ability) -> Option<Value> {
     let mut able = able(models, ability);
     if able.len() < 2 {
         return None;
     }
-    let about = chosen(models, user, ability).map_or_else(
+    let about = chosen(models, choices, ability).map_or_else(
         || "Which model does the work".to_owned(),
-        |chosen| {
+        |by| {
+            let chosen = by.name();
             // The first one is what models tend to take.
             able.sort_by_key(|&name| name != chosen);
+            let reason = match by {
+                Chosen::ByUser(_) => format!("The user has now chosen {chosen}"),
+                Chosen::ByAdmin(_) => format!("Usually this is {chosen}"),
+            };
             format!(
-                "Which model does the work. The user has now chosen {chosen}, so take it, also if \
+                "Which model does the work. {reason}, so take it, also if \
                  you took another one before. Take another one only if the user asks for it, or if \
                  its name says that it is made for this work and {chosen} is not, such as an \
                  upscaler when the user wants to upscale a picture"
@@ -127,12 +161,12 @@ fn choice(models: &Value, user: Models<'_>, ability: Ability) -> Option<Value> {
 }
 
 /// The tools for which the user has a model. All arguments are required, see docs/tools.md.
-pub fn server(models: &Value, user: Models<'_>) -> Option<Server> {
+pub fn server(models: &Value, choices: Choices<'_>) -> Option<Server> {
     let tool = |name: &str, title: &str, ability, description: &str, mut fields: Value| {
         if able(models, ability).is_empty() {
             return None;
         }
-        if let Some(choice) = choice(models, user, ability) {
+        if let Some(choice) = choice(models, choices, ability) {
             fields["model"] = choice;
         }
         let required: Vec<_> = fields.as_object()?.keys().cloned().collect();
@@ -364,8 +398,8 @@ impl Context<'_> {
 
     fn choose(&self, name: Option<String>, ability: Ability) -> Result<String, String> {
         let able = able(self.models, ability);
-        let chosen = chosen(self.models, self.chosen, ability);
-        match name.or_else(|| chosen.map(str::to_owned)) {
+        let chosen = chosen(self.models, self.choices, ability);
+        match name.or_else(|| chosen.map(|by| by.name().to_owned())) {
             Some(name) if able.contains(&name.as_str()) => Ok(name),
             None if able.len() == 1 => Ok(able[0].to_owned()),
             _ => Err(format!("Set model to one of these: {}.", able.join(", "))),

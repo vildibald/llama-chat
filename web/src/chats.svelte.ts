@@ -567,6 +567,15 @@ export class Chats {
     }
   }
 
+  /** An admin has changed which ones are preferred. */
+  async loadModels(): Promise<void> {
+    try {
+      this.models = await api.getModels();
+    } catch (error) {
+      this.#report(error);
+    }
+  }
+
   /** Servers come and go. */
   async loadTools(): Promise<void> {
     try {

@@ -22,6 +22,7 @@ mod media;
 mod models;
 mod oidc;
 mod pictures;
+mod preferred;
 pub mod server;
 mod skills;
 mod sse;

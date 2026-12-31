@@ -20,6 +20,9 @@
     info: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 11v5M12 8v.01",
     warning: "M12 4L2.5 20h19zM12 10v4M12 17v.01",
     announce: "M4 10v4h3l9 5V5l-9 5zM19.5 9.5a4 4 0 0 1 0 5",
+    // Sliders.
+    models:
+      "M4 8h8M17 8h3M4 16h3M12 16h8M12 8a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0zM7 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0z",
     expand: "M7 10l5 5 5-5",
     close: "M6 6l12 12M18 6L6 18",
     // Of the editor.

@@ -14,8 +14,8 @@ use tokio::{
 };
 
 use crate::{
-    announcements, auth, chat, computers, conversations, files, media, models, pictures, skills,
-    state::App, tools, web,
+    announcements, auth, chat, computers, conversations, files, media, models, pictures, preferred,
+    skills, state::App, tools, web,
 };
 
 /// All routes.
@@ -32,6 +32,7 @@ pub(crate) fn app(app: Arc<App>) -> Router {
         .merge(media::jobs::routes(&app))
         .merge(pictures::routes(&app))
         .merge(announcements::routes(&app))
+        .merge(preferred::routes(&app))
         .with_state(app)
         .route("/healthz", get(|| async { "ok" }))
         .merge(web::routes())

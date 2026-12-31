@@ -132,10 +132,11 @@ async function answer(
     call("media__make_video", { prompt, pictures: [], seconds: 5 });
     return;
   }
-  // "change a" and "change slow" work on the first picture.
+  // "change a" and "change slow" work on the first picture, "change usual" without naming a model.
   if (text.startsWith("change ")) {
     const prompt = text.startsWith("change slow") ? "slow" : "A dog";
-    call("media__edit_image", { model: "painter", pictures: [1], prompt });
+    const model = text.startsWith("change usual") ? undefined : "painter";
+    call("media__edit_image", { model, pictures: [1], prompt });
     return;
   }
   let words: string[];
