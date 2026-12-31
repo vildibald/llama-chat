@@ -19,6 +19,8 @@
     picture: "M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15 9.5v.01",
     info: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 11v5M12 8v.01",
     warning: "M12 4L2.5 20h19zM12 10v4M12 17v.01",
+    // A notebook.
+    memory: "M6 3h13v18H6zM3.5 7.5H8M3.5 12H8M3.5 16.5H8M11.5 8H16M11.5 12H16",
     announce: "M4 10v4h3l9 5V5l-9 5zM19.5 9.5a4 4 0 0 1 0 5",
     // Sliders.
     models:

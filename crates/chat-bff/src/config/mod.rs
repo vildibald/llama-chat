@@ -14,7 +14,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 use url::{Host, Url};
 
-use crate::{documents, media, skills};
+use crate::{documents, media, memory, skills};
 
 pub use secret::Secret;
 pub use yaml::load;
@@ -42,6 +42,8 @@ pub struct Config {
     pub computers: Computers,
     #[serde(default)]
     pub skills: Skills,
+    #[serde(default)]
+    pub memory: Memory,
     #[serde(default)]
     pub limits: Limits,
 }
@@ -181,6 +183,19 @@ impl Default for Skills {
     }
 }
 
+/// Notes about users, and the search in their earlier conversations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Memory {
+    pub enabled: bool,
+}
+
+impl Default for Memory {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Limits {
@@ -212,7 +227,14 @@ impl McpServer {
                 "{field}: a name has 1 to {MAX_MCP_NAME} characters: a-z, 0-9 and -"
             ));
         }
-        if [media::SERVER, skills::SERVER, documents::SERVER].contains(&name) {
+        if [
+            media::SERVER,
+            skills::SERVER,
+            documents::SERVER,
+            memory::SERVER,
+        ]
+        .contains(&name)
+        {
             out.push(format!(
                 "{field}: this name belongs to the built-in tools, choose another"
             ));

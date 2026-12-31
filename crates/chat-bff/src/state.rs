@@ -27,6 +27,8 @@ pub struct App {
     /// The tools that only one user has.
     pub computers: Computers,
     pub skills: Skills,
+    /// Whether models may note something about users and find earlier conversations.
+    pub memory: bool,
     /// The conversations that are getting an answer.
     pub answering: StdMutex<HashSet<String>>,
     /// The running answers, which go on after the browser has left to save what they have, and the
@@ -54,6 +56,7 @@ impl App {
             tools: Box::new(McpTools::start(&config.mcp_servers, &stop)?),
             computers: Computers::new(config),
             skills: Skills::load(&config.skills)?,
+            memory: config.memory.enabled,
             answering: StdMutex::default(),
             answers: TaskTracker::new(),
             stop,

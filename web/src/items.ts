@@ -197,6 +197,15 @@ export function toolWork(part: Part): string {
   return texts[part.name] ?? "";
 }
 
+/** The note about the user that a call has saved. Empty for all else. */
+export function noted(part: ToolPart): string {
+  if (part.name !== "memory__save" || part.output === null || part.failed) {
+    return "";
+  }
+  const { text } = JSON.parse(part.arguments) as { text?: unknown };
+  return typeof text === "string" ? text : "";
+}
+
 /** Adds what an event brings to the answer. */
 export function addEvent(parts: Part[], event: AnswerEvent): void {
   if (event.name === "text" || event.name === "reasoning") {

@@ -11,9 +11,11 @@
     chats: Chats;
     studio: Studio;
     onmenu: () => void;
+    /** Opens the notes. */
+    onmemory?: (() => void) | undefined;
   }
 
-  let { chats, studio, onmenu }: Props = $props();
+  let { chats, studio, onmenu, onmemory }: Props = $props();
   const chat = $derived(chats.open);
   const last = $derived(chat.entries.at(-1));
 
@@ -123,6 +125,7 @@
           answering={chat.answering && entry === last}
           work={pictureWork(chat.entries[index - 1])}
           {actions}
+          {onmemory}
           ondecide={(question, decision) => chat.decide(question, decision)}
           onagain={entry === last && !chat.answering && !chat.problem
             ? () => chat.again()

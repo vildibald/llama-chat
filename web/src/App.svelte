@@ -3,6 +3,7 @@
   import Announcements from "./Announcements.svelte";
   import Conversation from "./Conversation.svelte";
   import Login from "./Login.svelte";
+  import Memory from "./Memory.svelte";
   import PreferredModels from "./PreferredModels.svelte";
   import Sidebar from "./Sidebar.svelte";
   import { Board } from "./announcements.svelte";
@@ -19,6 +20,9 @@
   let announcing = $state(false);
   /** Whether an admin sets the preferred models. */
   let preferring = $state(false);
+  let hasMemory = $state(false);
+  /** Whether the user looks at the notes. */
+  let remembering = $state(false);
   let chats = $state.raw<Chats | null>(null);
   let studio = $state.raw<Studio | null>(null);
   let message = $state(takeLoginError());
@@ -43,6 +47,7 @@
     menu = false;
     announcing = false;
     preferring = false;
+    remembering = false;
     message = text;
   }
 
@@ -54,6 +59,7 @@
         const all = new Chats((error) => end(explain(error)));
         username = user.username;
         isAdmin = user.admin;
+        hasMemory = user.memory;
         board = new Board();
         chats = all;
         studio = new Studio(all);
@@ -124,16 +130,25 @@
         {username}
         bind:open={menu}
         onlogout={leave}
+        onmemory={hasMemory ? () => (remembering = true) : undefined}
         onannounce={isAdmin ? () => (announcing = true) : undefined}
         onprefer={isAdmin ? () => (preferring = true) : undefined}
       />
       {#if route.isEditor}
         <Editor {studio} onmenu={() => (menu = true)} />
       {:else}
-        <Conversation {chats} {studio} onmenu={() => (menu = true)} />
+        <Conversation
+          {chats}
+          {studio}
+          onmenu={() => (menu = true)}
+          onmemory={hasMemory ? () => (remembering = true) : undefined}
+        />
       {/if}
     </div>
   </div>
+  {#if remembering}
+    <Memory {chats} onclose={() => (remembering = false)} />
+  {/if}
   {#if announcing}
     <AnnouncementEditor
       onchange={() => board.refresh()}

@@ -1,6 +1,7 @@
 mod computers;
 mod documents;
 mod media;
+mod memory;
 mod names;
 mod skills;
 
@@ -110,6 +111,8 @@ impl Setup {
         llama_lb.lock().models = Some(json!({"data": [{"id": "other"}, {"id": "m", "api": api}]}));
         let mut app = testing::app(|config| {
             config.llama_lb.url.clone_from(&llama_lb.url);
+            // Its tools would be in every request. It has tests of its own.
+            config.memory.enabled = false;
             edit(config);
         })
         .await;

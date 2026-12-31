@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     auth::Failure,
     db::FileInfo,
-    tools::{File, Output, Server, Tool, Tools},
+    tools::{File, Output, Server, Tool, Tools, number},
 };
 
 /// How many documents a message can have.
@@ -164,7 +164,8 @@ pub fn explain(files: &[FileInfo], all: &[FileInfo], texts: &Texts) -> Vec<Strin
     documents.collect()
 }
 
-fn part(text: &str, start: usize, count: usize) -> &str {
+/// Some characters of a text.
+pub fn part(text: &str, start: usize, count: usize) -> &str {
     let place =
         |text: &str, at: usize| text.char_indices().nth(at).map_or(text.len(), |(at, _)| at);
     let rest = &text[place(text, start)..];
@@ -213,13 +214,7 @@ pub fn is_cut<'a>(mut messages: impl Iterator<Item = &'a [FileInfo]>) -> bool {
 
 /// Runs the tool.
 pub fn call(arguments: &Map<String, Value>, all: &[FileInfo], texts: &Texts) -> Output {
-    // Small models also write numbers as text.
-    let number = |field: &str| {
-        let value = arguments.get(field)?;
-        let text = value.as_str().and_then(|text| text.trim().parse().ok());
-        text.or_else(|| value.as_u64())
-            .and_then(|number| usize::try_from(number).ok())
-    };
+    let number = |field: &str| number(arguments, field);
     let found = number("file").and_then(|number| all.get(number.checked_sub(1)?));
     let Some((file, text)) = found.and_then(|file| Some((file, texts.get(&file.id)?))) else {
         return Output::error(format!(

@@ -4,6 +4,7 @@
   import type { Decision } from "./api";
   import type { Question } from "./events";
   import {
+    noted,
     readArguments,
     toolWork,
     type PictureActions,
@@ -15,9 +16,11 @@
     actions: PictureActions;
     /** Answers the question of the tool. False if that did not work. */
     ondecide: (question: string, decision: Decision) => Promise<boolean>;
+    /** Opens the notes. */
+    onmemory?: (() => void) | undefined;
   }
 
-  let { part, actions, ondecide }: Props = $props();
+  let { part, actions, ondecide, onmemory }: Props = $props();
   /** The question that has its answer already. */
   let decided = $state("");
 
@@ -38,6 +41,7 @@
           : "done",
   );
   const work = $derived(toolWork(part));
+  const note = $derived(noted(part));
   const input = $derived(pretty(part.arguments));
   const output = $derived(pretty(part.output ?? ""));
 
@@ -120,6 +124,12 @@
     <pre>{output}</pre>
   {/if}
 </details>
+{#if note}
+  <p class="note">
+    Noted: {note}
+    {#if onmemory}<button onclick={onmemory}>All notes</button>{/if}
+  </p>
+{/if}
 {#if work}
   <p role="status"><Spinner /> {work}</p>
 {/if}
@@ -194,6 +204,17 @@
   p {
     margin: 0;
     color: var(--ink-2);
+  }
+
+  .note {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  .note button {
+    margin-left: 0.25rem;
+    padding: 0.1rem 0.5rem;
+    font-size: 13px;
   }
 
   .model {

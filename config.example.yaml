@@ -37,6 +37,10 @@ computers:
   enabled: false
   timeout_secs: 300                # for connecting and for each call
 
+# Notes about users and the search in their conversations, see docs/memory.md.
+memory:
+  enabled: true
+
 # Servers whose tools the models may call without asking, see docs/tools.md.
 # mcp_servers:
 #   docs:                            # the name, a-z, 0-9 and -. This one: docs/documents.md

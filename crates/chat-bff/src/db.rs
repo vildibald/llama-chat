@@ -4,6 +4,7 @@ mod announcements;
 mod computers;
 mod conversations;
 mod files;
+mod memory;
 mod pictures;
 mod preferred;
 mod videos;
@@ -25,6 +26,7 @@ pub use announcements::{Announcement, Draft};
 pub use computers::{Computer, NotPaired};
 pub use conversations::{Change, Conversation, Cursor, Models};
 pub use files::{FileInfo, Upload};
+pub use memory::{Found, Note, Saved, Scope};
 pub use pictures::{Deleted, Picture, Version};
 pub use preferred::Preferred;
 pub use videos::{Unfinished, Video};
@@ -44,6 +46,8 @@ pub struct User {
     pub key_ciphertext: Option<Vec<u8>>,
     /// As of the last login.
     pub is_admin: bool,
+    /// Whether models may note something about them and find their earlier conversations.
+    pub memory: bool,
 }
 
 /// Unix milliseconds.
@@ -117,7 +121,7 @@ impl Db {
 
     pub(crate) async fn user(&self, id: i64) -> Result<User> {
         sqlx::query_as(
-            "SELECT id, username, key_id, key_ciphertext, is_admin FROM users WHERE id = ?",
+            "SELECT id, username, key_id, key_ciphertext, is_admin, memory FROM users WHERE id = ?",
         )
         .bind(id)
         .fetch_one(&self.pool)
@@ -166,7 +170,7 @@ impl Db {
     /// The user of a session that has not ended.
     pub(crate) async fn session_user(&self, id: &str) -> Result<Option<User>> {
         sqlx::query_as(
-            "SELECT users.id, username, key_id, key_ciphertext, is_admin
+            "SELECT users.id, username, key_id, key_ciphertext, is_admin, memory
              FROM sessions JOIN users ON users.id = user_id
              WHERE id_sha256 = ? AND expires_at > ?",
         )

@@ -2,7 +2,7 @@
 
 llama-chat keeps conversations in its own database, and not in llama-lb. They stay until the user deletes them. They do not depend on the API key, and the model can be changed in the middle of one.
 
-**Conversations are stored without encryption**, as llama-lb does with what it stores. Whoever can read the database file can read them. Through the API, users reach only their own. llama-chat has no admins who can read those of others.
+**Conversations are stored without encryption**, as llama-lb does with what it stores. Whoever can read the database file can read them. Through the API, users reach only their own. llama-chat has no admins who can read those of others. The models can search the [earlier conversations](memory.md) of the same user, unless that is switched off.
 
 For a backup, copy the database and keep `security.secret`. While the server runs, copy it with `sqlite3 llama-chat.sqlite ".backup copy.sqlite"`, because the newest data is in a second file next to it.
 

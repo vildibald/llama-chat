@@ -17,12 +17,13 @@ In every text value, `${VAR}` is replaced with an environment variable, which mu
 | `oidc.issuer` | none | Address of the provider for [single sign-on](login.md), the same as in llama-lb. Without `oidc`, users log in with their password of llama-lb |
 | `oidc.client_id`, `oidc.client_secret` | required | Of the client at the provider |
 | `oidc.name` | `Single sign-on` | Text of the login button |
-| `mcp_servers.<name>.url` | required | Address of an MCP server whose [tools](tools.md) the models may call. The name has up to 20 characters: `a-z`, `0-9` and `-`. `media`, `skills` and `files` are taken |
+| `mcp_servers.<name>.url` | required | Address of an MCP server whose [tools](tools.md) the models may call. The name has up to 20 characters: `a-z`, `0-9` and `-`. `media`, `skills`, `files` and `memory` are taken |
 | `mcp_servers.<name>.headers` | none | Sent with every request, such as `Authorization` |
 | `mcp_servers.<name>.timeout_secs` | `60` | For connecting and for each call |
 | `mcp_servers.<name>.enabled` | `true` | `false` leaves the server out |
 | `computers.enabled` | `false` | Lets users connect [apps on their own computers](computers.md) |
 | `computers.timeout_secs` | `300` | For connecting to a server there, and for each call |
+| `memory.enabled` | `true` | Lets models take [notes about users and search](memory.md) their earlier conversations |
 | `skills.path` | none | Folder with your own [skills](skills.md) |
 | `skills.built_in` | `true` | `false` removes the built-in skills for Office documents |
 
