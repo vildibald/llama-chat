@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 
-import { answers, expect, list, say, stop, test } from "./setup.ts";
+import { answers, expect, list, openModels, say, stop, test } from "./setup.ts";
 
 test("a conversation from login to logout", async ({ page, user }) => {
   const bodies: Promise<string>[] = [];
@@ -9,10 +9,8 @@ test("a conversation from login to logout", async ({ page, user }) => {
     urls.push(response.url());
     bodies.push(response.text().catch(() => ""));
   });
-  await expect(page.getByLabel("Model").getByRole("option")).toHaveText([
-    "alpha",
-    "beta",
-  ]);
+  const names = (await openModels(page)).chat.locator("label");
+  await expect(names).toHaveText(["alpha", "beta"]);
   await say(page, "Hello\nthere");
   await expect(answers(page)).toContainText("alpha read 1: Hello");
   await expect(page).toHaveURL(/\/c\/\w+$/);
@@ -24,7 +22,11 @@ test("a conversation from login to logout", async ({ page, user }) => {
   await page.reload();
   await expect(answers(page)).toContainText("alpha read 1: Hello");
   await expect(list(page).getByRole("link", { name: "Hello" })).toBeVisible();
-  await page.getByLabel("Model").selectOption("beta");
+  const models = page.getByRole("button", { name: "Models, " });
+  await expect(models).toHaveAccessibleName("Models, alpha");
+  await (await openModels(page)).chat.getByLabel("beta").check();
+  await page.keyboard.press("Escape");
+  await expect(names).toHaveCount(0);
   await say(page, "And now?");
   await expect(answers(page).last()).toContainText("beta read 3: And now?");
 
@@ -32,7 +34,7 @@ test("a conversation from login to logout", async ({ page, user }) => {
   await list(page).getByRole("link", { name: "New chat" }).click();
   await expect(page).toHaveURL("/");
   await expect(answers(page)).toHaveCount(0);
-  await expect(page.getByLabel("Model")).toHaveValue("beta");
+  await expect(models).toHaveAccessibleName("Models, beta");
   await page.goBack();
   await expect(answers(page)).toHaveCount(2);
 

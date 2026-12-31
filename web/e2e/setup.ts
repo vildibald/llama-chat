@@ -32,3 +32,17 @@ export async function say(page: Page, text: string): Promise<void> {
   await page.getByLabel("Message", { exact: true }).fill(text);
   await page.keyboard.press("Enter");
 }
+
+/** The list of models, with a section for each kind. */
+export async function openModels(page: Page) {
+  const button = page.getByRole("button", { name: "Models, " });
+  if ((await button.getAttribute("aria-expanded")) === "false") {
+    await button.click();
+  }
+  const kind = (name: string) => page.getByRole("group", { name });
+  return {
+    chat: kind("Chat model"),
+    image: kind("Image model"),
+    video: kind("Video model"),
+  };
+}

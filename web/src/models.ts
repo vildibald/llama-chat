@@ -11,6 +11,34 @@ export interface Model {
 export const chatModels = (models: Model[]): string[] =>
   models.filter(({ can }) => can.includes("chat")).map(({ id }) => id);
 
+export interface Choice {
+  id: string;
+  /** What it cannot do, if others can do more. */
+  note: string;
+}
+
+/** Those for the tools for pictures. */
+export const imageModels = (models: Model[]): Choice[] =>
+  models.flatMap(({ id, can }) => {
+    const makes = can.includes("make_image");
+    const edits = can.includes("edit_image");
+    if (!makes && !edits) {
+      return [];
+    }
+    const note = !edits
+      ? "only new pictures"
+      : !makes
+        ? "only changes pictures"
+        : "";
+    return [{ id, note }];
+  });
+
+/** Those for the tool for videos. */
+export const videoModels = (models: Model[]): Choice[] =>
+  models
+    .filter(({ can }) => can.includes("make_video"))
+    .map(({ id }) => ({ id, note: "" }));
+
 /** The one that finds names: the usual one, or another one if it cannot see but has to. */
 export function namer(
   models: Model[],

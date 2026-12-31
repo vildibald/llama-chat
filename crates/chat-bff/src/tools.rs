@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     auth::{self, Session},
-    db::User,
+    db::{Models, User},
     documents, keys, media,
     state::App,
 };
@@ -51,6 +51,8 @@ pub struct Output {
     pub files: Vec<File>,
     /// The ids of videos that are being made.
     pub videos: Vec<String>,
+    /// The model that made them, for the user.
+    pub model: Option<String>,
     pub is_error: bool,
 }
 
@@ -58,9 +60,8 @@ impl Output {
     pub fn error(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
-            files: Vec::new(),
-            videos: Vec::new(),
             is_error: true,
+            ..Self::default()
         }
     }
 }
@@ -118,7 +119,7 @@ pub async fn servers(app: &App, user: &User) -> Vec<Server> {
     if let Some(key) = keys::of(app, user)
         && let Ok(models) = app.llama_lb.models(&key).await
     {
-        servers.extend(media::tools::server(&models, &app.tool_models));
+        servers.extend(media::tools::server(&models, Models::default()));
     }
     servers.push(documents::server());
     servers

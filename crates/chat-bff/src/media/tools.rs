@@ -9,8 +9,8 @@ use super::{
     Ability, Kind, MAX_PICTURES, MAX_SECONDS, Order, SERVER, abilities, jobs, make_pictures,
 };
 use crate::{
-    config::{Secret, ToolModels},
-    db::{FileInfo, User},
+    config::Secret,
+    db::{FileInfo, Models, User},
     llama_lb::AskError,
     state::App,
     tools::{File, Output, Server, Tool},
@@ -70,29 +70,21 @@ pub struct Context<'a> {
     pub conversation: &'a str,
     /// The list of llama-lb.
     pub models: &'a Value,
+    /// Those that the user has chosen. The chat model can still take others.
+    pub chosen: Models<'a>,
     /// Those of the conversation. The model names them by their position, from 1.
     pub pictures: &'a [FileInfo],
 }
 
-/// The models with an ability that its tool may use. Those made for it come before those that make
-/// a video first.
-fn able<'a>(models: &'a Value, allowed: &ToolModels, ability: Ability) -> Vec<&'a str> {
-    let only = match ability {
-        Ability::MakeImage => &allowed.make_image,
-        Ability::EditImage => &allowed.edit_image,
-        Ability::MakeVideo => &allowed.make_video,
-        Ability::Chat | Ability::See | Ability::Mask => &None,
-    };
+/// The models with an ability. Those made for it come before those that make a video first.
+fn able(models: &Value, ability: Ability) -> Vec<&str> {
     let models = models["data"].as_array().into_iter().flatten();
     let mut able: Vec<_> = models
         .filter_map(|model| {
             let abilities = abilities(model);
             let makes_video = abilities.contains(&Ability::MakeVideo);
             let name = model["id"].as_str()?;
-            let is_allowed = only
-                .as_ref()
-                .is_none_or(|only| only.iter().any(|one| one == name));
-            (is_allowed && abilities.contains(&ability)).then_some((makes_video, name))
+            abilities.contains(&ability).then_some((makes_video, name))
         })
         .collect();
     if ability == Ability::MakeImage {
@@ -101,17 +93,47 @@ fn able<'a>(models: &'a Value, allowed: &ToolModels, ability: Ability) -> Vec<&'
     able.into_iter().map(|(_, name)| name).collect()
 }
 
+/// The model that the user has chosen for this, if it can do it. An upscaler, for example, makes no
+/// new pictures.
+fn chosen<'a>(models: &Value, chosen: Models<'a>, ability: Ability) -> Option<&'a str> {
+    let name = match ability {
+        Ability::MakeImage | Ability::EditImage => chosen.image,
+        Ability::MakeVideo => chosen.video,
+        _ => return None,
+    };
+    able(models, ability).contains(&name).then_some(name)
+}
+
+/// The argument for the model, if there are several.
+fn choice(models: &Value, user: Models<'_>, ability: Ability) -> Option<Value> {
+    let mut able = able(models, ability);
+    if able.len() < 2 {
+        return None;
+    }
+    let about = chosen(models, user, ability).map_or_else(
+        || "Which model does the work".to_owned(),
+        |chosen| {
+            // The first one is what models tend to take.
+            able.sort_by_key(|&name| name != chosen);
+            format!(
+                "Which model does the work. The user has now chosen {chosen}, so take it, also if \
+                 you took another one before. Take another one only if the user asks for it, or if \
+                 its name says that it is made for this work and {chosen} is not, such as an \
+                 upscaler when the user wants to upscale a picture"
+            )
+        },
+    );
+    Some(json!({"type": "string", "enum": able, "description": about}))
+}
+
 /// The tools for which the user has a model. All arguments are required, see docs/tools.md.
-pub fn server(models: &Value, allowed: &ToolModels) -> Option<Server> {
+pub fn server(models: &Value, user: Models<'_>) -> Option<Server> {
     let tool = |name: &str, title: &str, ability, description: &str, mut fields: Value| {
-        let able = able(models, allowed, ability);
-        if able.is_empty() {
+        if able(models, ability).is_empty() {
             return None;
         }
-        if able.len() > 1 {
-            fields["model"] = json!({
-                "type": "string", "enum": able, "description": "Which model does the work",
-            });
+        if let Some(choice) = choice(models, user, ability) {
+            fields["model"] = choice;
         }
         let required: Vec<_> = fields.as_object()?.keys().cloned().collect();
         Some(Tool {
@@ -304,6 +326,7 @@ impl Context<'_> {
                 "{done} The user already sees the result, so do not link to it. You cannot see it."
             ),
             files,
+            model: Some(order.model.clone()),
             ..Output::default()
         })
     }
@@ -313,13 +336,14 @@ impl Context<'_> {
         if input.pictures.len() > 1 {
             return Err("A video can begin with one picture only.".to_owned());
         }
+        let model = self.choose(input.model, Ability::MakeVideo)?;
         let start = jobs::Start {
             user: self.user.clone(),
             key: self.key.clone(),
             conversation: self.conversation.to_owned(),
             order: Order {
                 kind: Kind::Video,
-                model: self.choose(input.model, Ability::MakeVideo)?,
+                model: model.clone(),
                 size: size_of(VIDEO, &input.format)?,
                 n: None,
                 seconds: input.seconds.map(|seconds| seconds.clamp(1, MAX_SECONDS)),
@@ -333,13 +357,15 @@ impl Context<'_> {
                    and the video when it is done. Do not start it again."
                 .to_owned(),
             videos: vec![id],
+            model: Some(model),
             ..Output::default()
         })
     }
 
     fn choose(&self, name: Option<String>, ability: Ability) -> Result<String, String> {
-        let able = able(self.models, &self.app.tool_models, ability);
-        match name {
+        let able = able(self.models, ability);
+        let chosen = chosen(self.models, self.chosen, ability);
+        match name.or_else(|| chosen.map(str::to_owned)) {
             Some(name) if able.contains(&name.as_str()) => Ok(name),
             None if able.len() == 1 => Ok(able[0].to_owned()),
             _ => Err(format!("Set model to one of these: {}.", able.join(", "))),

@@ -18,7 +18,13 @@
       void chat.switchTool(name, event.currentTarget.checked);
 </script>
 
-<Menu name="Tools" icon="tools" {count} onopen={() => void chats.loadTools()}>
+<Menu
+  name="Tools"
+  icon="tools"
+  text={String(count)}
+  label="{count} on"
+  onopen={() => void chats.loadTools()}
+>
   {#each chats.servers as server (server.name)}
     <label class="server">
       <input

@@ -6,14 +6,26 @@
   interface Props {
     /** The name of the menu. */
     name: string;
-    icon: IconName;
-    /** How many entries are on. */
-    count: number;
-    onopen: () => void;
+    /** Without one, the button looks like a select box. */
+    icon?: IconName;
+    /** What the button shows: how many entries are on, or what is chosen. */
+    text: string;
+    /** The same for screen readers. */
+    label: string;
+    disabled?: boolean;
+    onopen?: () => void;
     children: Snippet;
   }
 
-  let { name, icon, count, onopen, children }: Props = $props();
+  let {
+    name,
+    icon,
+    text,
+    label,
+    disabled = false,
+    onopen,
+    children,
+  }: Props = $props();
 
   let isOpen = $state(false);
   let root = $state<HTMLElement>();
@@ -21,7 +33,7 @@
   function toggle(): void {
     isOpen = !isOpen;
     if (isOpen) {
-      onopen();
+      onopen?.();
     }
   }
 
@@ -45,17 +57,24 @@
 
 <svelte:window onpointerdown={closeOutside} onfocusin={closeOutside} />
 
-<div bind:this={root} onkeydown={press} role="presentation">
+<div
+  bind:this={root}
+  class={{ long: !icon }}
+  onkeydown={press}
+  role="presentation"
+>
   <button
     type="button"
     class="icon open"
-    aria-label="{name}, {count} on"
+    aria-label="{name}, {label}"
     title={name}
     aria-expanded={isOpen}
+    {disabled}
     onclick={toggle}
   >
-    <Icon name={icon} />
-    {count}
+    {#if icon}<Icon name={icon} />{/if}
+    <span>{text}</span>
+    {#if !icon}<Icon name="expand" />{/if}
   </button>
   {#if isOpen}
     <div class="list" role="group" aria-label={name}>
@@ -65,11 +84,27 @@
 </div>
 
 <style>
+  /* Its text can be long, and gets what the other buttons leave. */
+  .long {
+    min-width: 0;
+  }
+
+  .open span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .open {
     display: flex;
     align-items: center;
     gap: 0.25rem;
+    max-width: 100%;
     font-size: 13px;
+  }
+
+  .open :global(svg) {
+    flex: none;
   }
 
   .list {

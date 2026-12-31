@@ -5,7 +5,11 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use reqwest::multipart::{Form, Part};
 
 use super::*;
-use crate::{config::ToolModels, media::jobs, testing::Made};
+use crate::{
+    db::Models,
+    media::{jobs, tools},
+    testing::Made,
+};
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\nmine";
 const MADE: &[u8] = b"\x89PNG\r\n\x1a\nmade";
@@ -346,7 +350,7 @@ async fn wrong_messages_change_nothing() {
     assert_eq!(setup.file("ben", &id).await.status(), 404);
     let db = &setup.app.app.db;
     let other = db
-        .add_conversation(setup.user, "", "m", &[], &[])
+        .add_conversation(setup.user, "", "m".into(), &[], &[])
         .await
         .unwrap();
     let url = format!("{}/api/conversations/{}/messages", setup.url, other.id);
@@ -595,48 +599,112 @@ async fn the_built_in_tools_depend_on_the_models() {
 }
 
 #[tokio::test]
-async fn the_config_limits_the_models_of_the_tools() {
+async fn the_user_chooses_the_model_for_pictures() {
     for format in FORMATS {
-        let setup = setup_with(format, |config| {
-            config.media.tool_models = ToolModels {
-                make_image: None,
-                edit_image: Some(vec!["upscaler".to_owned()]),
-                make_video: Some(Vec::new()),
+        let setup = setup(format).await;
+        let choose = async |name: &str| {
+            let change = Change {
+                image_model: Some(name),
+                ..Change::default()
             };
-        })
-        .await;
-        let list: Value = setup.get("ana", "/api/tools").await.json().await.unwrap();
-        let tools = list["servers"][0]["tools"].as_array().unwrap();
-        let titles: Vec<_> = tools.iter().map(|tool| &tool["title"]).collect();
-        assert_eq!(titles, ["make_image", "edit_image"]);
+            setup.change(change).await;
+        };
+        let offered = |at: usize| setup.llama_lb.lock().asked[at].body["tools"].to_string();
+        let edit = |model: Value| {
+            let mut input = json!({"pictures": [1], "prompt": "Blue"});
+            if !model.is_null() {
+                input["model"] = model;
+            }
+            called(format, &[("media__edit_image", &input.to_string())])
+        };
 
-        // The chat model cannot use a model that is not named for the tool.
-        let edit = r#"{"pictures": [1], "prompt": "Blue", "format": "same", "count": 1, "model": "painter"}"#;
-        setup.reply(called(format, &[("media__edit_image", edit)]));
-        setup.reply(said(format, "Sorry."));
-        setup
-            .upload_ok(json!({"text": "Make it blue"}), &[PNG])
-            .await;
-        let asked = setup.asked(1).to_string();
+        choose("upscaler").await;
+        setup.reply(edit(Value::Null));
+        setup.reply(said(format, "Here."));
+        setup.upload_ok(json!({"text": "Go"}), &[PNG]).await;
+        assert_eq!(setup.made().pop().unwrap().fields["model"], "upscaler");
+        let tools = offered(0);
         assert!(
-            asked.contains("Set model to one of these: upscaler."),
-            "{asked}"
+            tools.contains(r#""enum":["upscaler","painter"]"#),
+            "{tools}"
         );
-        assert_eq!(setup.made().len(), 0);
+        assert!(tools.contains("has now chosen upscaler"), "{tools}");
 
-        // The user still can.
-        let order = json!({"kind": "image", "model": "painter"});
-        let message = json!({"text": "Blue", "media": order});
-        setup.upload_ok(message, &[PNG]).await;
-        let made = setup.made().pop().unwrap();
-        assert_eq!(made.path, "/v1/images/edits");
-        assert_eq!(made.fields["model"], "painter");
-        let models: Value = setup.get("ana", "/api/models").await.json().await.unwrap();
-        assert_eq!(
-            models["data"][2]["can"],
-            json!(["make_image", "edit_image"])
-        );
+        // The chat model can take another one, and the user gets to know it.
+        setup.reply(edit(json!("painter")));
+        setup.reply(said(format, "Here."));
+        let events = setup.say("Go").await;
+        assert_eq!(setup.made().pop().unwrap().fields["model"], "painter");
+        let result = events.iter().find(|(name, _)| name == "tool_result");
+        assert_eq!(result.unwrap().1["model"], "painter");
+        let items = setup.items().await;
+        let mut stored = items
+            .iter()
+            .filter_map(|item| item[EXTRA]["model"].as_str());
+        assert!(stored.by_ref().eq(["upscaler", "painter"]));
+
+        // Another one does what it cannot.
+        let make = json!({"prompt": "A cat", "format": "square", "count": 1}).to_string();
+        setup.reply(called(format, &[("media__make_image", &make)]));
+        setup.reply(said(format, "Here."));
+        setup.say("Go").await;
+        assert_eq!(setup.made().pop().unwrap().fields["model"], "painter");
+
+        // Without a choice, or if it is gone, the chat model chooses.
+        for (name, wanted) in [("gone", "painter"), ("", "upscaler")] {
+            choose(name).await;
+            let asked = setup.llama_lb.lock().asked.len();
+            setup.reply(edit(json!(wanted)));
+            setup.reply(said(format, "Here."));
+            setup.say("Go").await;
+            assert_eq!(setup.made().pop().unwrap().fields["model"], wanted);
+            let tools = offered(asked);
+            assert!(
+                tools.contains(r#""enum":["painter","upscaler"]"#),
+                "{tools}"
+            );
+            assert!(!tools.contains("has now chosen"), "{tools}");
+        }
     }
+}
+
+#[test]
+fn a_choice_counts_only_for_its_kind() {
+    let model = |id: &str, can: Value| {
+        let kind = if can["video_generation"] == true {
+            "video"
+        } else {
+            "image"
+        };
+        json!({"id": id, "output_modalities": [kind], "capabilities": can})
+    };
+    let models = json!({"data": [
+        model("painter", json!({"image_generation": true})),
+        model("sketcher", json!({"image_generation": true})),
+        model("filmer", json!({"video_generation": true})),
+        model("animator", json!({"video_generation": true})),
+    ]});
+    let offered = |image, video| {
+        let chosen = Models {
+            chat: "m",
+            image,
+            video,
+        };
+        let server = tools::server(&models, chosen).unwrap();
+        let names = |name: &str| {
+            let tool = server.tools.iter().find(|tool| tool.title == name);
+            tool.unwrap().parameters["properties"]["model"]["enum"].clone()
+        };
+        [names("make_image"), names("make_video")]
+    };
+    let images = json!(["painter", "sketcher"]);
+    let videos = json!(["filmer", "animator"]);
+    assert_eq!(offered("", ""), [images.clone(), videos.clone()]);
+    assert_eq!(offered("animator", "sketcher"), [images.clone(), videos]);
+    assert_eq!(
+        offered("", "animator"),
+        [images, json!(["animator", "filmer"])]
+    );
 }
 
 #[tokio::test]
@@ -836,7 +904,9 @@ async fn a_chat_model_starts_a_video() {
     let stored = items
         .iter()
         .find(|item| item["type"] == "function_call_output");
-    assert_eq!(stored.unwrap()[EXTRA]["videos"], json!([id]));
+    let shown = &stored.unwrap()[EXTRA];
+    assert_eq!(shown["videos"], json!([id]));
+    assert_eq!(shown["model"], "filmer");
 }
 
 #[tokio::test]
@@ -849,7 +919,7 @@ async fn full_storage_stops_everything_but_text() {
     // Files of others do not count.
     let ben = db.session_user("ben").await.unwrap().unwrap().id;
     let theirs = db
-        .add_conversation(ben, "", "m", &[], &[])
+        .add_conversation(ben, "", "m".into(), &[], &[])
         .await
         .unwrap()
         .id;

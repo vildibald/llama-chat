@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { chatModels, namer, obstacle, type Model } from "../src/models.ts";
+import {
+  chatModels,
+  imageModels,
+  namer,
+  obstacle,
+  videoModels,
+  type Model,
+} from "../src/models.ts";
 
 const models: Model[] = [
   { id: "eyes", can: ["chat", "see"] },
@@ -31,4 +38,22 @@ test("says what is in the way of a message", () => {
   for (const [model, text, pictures, expected] of cases) {
     assert.match(obstacle(models, model, text, pictures), expected);
   }
+});
+
+test("finds the models for pictures and videos", () => {
+  const all: Model[] = [
+    ...models,
+    { id: "upscaler", can: ["edit_image"] },
+    { id: "dreamer", can: ["make_image", "make_video"] },
+  ];
+  assert.deepEqual(imageModels(all), [
+    { id: "painter", note: "" },
+    { id: "upscaler", note: "only changes pictures" },
+    { id: "dreamer", note: "only new pictures" },
+  ]);
+  assert.deepEqual(
+    videoModels(all).map(({ id }) => id),
+    ["filmer", "dreamer"],
+  );
+  assert.deepEqual(imageModels(models.slice(0, 2)), []);
 });

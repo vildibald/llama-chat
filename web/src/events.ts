@@ -20,6 +20,8 @@ export type AnswerEvent =
         files: FileInfo[];
         /** The ids of videos that are being made. */
         videos?: string[];
+        /** The one that made the files or videos. */
+        model?: string;
         is_error: boolean;
       };
     }
@@ -39,6 +41,10 @@ export interface Summary {
   /** Empty before the first message. */
   title: string;
   model: string;
+  /** The one for the tools for pictures. Empty: the chat model chooses. */
+  image_model: string;
+  /** The same for videos. */
+  video_model: string;
   /** The names of the servers and tools that the user has switched off. */
   tools_off: string[];
   /** The skills that are pinned. */

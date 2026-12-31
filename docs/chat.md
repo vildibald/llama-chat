@@ -53,7 +53,7 @@ The answer is a stream of server-sent events, with JSON as data:
 | `text`, `reasoning` | `delta`: the next piece |
 | `question` | The first one, if new files came with the message. `files` has all of them as they are stored. Documents have `chars`, the length of their text |
 | `tool_call` | `id`, `name` and `arguments`, as the model wrote them. The tool runs now |
-| `tool_result` | `id`, `output`, `is_error` and `files`, each with `id`, `name`, `mime` and `size`. `videos`, if there are any, has the ids of [videos](media.md#videos) that are being made |
+| `tool_result` | `id`, `output`, `is_error` and `files`, each with `id`, `name`, `mime` and `size`. `videos`, if there are any, has the ids of [videos](media.md#videos) that are being made, and `model` is the one that made them, for the [tools for images and videos](media.md) |
 | `media` | `files` and `videos` of a model for images or videos |
 | `done` | The last one. `conversation` with its current title, and `cut_off`: whether the answer ended at the limit for its length |
 | `error` | The last one, in place of `done`. `error` is a code, and `message` the reason of the engine, if it gave one |
@@ -79,7 +79,7 @@ llama-chat uses `/v1/responses` if `/v1/models` of llama-lb lists `responses` in
 
 The model gets the whole conversation each time, and nothing is stored in llama-lb. A few things differ from what is stored:
 
-- `llama_chat` of an item is not sent. It has files and videos, `media` as it was asked, and whether a call failed. The model gets notes instead, such as `[The user has attached picture 2.]`, the texts of [files](#files), and the [pictures of the user](media.md#pictures-of-the-user).
+- `llama_chat` of an item is not sent. It has files and videos, the `model` that made them, `media` as it was asked, and whether a call failed. The model gets notes instead, such as `[The user has attached picture 2.]`, the texts of [files](#files), and the [pictures of the user](media.md#pictures-of-the-user).
 - [Skills](skills.md) that the user has switched on come first, as a system message. There is no other one.
 - Reasoning is only sent back while the model works on the same message, and only with Responses.
 - Messages that follow each other without an answer are joined, because many models need the roles to alternate.

@@ -110,7 +110,10 @@ test("pictures and videos of messages and answers", () => {
     { ...says("assistant", ""), llama_chat: { files: [file], videos: [] } },
     says("user", "Film"),
     call("1", "media__make_video"),
-    { ...result("1", "ok"), llama_chat: { files: [], videos: ["v"] } },
+    {
+      ...result("1", "ok"),
+      llama_chat: { files: [], videos: ["v"], model: "m" },
+    },
   ];
   const [asked, answer, , filmed] = toEntries(items);
   const pictures = [{ url: "/api/files/f", name: "a.png", file }];
@@ -122,6 +125,7 @@ test("pictures and videos of messages and answers", () => {
   assert.equal(answerText(live), "");
   const part = filmed?.role === "assistant" ? filmed.parts[0] : undefined;
   assert.deepEqual(part?.kind === "tool" && part.videos, ["v"]);
+  assert.equal(part?.kind === "tool" && part.model, "m");
 });
 
 test("says what is done until a picture is there", () => {

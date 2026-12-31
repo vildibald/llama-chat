@@ -61,6 +61,9 @@
   <p role="status"><Spinner /> {work}</p>
 {/if}
 <Files files={part.files} videos={part.videos} {actions} />
+{#if part.model}
+  <p class="model">Made with {part.model}</p>
+{/if}
 
 <style>
   details {
@@ -89,6 +92,11 @@
   p {
     margin: 0;
     color: var(--ink-2);
+  }
+
+  .model {
+    font-size: 13px;
+    overflow-wrap: anywhere;
   }
 
   h3 {

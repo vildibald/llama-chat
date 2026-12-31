@@ -1,24 +1,16 @@
 # Images and videos
 
-llama-chat gets images and videos from the models that llama-lb has for them, see [its documentation](https://github.com/vildibald/llama-lb/blob/main/docs/media.md). Nothing has to be configured here. Every request uses the API key of the user, so the limits and the usage in llama-lb are those of the right person.
+llama-chat gets images and videos from the models that llama-lb has for them, see [its documentation](https://github.com/vildibald/llama-lb/blob/main/docs/media.md). There is nothing to configure here. Every request uses the API key of the user, so the limits and the usage in llama-lb are those of the right person.
 
 The chat model makes them: it calls the built-in [tools](tools.md) `make_image`, `edit_image` and `make_video`. Each is there if the user has a model for it. The user can switch them off in the list of tools, under `media`. An MCP server cannot have that name.
+
+The list of models in the message box has a section for each kind: **Chat model**, **Image model** and **Video model**. The last two are there if the user has several models for that. With **Automatic**, the chat model chooses one for each picture or video. Otherwise it should take the chosen one. It can still take another one if the work needs it, such as an upscaler when the user wants to upscale a picture, or if the chosen one cannot do the work. The names of the models tell it what they are for. Below each result the page says which model made it. The choice belongs to the conversation, and a new one begins with the last choice.
 
 | Tool | What the user can ask for |
 |---|---|
 | `make_image` | Square, landscape, portrait or a large square, and up to 4 variants |
 | `edit_image` | The same. Otherwise, the picture keeps its size |
 | `make_video` | Landscape or portrait, both also large, and the length. Otherwise, the engine decides about the size |
-
-Without settings, the chat model chooses among all models of llama-lb that can do the work. To give a tool fewer, name them:
-
-```yaml
-media:
-  tool_models:
-    edit_image: [qwen-image-turbo, upscale-4x]   # make_image and make_video: all
-```
-
-A tool without a model that the user has is not there. This limits only the chat model: the [editor](editor.md) and messages sent directly to a model still offer all of them.
 
 Variants are made one after the other, because many engines make only one picture at a time. If one fails, those before it are kept.
 

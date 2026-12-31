@@ -403,11 +403,11 @@ export async function getConversations(after?: string): Promise<Page> {
 }
 
 export async function createConversation(
-  model: string,
-  tools_off: string[],
-  skills: string[],
+  body: Pick<
+    Summary,
+    "model" | "image_model" | "video_model" | "tools_off" | "skills"
+  >,
 ): Promise<Summary> {
-  const body = { model, tools_off, skills };
   const sent: Sent = { method: "POST", body };
   return (await (await request("/api/conversations", sent)).json()) as Summary;
 }
@@ -426,6 +426,8 @@ export async function changeConversation(
   body: {
     title?: string;
     model?: string;
+    image_model?: string;
+    video_model?: string;
     tools_off?: string[];
     skills?: string[];
   },

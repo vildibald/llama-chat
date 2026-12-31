@@ -32,8 +32,8 @@ pub fn read(result: CallToolResult) -> Output {
     Output {
         text: reader.parts.join("\n"),
         files: reader.files,
-        videos: Vec::new(),
         is_error: result.is_error == Some(true),
+        ..Output::default()
     }
 }
 

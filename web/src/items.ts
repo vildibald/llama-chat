@@ -20,6 +20,8 @@ export interface Item {
   llama_chat?: {
     files?: FileInfo[];
     videos?: string[];
+    /** The one that a tool used. */
+    model?: string;
     is_error?: boolean;
     /** What the message wants, if it is not for a chat model. */
     media?: { kind: Makes };
@@ -36,6 +38,8 @@ export interface ToolPart {
   files: FileInfo[];
   /** The ids of videos. */
   videos: string[];
+  /** The one that made the files or videos, if the tool uses models. */
+  model: string;
   failed: boolean;
 }
 
@@ -122,11 +126,12 @@ export function toEntries(items: Item[]): Entry[] {
     } else if (item.type === "function_call") {
       parts().push(tool(item.call_id, item.name, item.arguments));
     } else if (item.type === "function_call_output") {
-      const { files, videos, is_error } = item.llama_chat ?? {};
+      const { files, videos, model, is_error } = item.llama_chat ?? {};
       finish(parts(), item.call_id ?? "", {
         output: item.output ?? "",
         files: files ?? [],
         videos: videos ?? [],
+        model: model ?? "",
         failed: is_error ?? false,
       });
     }
@@ -147,6 +152,7 @@ function tool(id = "", name = "", input = ""): ToolPart {
     output: null,
     files: [],
     videos: [],
+    model: "",
     failed: false,
   };
 }
@@ -155,7 +161,7 @@ function tool(id = "", name = "", input = ""): ToolPart {
 function finish(
   parts: Part[],
   id: string,
-  result: Pick<ToolPart, "output" | "files" | "videos" | "failed">,
+  result: Pick<ToolPart, "output" | "files" | "videos" | "model" | "failed">,
 ): void {
   for (const part of parts) {
     if (part.kind === "tool" && part.id === id && part.output === null) {
@@ -201,8 +207,9 @@ export function addEvent(parts: Part[], event: AnswerEvent): void {
     const { id, name, arguments: input } = event.data;
     parts.push(tool(id, name, input));
   } else if (event.name === "tool_result") {
-    const { id, output, files, videos = [], is_error } = event.data;
-    finish(parts, id, { output, files, videos, failed: is_error });
+    const { id, output, files, is_error } = event.data;
+    const { videos = [], model = "" } = event.data;
+    finish(parts, id, { output, files, videos, model, failed: is_error });
   } else if (event.name === "media") {
     parts.push({ kind: "media", ...event.data });
   }
