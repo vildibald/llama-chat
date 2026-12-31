@@ -4,6 +4,7 @@
   import { hasTip, isShape, MAX_TIP, type Drawing } from "./drawing.svelte";
   import ChangeOptions from "./ChangeOptions.svelte";
   import { MAX_SIDE } from "./change.svelte";
+  import { MAX_LETTERS } from "./labels";
   import type { Studio } from "./studio.svelte";
 
   let { drawing, studio }: { drawing: Drawing; studio: Studio } = $props();
@@ -20,12 +21,6 @@
 
   $effect(() => {
     ({ width, height } = drawing.size);
-  });
-
-  // The text shows every change at once.
-  $effect(() => {
-    void [options.text, options.textSize, options.color, options.opacity];
-    drawing.showText();
   });
 
   function setWidth(value: number): void {
@@ -112,7 +107,17 @@
   </label>
 {/snippet}
 
-<div class="options" role="group" aria-label="Options">
+<!-- A text shows every change at once, but a slider that was dragged is one step. -->
+<div
+  class="options"
+  role="group"
+  aria-label="Options"
+  oninput={() => drawing.setLook()}
+  onchange={() => {
+    drawing.setLook();
+    drawing.finishLook();
+  }}
+>
   {#if hasColor}
     <div class="color">
       <label class="swatch">
@@ -132,6 +137,18 @@
         value={toCode(options.color, options.opacity)}
         onchange={setCode}
       />
+      <!-- Up here, because there is little room on phones. -->
+      {#if tool === "text" && drawing.selected}
+        <button
+          class="icon"
+          aria-label="Delete"
+          data-hint="Removes this text from the picture."
+          data-keys="Del"
+          onclick={() => drawing.removeLabel()}
+        >
+          <Icon name="delete" />
+        </button>
+      {/if}
     </div>
   {/if}
   {#if hasColor}
@@ -168,34 +185,12 @@
     {/if}
     <p>Hold Shift for straight lines, squares and circles.</p>
   {:else if tool === "text"}
-    <label>
-      <span>Text</span>
-      <textarea rows="2" bind:value={options.text}></textarea>
-    </label>
-    {@render size("Size", "textSize", 800)}
-    {#if drawing.textAt}
-      <div class="buttons">
-        <button
-          data-hint="Takes the text away again."
-          onclick={() => drawing.discard()}
-        >
-          Cancel
-        </button>
-        <button
-          class="primary"
-          data-hint="Fixes the text on the picture. After that, it cannot be moved."
-          onclick={() => drawing.placeText()}
-        >
-          Place
-        </button>
-      </div>
-    {:else}
-      <p>
-        {options.text.trim()
-          ? "Click into the picture."
-          : "Write something, then click into the picture."}
-      </p>
-    {/if}
+    {@render size("Size", "textSize", MAX_LETTERS)}
+    <p>
+      {drawing.selected
+        ? "Drag the text to move it. Click it again to change the words."
+        : "Click into the picture and type."}
+    </p>
   {:else if tool === "picker"}
     <p>Click into the picture to take its color.</p>
   {:else if tool === "crop" && drawing.crop}
@@ -350,19 +345,6 @@
 
   input[type="checkbox"] {
     accent-color: var(--primary);
-  }
-
-  textarea {
-    width: 100%;
-    padding: 0.4rem 0.5rem;
-    border: 1px solid var(--axis);
-    border-radius: 6px;
-    background: var(--surface);
-    color: var(--ink);
-    /* Smaller text makes iPhones zoom in. */
-    font: inherit;
-    font-size: 16px;
-    resize: vertical;
   }
 
   .color {

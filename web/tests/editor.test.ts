@@ -21,6 +21,17 @@ import {
   zoom,
 } from "../src/editor/geometry.ts";
 import { History } from "../src/editor/history.ts";
+import {
+  boxOf,
+  caretOf,
+  cropLabels,
+  findLabel,
+  moveLabel,
+  resizeLabels,
+  scaleLabel,
+  toBake,
+  type Label,
+} from "../src/editor/labels.ts";
 import { arrowHead, boundsOf, straighten } from "../src/editor/shapes.ts";
 import { cover, Stroke } from "../src/editor/strokes.ts";
 
@@ -293,4 +304,75 @@ test("the result covers the mark and fades out before the cut-out ends", () => {
   cover.forEach((value, index) =>
     assert.equal(mask[index * 4 + 3], value > 0 ? 0 : 255),
   );
+});
+
+/** Every letter is half as wide as high. */
+const ruler = (line: string, size: number): number => (line.length * size) / 2;
+const label = (change: Partial<Label> = {}): Label => ({
+  id: 1,
+  x: 10,
+  y: 20,
+  text: "abcd\nef",
+  size: 20,
+  color: "#000000",
+  opacity: 1,
+  ...change,
+});
+
+test("a label is found where its lines are", () => {
+  const box = { x: 10, y: 20, width: 40, height: 50 };
+  assert.deepEqual(boxOf(label(), ruler), box);
+  const labels = [label(), label({ id: 2, x: 30 })];
+  const find = (x: number, y: number, reach = 0): number | undefined =>
+    findLabel(labels, { x, y }, reach, ruler)?.id;
+  assert.equal(find(15, 30), 1);
+  // The later one lies above.
+  assert.equal(find(40, 30), 2);
+  assert.equal(find(5, 30), undefined);
+  assert.equal(find(5, 30, 6), 1);
+  const line = { width: 0, height: 25 };
+  assert.deepEqual(caretOf(label(), 3, ruler), { x: 40, y: 20, ...line });
+  assert.deepEqual(caretOf(label(), 6, ruler), { x: 20, y: 45, ...line });
+});
+
+test("a label moves and grows, but does not get lost", () => {
+  const picture = { width: 100, height: 100 };
+  const moved = moveLabel(label(), { x: 5, y: -3 }, picture, ruler);
+  assert.deepEqual([moved.x, moved.y], [15, 17]);
+  const right = moveLabel(label(), { x: 900, y: 900 }, picture, ruler);
+  assert.deepEqual([right.x, right.y], [90, 90]);
+  const left = moveLabel(label(), { x: -900, y: -900 }, picture, ruler);
+  assert.deepEqual([left.x, left.y], [-30, -40]);
+
+  const scaled = (x: number, y: number): number =>
+    scaleLabel(label(), { x, y }, ruler).size;
+  assert.equal(scaled(40, 50), 40);
+  assert.equal(scaled(-20, -25), 10);
+  assert.equal(scaled(-900, -900), 1);
+  assert.equal(scaled(9000, 9000), 800);
+});
+
+test("labels follow a crop and an even resize", () => {
+  const part = { x: 5, y: 10, width: 50, height: 50 };
+  const far = label({ id: 2, x: 300 });
+  const [kept, ...others] = cropLabels([label(), far], part, ruler);
+  assert.deepEqual([kept?.x, kept?.y, others], [5, 10, []]);
+
+  const from = { width: 201, height: 100 };
+  const [half] =
+    resizeLabels([label()], from, { width: 101, height: 50 }) ?? [];
+  near(half?.size ?? 0, 10, 0.1);
+  near(half?.y ?? 0, 10);
+  assert.equal(resizeLabels([label()], from, { width: 201, height: 50 }), null);
+});
+
+test("a label takes along what lies below it", () => {
+  const rect = (x: number) => ({ x, y: 0, width: 10, height: 10 });
+  const rects = [rect(0), rect(5), rect(12), rect(40)];
+  const baked = (at: number): number[] =>
+    [...toBake(rects, (found) => found === rects[at])].sort();
+  assert.deepEqual(baked(0), [0]);
+  assert.deepEqual(baked(1), [0, 1]);
+  assert.deepEqual(baked(2), [0, 1, 2]);
+  assert.deepEqual(baked(3), [3]);
 });

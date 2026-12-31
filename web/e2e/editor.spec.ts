@@ -104,7 +104,7 @@ test("draws with colors that let the picture through", async ({ page }) => {
   expect(violations).toEqual([]);
 });
 
-test("draws shapes and text, and blurs", async ({ page }) => {
+test("draws shapes, and blurs", async ({ page }) => {
   await create(page);
   await color(page, "#0000ff");
   await tool(page, "Rectangle").click();
@@ -124,30 +124,6 @@ test("draws shapes and text, and blurs", async ({ page }) => {
   await page.keyboard.up("Shift");
   expect(await pixel(page, 40, 70)).toEqual([0, 0, 255, 255]);
 
-  await tool(page, "Text").click();
-  await color(page, "#00ff00");
-  await page.getByRole("textbox", { name: "Text" }).fill("████");
-  await page.getByRole("slider", { name: /^Size/ }).fill("0.5");
-  await drag(page, [20, 20]);
-  await expect(button(page, "Place")).toBeVisible();
-  const green = async (): Promise<number> =>
-    canvas(page).evaluate((element: HTMLCanvasElement) => {
-      const all = element.getContext("2d")?.getImageData(0, 0, 200, 100).data;
-      let count = 0;
-      for (let at = 0; all && at < all.length; at += 4) {
-        count += all[at] === 0 && all[at + 1] === 255 ? 1 : 0;
-      }
-      return count;
-    });
-  expect(await green()).toBeGreaterThan(200);
-  await button(page, "Cancel").click();
-  expect(await green()).toBe(0);
-  await drag(page, [20, 20]);
-  await button(page, "Place").click();
-  expect(await green()).toBeGreaterThan(200);
-  await button(page, "Undo").click();
-  expect(await green()).toBe(0);
-
   await tool(page, "Blur").click();
   await page.getByLabel("Strength").fill("32");
   await drag(page, [10, 10], [60, 40]);
@@ -155,6 +131,204 @@ test("draws shapes and text, and blurs", async ({ page }) => {
   expect(red).toBeGreaterThan(20);
   expect(red).toBeLessThan(235);
   expect(blue).toBe(255);
+});
+
+const field = (page: Page) => page.getByLabel("Text on the picture");
+/** The rectangle around all pixels of the color, and their number. */
+const green = (page: Page) =>
+  canvas(page).evaluate((element: HTMLCanvasElement) => {
+    const { width, height } = element;
+    const all = element.getContext("2d")?.getImageData(0, 0, width, height);
+    const found = { count: 0, left: width, top: height, right: 0, bottom: 0 };
+    all?.data.forEach((red, at, data) => {
+      if (at % 4 === 0 && red < 60 && (data[at + 1] ?? 0) > 200) {
+        const [x, y] = [(at / 4) % width, Math.floor(at / 4 / width)];
+        found.count++;
+        found.left = Math.min(found.left, x);
+        found.top = Math.min(found.top, y);
+        found.right = Math.max(found.right, x);
+        found.bottom = Math.max(found.bottom, y);
+      }
+    });
+    return found;
+  });
+
+/** Letters of 20 pixels, from the left and around the height of the click. */
+async function write(page: Page, text: string, at: [number, number]) {
+  await tool(page, "Text").click();
+  await color(page, "#00ff00");
+  await page
+    .getByRole("slider", { name: /^Size/ })
+    .fill(String(Math.log(20) / Math.log(800)));
+  await drag(page, at);
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.type(text);
+}
+
+test("types on the picture, and changes it there", async ({ page }) => {
+  await create(page);
+  await write(page, "██", [20, 30]);
+  // The field shows it, so the picture does not yet. Letters choose no tools.
+  expect((await green(page)).count).toBe(0);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("be");
+  await expect(tool(page, "Text")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(field(page)).toHaveCount(0);
+  const first = await green(page);
+  expect(first.left).toBeGreaterThanOrEqual(18);
+  expect(first.left).toBeLessThan(24);
+  expect(first.bottom).toBeGreaterThan(50);
+
+  // It is selected. A click opens it, and one beside it only ends that.
+  await drag(page, [25, 30]);
+  await expect(field(page)).toHaveValue("██\nbe");
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("██");
+  await drag(page, [150, 80]);
+  await expect(field(page)).toHaveCount(0);
+  const second = await green(page);
+  expect(second.bottom).toBeLessThan(50);
+
+  await drag(page, [25, 30], [75, 50]);
+  const moved = await green(page);
+  expect(moved.left).toBe(second.left + 50);
+  expect(moved.top).toBe(second.top + 20);
+  await expect(field(page)).toHaveCount(0);
+
+  // The corner makes it larger, and so does the panel.
+  await drag(page, [moved.right + 1, 62], [moved.right + 40, 85]);
+  const larger = await green(page);
+  expect(larger.right).toBeGreaterThan(moved.right + 20);
+  await expect(page.getByText("20 px")).toHaveCount(0);
+  await color(page, "#0000ff");
+  expect((await green(page)).count).toBe(0);
+  await button(page, "Undo").click();
+  expect(await green(page)).toEqual(larger);
+  await expect(page.getByLabel("Color code")).toHaveValue("#00ff00");
+  await button(page, "Undo").click();
+  expect(await green(page)).toEqual(moved);
+  await button(page, "Undo").click();
+  await button(page, "Undo").click();
+  expect(await green(page)).toEqual(first);
+  await button(page, "Undo").click();
+  expect((await green(page)).count).toBe(0);
+  await expect(button(page, "Undo")).toBeDisabled();
+  await button(page, "Redo").click();
+  expect(await green(page)).toEqual(first);
+
+  // It is selected again.
+  await page.keyboard.press("Delete");
+  expect((await green(page)).count).toBe(0);
+  await button(page, "Undo").click();
+  await button(page, "Delete").click();
+  expect((await green(page)).count).toBe(0);
+
+  // What is empty was never there.
+  await button(page, "Undo").click();
+  await page.locator("body").press("Enter");
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Escape");
+  expect((await green(page)).count).toBe(0);
+  await drag(page, [100, 50]);
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Delete")).toHaveCount(0);
+});
+
+test("a text can still be changed after saving, until it is opened again", async ({
+  page,
+}) => {
+  await create(page);
+  await write(page, "██", [20, 30]);
+  // What is being typed counts.
+  await expect(button(page, "Undo")).toBeEnabled();
+  await button(page, "Save").click();
+  await expect(button(page, "Save")).toBeDisabled();
+  await chats(page).click();
+  await expect(page.getByLabel("Message", { exact: true })).toBeVisible();
+  await page.goBack();
+  const saved = await green(page);
+  expect(saved.count).toBeGreaterThan(100);
+  await drag(page, [25, 30], [75, 50]);
+  expect((await green(page)).left).toBe(saved.left + 50);
+  await button(page, "Undo").click();
+  await button(page, "Save").click();
+  await expect(button(page, "Save")).toBeDisabled();
+
+  await page.reload();
+  await expect.poll(() => green(page)).toEqual(saved);
+  await tool(page, "Text").click();
+  await drag(page, [25, 30], [75, 50]);
+  // There is no text any more, so a new one begins.
+  await expect(field(page)).toHaveValue("");
+  await page.keyboard.press("Escape");
+  expect(await green(page)).toEqual(saved);
+});
+
+test("texts go along with the other tools", async ({ page }) => {
+  await create(page);
+  await write(page, "██", [60, 50]);
+  await tool(page, "Crop").click();
+  const start = await green(page);
+  await drag(page, [40, 20], [140, 70]);
+  await button(page, "Crop").last().click();
+  const cropped = await green(page);
+  expect(cropped).toEqual({
+    count: start.count,
+    left: start.left - 40,
+    right: start.right - 40,
+    top: start.top - 20,
+    bottom: start.bottom - 20,
+  });
+
+  await tool(page, "Resize and turn").click();
+  await page.getByLabel("Width").fill("200");
+  await button(page, "Resize").click();
+  expect((await green(page)).right).toBeGreaterThan(cropped.right * 1.9);
+  await tool(page, "Text").click();
+  await drag(page, [50, 60]);
+  await expect(page.getByText("40 px")).toBeVisible();
+
+  // The picker sees it, and drawing beside it changes nothing about it.
+  await tool(page, "Color picker").click();
+  await color(page, "#000000");
+  await drag(page, [60, 60]);
+  await expect(page.getByLabel("Color code")).toHaveValue("#00ff00");
+  await tool(page, "Rectangle").click();
+  await color(page, "#ff0000");
+  await drag(page, [170, 10], [180, 90]);
+  await tool(page, "Text").click();
+  await drag(page, [50, 60]);
+  await expect(button(page, "Delete")).toBeVisible();
+
+  // What is blurred cannot be moved away again, except by undoing.
+  const before = await green(page);
+  await tool(page, "Blur").click();
+  await page.getByLabel("Strength").fill("64");
+  await page.getByRole("slider", { name: /^Size/ }).fill("0.8");
+  await drag(page, [20, 60], [140, 60]);
+  expect((await green(page)).count).toBeLessThan(before.count / 4);
+  await tool(page, "Text").click();
+  await drag(page, [50, 60]);
+  await expect(field(page)).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await button(page, "Undo").click();
+  expect(await green(page)).toEqual(before);
+  await drag(page, [50, 60]);
+  await expect(button(page, "Delete")).toBeVisible();
+
+  await tool(page, "Resize and turn").click();
+  await button(page, "Flip left and right").click();
+  const flipped = await green(page);
+  expect(flipped.right).toBe(199 - before.left);
+  expect(flipped.count).toBe(before.count);
+  await button(page, "Undo").click();
+  await tool(page, "Text").click();
+  await drag(page, [50, 60]);
+  await page.keyboard.press("Enter");
+  await expect(field(page)).toHaveValue("██");
 });
 
 test("crops, turns, resizes and adjusts", async ({ page }) => {
@@ -555,5 +729,47 @@ test.describe("on a phone", () => {
     expect(await pixel(page, 35, 50)).toEqual([255, 255, 255, 255]);
     await button(page, "Undo").click();
     expect(await pixel(page, 100, 50)).toEqual([255, 255, 255, 255]);
+  });
+
+  test("a tap opens the keyboard, and the text stays in sight", async ({
+    page,
+  }) => {
+    await button(page, "Conversations").click();
+    await create(page);
+    await tool(page, "Text").click();
+    await color(page, "#00ff00");
+    const box = await canvas(page).boundingBox();
+    if (!box) {
+      throw new Error("no picture");
+    }
+    await page.touchscreen.tap(box.x + 30, box.y + box.height - 10);
+    await expect(field(page)).toBeFocused();
+    // The tools make room for the keyboard, which makes the page smaller.
+    await expect(tool(page, "Text")).toBeHidden();
+    await page.setViewportSize({ width: 375, height: 300 });
+    await page.keyboard.type("A long text\nwith two lines");
+    const screen = page.getByRole("application", { name: "Picture" });
+    const inside = async (): Promise<boolean> => {
+      const [text, around] = await Promise.all([
+        field(page).boundingBox(),
+        screen.boundingBox(),
+      ]);
+      return (
+        !!text &&
+        !!around &&
+        text.y + text.height / 2 > around.y &&
+        text.y + text.height / 2 < around.y + around.height
+      );
+    };
+    await expect.poll(inside).toBe(true);
+    await page.setViewportSize({ width: 375, height: 667 });
+    await expect(field(page)).toHaveValue("A long text\nwith two lines");
+    await page.touchscreen.tap(200, 100);
+    await expect(field(page)).toHaveCount(0);
+    await expect(tool(page, "Text")).toBeVisible();
+    await expect(button(page, "Delete")).toBeVisible();
+    // Everything is where it was.
+    await expect.poll(() => canvas(page).boundingBox()).not.toBeNull();
+    expect((await green(page)).count).toBeGreaterThan(50);
   });
 });
