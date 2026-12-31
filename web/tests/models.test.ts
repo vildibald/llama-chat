@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   chatModels,
+  editorModels,
   imageModels,
   namer,
   obstacle,
@@ -11,10 +12,10 @@ import {
 } from "../src/models.ts";
 
 const models: Model[] = [
-  { id: "eyes", can: ["chat", "see"] },
-  { id: "blind", can: ["chat"] },
-  { id: "painter", can: ["make_image", "edit_image"] },
-  { id: "filmer", can: ["make_video"] },
+  { id: "eyes", can: ["chat", "see"], preferred: [] },
+  { id: "blind", can: ["chat"], preferred: [] },
+  { id: "painter", can: ["make_image", "edit_image"], preferred: [] },
+  { id: "filmer", can: ["make_video"], preferred: [] },
 ];
 
 test("only some models can answer", () => {
@@ -43,8 +44,8 @@ test("says what is in the way of a message", () => {
 test("finds the models for pictures and videos", () => {
   const all: Model[] = [
     ...models,
-    { id: "upscaler", can: ["edit_image"] },
-    { id: "dreamer", can: ["make_image", "make_video"] },
+    { id: "upscaler", can: ["edit_image"], preferred: [] },
+    { id: "dreamer", can: ["make_image", "make_video"], preferred: [] },
   ];
   assert.deepEqual(imageModels(all), [
     { id: "painter", note: "" },
@@ -56,4 +57,41 @@ test("finds the models for pictures and videos", () => {
     ["filmer", "dreamer"],
   );
   assert.deepEqual(imageModels(models.slice(0, 2)), []);
+});
+
+test("says which models are preferred", () => {
+  const both: Model["can"] = ["make_image", "edit_image"];
+  const all: Model[] = [
+    { id: "all", can: both, preferred: both },
+    { id: "new", can: both, preferred: ["make_image"] },
+    { id: "changes", can: both, preferred: ["edit_image"] },
+    { id: "sketcher", can: ["make_image"], preferred: ["make_image"] },
+    { id: "filmer", can: ["make_video"], preferred: ["make_video"] },
+  ];
+  assert.deepEqual(
+    imageModels(all).map(({ note }) => note),
+    [
+      "preferred",
+      "preferred for new pictures",
+      "preferred for changes",
+      "only new pictures, preferred",
+    ],
+  );
+  assert.deepEqual(videoModels(all), [{ id: "filmer", note: "preferred" }]);
+});
+
+test("the editor begins with the preferred model, and not with an upscaler", () => {
+  const upscaler: Model = { id: "up", can: ["edit_image"], preferred: [] };
+  const other: Model = {
+    id: "other",
+    can: ["make_image", "edit_image"],
+    preferred: ["edit_image"],
+  };
+  assert.deepEqual(editorModels([upscaler, ...models], "edit_image"), [
+    "painter",
+    "up",
+  ]);
+  const all = [upscaler, ...models, other];
+  assert.deepEqual(editorModels(all, "edit_image"), ["other", "painter", "up"]);
+  assert.deepEqual(editorModels(all, "make_image"), ["painter", "other"]);
 });

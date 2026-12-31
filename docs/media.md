@@ -4,7 +4,7 @@ llama-chat gets images and videos from the models that llama-lb has for them, se
 
 The chat model makes them: it calls the built-in [tools](tools.md) `make_image`, `edit_image` and `make_video`. Each is there if the user has a model for it. The user can switch them off in the list of tools, under `media`. An MCP server cannot have that name.
 
-The list of models in the message box has a section for each kind: **Chat model**, **Image model** and **Video model**. The last two are there if the user has several models for that. With **Automatic**, the chat model chooses one for each picture or video. Otherwise it should take the chosen one. It can still take another one if the work needs it, such as an upscaler when the user wants to upscale a picture, or if the chosen one cannot do the work. The names of the models tell it what they are for. Below each result the page says which model made it. The choice belongs to the conversation, and a new one begins with the last choice.
+The list of models in the message box has a section for each kind: **Chat model**, **Image model** and **Video model**. The last two are there if the user has several models for that. With **Automatic**, the chat model takes the [preferred one](#preferred-models), or chooses one itself if there is none. Otherwise it should take the chosen one. It can still take another one if the work needs it, such as an upscaler when the user wants to upscale a picture, or if the chosen one cannot do the work. The names of the models tell it what they are for. Below each result the page says which model made it. The choice belongs to the conversation, and a new one begins with the last choice.
 
 | Tool | What the user can ask for |
 |---|---|
@@ -17,6 +17,18 @@ Variants are made one after the other, because many engines make only one pictur
 The page has no other way, but the [API](chat.md#messages) can also send a message directly to such a model.
 
 If the `/mcp` of llama-lb is in `mcp_servers`, remove it: its tools do the same, but with one key for everyone.
+
+## Preferred models
+
+Users with the role `admin` in llama-lb have a button for this next to "Log out". They can prefer one model each for new pictures, changed pictures and videos. That applies to all users, from the next message on, and the list of models says "preferred" next to it.
+
+The tools use the first of these that the user may use and that can do the work:
+
+1. The one that the chat model names. It is told to take the next one of this list, unless the user asks for another one, or the name of another one says that it is made for the work, such as an upscaler.
+2. The one that the user has chosen in the conversation.
+3. The preferred one.
+
+Without any of them, the tool takes the only model there is, or tells the chat model to choose one. The [editor](editor.md) begins with the preferred model until the user chooses another one there. As for [announcements](announcements.md), the role is taken over at the login.
 
 ## Pictures of the user
 
@@ -59,7 +71,9 @@ For the web page, with its session cookie.
 | Request | Meaning |
 |---|---|
 | `POST /api/conversations/{id}/messages` | With `media` or `pictures`, see [chat.md](chat.md#messages) |
-| `GET /api/models` | As in llama-lb, with `can` for each model: `chat`, `see`, `make_image`, `edit_image`, `mask`, `make_video`. `mask` only if `capabilities` in llama-lb says so |
+| `GET /api/models` | As in llama-lb, with `can` for each model: `chat`, `see`, `make_image`, `edit_image`, `mask`, `make_video`. `mask` only if `capabilities` in llama-lb says so. `preferred` lists for which of these an admin prefers it |
+| `GET /api/admin/preferred-models` | For admins: the names in `make_image`, `edit_image` and `make_video`. Empty means none |
+| `PUT /api/admin/preferred-models` | For admins: replaces all three |
 | `GET /api/videos/{id}` | `status` (`queued`, `running`, `done` or `failed`), `progress` in percent or null, `error`, `message`, and `file` when it is done |
 | `DELETE /api/videos/{id}` | Cancels a video |
 | `GET /api/files/{id}` | The content, also in parts (`Range`) |

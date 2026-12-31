@@ -83,7 +83,7 @@ test("the user chooses the model for videos", async ({ page }) => {
   await page.route("**/api/models", async (route) => {
     const response = await route.fetch();
     const { data } = (await response.json()) as { data: object[] };
-    data.push({ id: "animator", can: ["make_video"] });
+    data.push({ id: "animator", can: ["make_video"], preferred: [] });
     await route.fulfill({ response, json: { data } });
   });
   await page.reload();

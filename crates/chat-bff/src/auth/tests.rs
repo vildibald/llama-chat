@@ -232,6 +232,7 @@ async fn other_sites_cannot_make_changes() {
         "POST /api/admin/announcements",
         "PUT /api/admin/announcements/1",
         "DELETE /api/admin/announcements/1",
+        "PUT /api/admin/preferred-models",
     ] {
         let (method, path) = route.split_once(' ').unwrap();
         let method = method.parse().unwrap();

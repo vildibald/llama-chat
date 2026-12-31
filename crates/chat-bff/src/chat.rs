@@ -30,12 +30,12 @@ use crate::{
     auth::{self, Failure, Session},
     computers::{Decision, Offered},
     config::Secret,
-    db::{Conversation, FileInfo, Upload, User},
+    db::{Conversation, FileInfo, Preferred, Upload, User},
     documents,
     events::{self, Event, Problem},
     keys,
     llama_lb::KeyError,
-    media::{self, Ability, Kind, Order},
+    media::{self, Ability, Kind, Order, tools::Choices},
     skills::{self, Offer},
     sse::{Splitter, data},
     state::App,
@@ -284,6 +284,7 @@ async fn send(
         app.db.remove_last_answer(user.id, &id).await?;
     }
 
+    let preferred = app.db.preferred_models().await?;
     let (events, received) = mpsc::channel(32);
     let turn = Turn {
         app: Arc::clone(&app),
@@ -291,6 +292,7 @@ async fn send(
         key,
         conversation,
         models,
+        preferred,
         items,
         events: events.clone(),
     };
@@ -392,11 +394,21 @@ struct Turn {
     conversation: Conversation,
     /// The list of llama-lb.
     models: Value,
+    /// Those of the admins, as they were at the beginning of the answer.
+    preferred: Preferred,
     items: Vec<Value>,
     events: Sender<Event>,
 }
 
 impl Turn {
+    /// The models that the tools for pictures and videos should use.
+    fn choices(&self) -> Choices<'_> {
+        Choices {
+            user: self.conversation.models(),
+            preferred: Some(&self.preferred),
+        }
+    }
+
     /// Lets a model make pictures or a video. Returns the last event.
     async fn make(mut self, order: Order) -> Result<Event, Problem> {
         let made = tokio::select! {
@@ -467,10 +479,7 @@ impl Turn {
         let context = Context { seen, documents };
         let mut servers = self.app.tools.servers();
         servers.extend(self.app.computers.servers(user));
-        servers.extend(media::tools::server(
-            &self.models,
-            self.conversation.models(),
-        ));
+        servers.extend(media::tools::server(&self.models, self.choices()));
         let messages: Vec<_> = self.items.iter().map(pictures::files_of).collect();
         if documents::is_cut(messages.iter().map(Vec::as_slice)) {
             servers.push(documents::server());
@@ -696,7 +705,7 @@ impl Turn {
                     key: &self.key,
                     conversation: &self.conversation.id,
                     models: &self.models,
-                    chosen: self.conversation.models(),
+                    choices: self.choices(),
                     pictures: &pictures::all(&self.items),
                 };
                 context.call(&call.name, arguments.clone()).await

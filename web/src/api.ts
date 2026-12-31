@@ -5,7 +5,7 @@ import {
   type Summary,
 } from "./events";
 import { fileUrl, type Item } from "./items";
-import type { Model } from "./models";
+import type { Model, Preferred } from "./models";
 import type { Schedule } from "./schedule";
 
 export { fileUrl };
@@ -122,7 +122,7 @@ export interface Options {
 
 export interface User {
   username: string;
-  /** May write announcements. */
+  /** May write announcements and set the preferred models. */
   admin: boolean;
 }
 
@@ -147,6 +147,17 @@ export async function getModels(): Promise<Model[]> {
     data: Model[];
   };
   return list.data;
+}
+
+const PREFERRED_MODELS = "/api/admin/preferred-models";
+
+/** Only for admins. */
+export async function getPreferred(): Promise<Preferred> {
+  return (await (await request(PREFERRED_MODELS)).json()) as Preferred;
+}
+
+export async function setPreferred(body: Preferred): Promise<void> {
+  await request(PREFERRED_MODELS, { method: "PUT", body });
 }
 
 export interface ToolServer {

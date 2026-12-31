@@ -5,6 +5,7 @@ mod computers;
 mod conversations;
 mod files;
 mod pictures;
+mod preferred;
 mod videos;
 
 use std::{
@@ -25,6 +26,7 @@ pub use computers::{Computer, NotPaired};
 pub use conversations::{Change, Conversation, Cursor, Models};
 pub use files::{FileInfo, Upload};
 pub use pictures::{Deleted, Picture, Version};
+pub use preferred::Preferred;
 pub use videos::{Unfinished, Video};
 
 #[derive(Debug, Clone)]

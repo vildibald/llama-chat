@@ -9,7 +9,7 @@ use crate::{
     auth::{self, Failure, Session},
     keys,
     llama_lb::KeyError,
-    media,
+    media::{self, Ability},
     state::App,
 };
 
@@ -24,7 +24,7 @@ pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
 }
 
 /// The models that the user may use, in the format of llama-lb. `can` tells the web page what each
-/// one is for.
+/// one is for, and `preferred` for which of that an admin prefers it.
 async fn list(
     State(app): State<Arc<App>>,
     Extension(Session { user, .. }): Extension<Session>,
@@ -34,8 +34,17 @@ async fn list(
     };
     match app.llama_lb.models(&key).await {
         Ok(mut models) => {
+            let preferred = app.db.preferred_models().await?;
             for model in models["data"].as_array_mut().into_iter().flatten() {
-                model["can"] = json!(media::abilities(model));
+                let can = media::abilities(model);
+                let is_preferred = |&ability: &Ability| {
+                    preferred
+                        .of(ability)
+                        .is_some_and(|name| model["id"] == name)
+                };
+                let preferred: Vec<_> = can.iter().copied().filter(is_preferred).collect();
+                model["can"] = json!(can);
+                model["preferred"] = json!(preferred);
             }
             Ok(Json(models))
         }
