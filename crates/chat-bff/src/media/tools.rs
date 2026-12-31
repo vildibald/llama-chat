@@ -9,7 +9,7 @@ use super::{
     Ability, Kind, MAX_PICTURES, MAX_SECONDS, Order, SERVER, abilities, jobs, make_pictures,
 };
 use crate::{
-    config::Secret,
+    config::{Secret, ToolModels},
     db::{FileInfo, User},
     llama_lb::AskError,
     state::App,
@@ -74,15 +74,25 @@ pub struct Context<'a> {
     pub pictures: &'a [FileInfo],
 }
 
-/// The models with an ability. Those made for it come before those that make a video first.
-fn able(models: &Value, ability: Ability) -> Vec<&str> {
+/// The models with an ability that its tool may use. Those made for it come before those that make
+/// a video first.
+fn able<'a>(models: &'a Value, allowed: &ToolModels, ability: Ability) -> Vec<&'a str> {
+    let only = match ability {
+        Ability::MakeImage => &allowed.make_image,
+        Ability::EditImage => &allowed.edit_image,
+        Ability::MakeVideo => &allowed.make_video,
+        Ability::Chat | Ability::See | Ability::Mask => &None,
+    };
     let models = models["data"].as_array().into_iter().flatten();
     let mut able: Vec<_> = models
         .filter_map(|model| {
             let abilities = abilities(model);
             let makes_video = abilities.contains(&Ability::MakeVideo);
             let name = model["id"].as_str()?;
-            abilities.contains(&ability).then_some((makes_video, name))
+            let is_allowed = only
+                .as_ref()
+                .is_none_or(|only| only.iter().any(|one| one == name));
+            (is_allowed && abilities.contains(&ability)).then_some((makes_video, name))
         })
         .collect();
     if ability == Ability::MakeImage {
@@ -92,9 +102,9 @@ fn able(models: &Value, ability: Ability) -> Vec<&str> {
 }
 
 /// The tools for which the user has a model. All arguments are required, see docs/tools.md.
-pub fn server(models: &Value) -> Option<Server> {
+pub fn server(models: &Value, allowed: &ToolModels) -> Option<Server> {
     let tool = |name: &str, title: &str, ability, description: &str, mut fields: Value| {
-        let able = able(models, ability);
+        let able = able(models, allowed, ability);
         if able.is_empty() {
             return None;
         }
@@ -328,7 +338,7 @@ impl Context<'_> {
     }
 
     fn choose(&self, name: Option<String>, ability: Ability) -> Result<String, String> {
-        let able = able(self.models, ability);
+        let able = able(self.models, &self.app.tool_models, ability);
         match name {
             Some(name) if able.contains(&name.as_str()) => Ok(name),
             None if able.len() == 1 => Ok(able[0].to_owned()),
