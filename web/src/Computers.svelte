@@ -96,7 +96,9 @@
         <li>
           <div class="about">
             <strong>{computer.name}</strong>
-            <span class={{ online: computer.servers.length > 0 }}>
+            <span
+              class={{ online: computer.servers.some(({ online }) => online) }}
+            >
               {describe(computer)}
             </span>
             {#if computer.allowed.length > 0}
