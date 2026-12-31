@@ -67,6 +67,10 @@ test("a tool of the own computer runs once the user allows it", async ({
   browser,
 }) => {
   expect(computer.exitCode).toBeNull();
+  // The two tools count without opening the menu.
+  await expect(
+    page.getByRole("button", { name: "Tools, 12 on" }),
+  ).toBeVisible();
   await openTools(page);
   await expect(toolsMenu(page).getByLabel("pc-app")).toBeChecked();
   await expect(toolsMenu(page).getByLabel("run_code")).toBeChecked();
@@ -74,7 +78,7 @@ test("a tool of the own computer runs once the user allows it", async ({
 
   await say(page, TOOL);
   await expect(question(page)).toContainText("run_code on your computer pc");
-  await expect(question(page)).toContainText('"code": "import bpy"');
+  await expect(question(page)).toContainText("import bpy");
   await expect(list(page)).toContainText("Waits for you");
   await question(page).getByRole("button", { name: "Allow once" }).click();
   await expect(answers(page)).toContainText("run_code ran");

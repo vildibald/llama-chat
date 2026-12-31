@@ -236,6 +236,26 @@ function ask(parts: Part[], id: string, question: Question | null): void {
 export const isAsking = (parts: Part[]): boolean =>
   parts.some((part) => part.kind === "tool" && part.question !== null);
 
+/** The arguments of a call as a person can read them. Code keeps its lines. */
+export function readArguments(json: string): { name: string; text: string }[] {
+  let value: unknown;
+  try {
+    value = JSON.parse(json);
+  } catch {
+    return [{ name: "", text: json }];
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return [{ name: "", text: json }];
+  }
+  return Object.entries(value).map(([name, argument]) => ({
+    name,
+    text:
+      typeof argument === "string"
+        ? argument
+        : JSON.stringify(argument, null, 2),
+  }));
+}
+
 /** After a stop, no more results come. */
 export function cancelTools(parts: Part[]): void {
   for (const part of parts) {

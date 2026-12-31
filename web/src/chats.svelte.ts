@@ -510,6 +510,14 @@ export class Chat {
   }
 }
 
+/** To see whether there are other tools now. */
+const onlineServers = ({ computers }: api.Computers): string =>
+  computers
+    .flatMap(({ servers }) => servers)
+    .filter(({ online }) => online)
+    .map(({ name }) => name)
+    .join();
+
 /** Everything behind the login. */
 export class Chats {
   list = $state<Summary[]>([]);
@@ -569,8 +577,12 @@ export class Chats {
   }
 
   async loadComputers(): Promise<void> {
+    const before = onlineServers(this.computers);
     try {
       this.computers = await api.getComputers();
+      if (onlineServers(this.computers) !== before) {
+        await this.loadTools();
+      }
     } catch (error) {
       this.#report(error);
     }

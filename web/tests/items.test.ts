@@ -8,6 +8,7 @@ import {
   cancelTools,
   isAsking,
   pictureWork,
+  readArguments,
   toEntries,
   toolWork,
   type Item,
@@ -186,4 +187,17 @@ test("a tool asks until it has an answer", () => {
   const stopped = asking();
   cancelTools(stopped);
   assert.ok(!isAsking(stopped));
+});
+
+test("a person can read the arguments of a call", () => {
+  assert.deepEqual(readArguments('{"code":"a\\nb","size":2,"at":[1]}'), [
+    { name: "code", text: "a\nb" },
+    { name: "size", text: "2" },
+    { name: "at", text: "[\n  1\n]" },
+  ]);
+  assert.deepEqual(readArguments("{}"), []);
+  // What is not right is shown as it is.
+  for (const wrong of ["{", "[1]", "null"]) {
+    assert.deepEqual(readArguments(wrong), [{ name: "", text: wrong }]);
+  }
 });

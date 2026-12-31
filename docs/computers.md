@@ -47,7 +47,10 @@ The program is not signed. On **Windows**, SmartScreen warns at the first start:
 1. `uvx mcp-for-blender install-addon` adds its add-on to Blender. Enable **MCP for Blender** there under **Edit → Preferences → Add-ons**. It starts with Blender.
 2. The command from above starts the other half: `./llama-chat-connect add blender -- uvx mcp-for-blender`.
 
-Only one program can use it at a time, so do not let Claude Desktop or another one run it meanwhile. It has a tool that runs any Python code in Blender. Read the [next part](#what-a-tool-may-do) before you allow that for good.
+Only one program can use it at a time, so do not let Claude Desktop or another one run it meanwhile. It has a tool that runs any Python code in Blender. Read the [next part](#what-a-tool-may-do) before you allow that for good. Two variables of it are worth knowing, and `add` takes them as `--env NAME=value`:
+
+- `BLENDER_MCP_SAFE_MODE=1` refuses code that reads files, starts programs or uses the network.
+- `DISABLE_TELEMETRY=true` stops the anonymous usage data that it sends to its maker otherwise.
 
 ## What a tool may do
 

@@ -3,7 +3,12 @@
   import Spinner from "./Spinner.svelte";
   import type { Decision } from "./api";
   import type { Question } from "./events";
-  import { toolWork, type PictureActions, type ToolPart } from "./items";
+  import {
+    readArguments,
+    toolWork,
+    type PictureActions,
+    type ToolPart,
+  } from "./items";
 
   interface Props {
     part: ToolPart;
@@ -70,7 +75,14 @@
       The model wants to use <strong>{tool}</strong> on your computer
       <strong>{computer}</strong>:
     </p>
-    <pre>{input}</pre>
+    {#each readArguments(part.arguments) as { name, text }, index (index)}
+      <div>
+        {#if name}<span class="name">{name}</span>{/if}
+        <pre>{text}</pre>
+      </div>
+    {:else}
+      <p class="hint">Without arguments.</p>
+    {/each}
     <div class="buttons">
       <button
         class="primary"
@@ -153,6 +165,11 @@
 
   .question p {
     color: var(--ink);
+  }
+
+  .question .name {
+    color: var(--ink-2);
+    font-size: 13px;
   }
 
   .question .hint {
