@@ -104,7 +104,9 @@ async function answer(
   }
   // "call a__b" calls the tool with this name.
   if (text.startsWith("call ")) {
-    call(text.slice("call ".length), { code: "import bpy" });
+    call(text.slice("call ".length), {
+      code: `import bpy${"\n# more".repeat(40)}\nbpy.end()`,
+    });
     return;
   }
   // "use a b" calls these tools of the server docs.

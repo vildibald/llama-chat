@@ -79,6 +79,11 @@ test("a tool of the own computer runs once the user allows it", async ({
   await say(page, TOOL);
   await expect(question(page)).toContainText("run_code on your computer pc");
   await expect(question(page)).toContainText("import bpy");
+  // All of the code shows, without scrolling in it.
+  const code = question(page).locator("pre");
+  await expect(code).toContainText("bpy.end()");
+  const hidden = await code.evaluate((e) => e.scrollHeight - e.clientHeight);
+  expect(hidden).toBe(0);
   await expect(list(page)).toContainText("Waits for you");
   await question(page).getByRole("button", { name: "Allow once" }).click();
   await expect(answers(page)).toContainText("run_code ran");

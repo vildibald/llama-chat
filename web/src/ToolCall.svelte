@@ -178,6 +178,8 @@
   }
 
   .question pre {
+    /* Nothing that the user allows may be out of sight. */
+    max-height: none;
     padding: 0.5rem;
     border-radius: 6px;
     background: var(--plane);
