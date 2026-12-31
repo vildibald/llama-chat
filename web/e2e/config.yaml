@@ -4,6 +4,7 @@ security: { secret: bm90LWEtc2VjcmV0LW9ubHktZm9yLXRlc3RzLTAxMjM0NQ== }
 llama_lb: { url: "http://127.0.0.1:18080" }
 limits: { storage_mb_per_user: 3 }
 skills: { path: e2e/skills }
+computers: { enabled: true }
 mcp_servers:
   docs: { url: "http://127.0.0.1:18090/mcp" }
   # Nothing listens there.

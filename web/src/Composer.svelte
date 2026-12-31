@@ -187,6 +187,16 @@
         Waiting for the picture…
       </p>
     {/if}
+    {#if chats.computers.yolo}
+      <p class="note yolo">
+        <span>
+          <strong>YOLO mode:</strong> the tools on your computers run without asking.
+        </span>
+        <button type="button" onclick={() => void chats.setYolo(false)}>
+          Switch off
+        </button>
+      </p>
+    {/if}
     <div class="row">
       <!-- The server decides by the content what it can use. -->
       <input bind:this={picker} type="file" multiple hidden onchange={pick} />
@@ -261,6 +271,17 @@
     margin: 0;
     padding: 0.25rem 0.5rem;
     color: var(--ink-2);
+    font-size: 13px;
+  }
+
+  .yolo {
+    justify-content: space-between;
+    color: var(--warning);
+  }
+
+  .yolo button {
+    flex: none;
+    padding: 0.1rem 0.5rem;
     font-size: 13px;
   }
 

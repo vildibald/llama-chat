@@ -1,4 +1,4 @@
-import type { AnswerEvent, FileInfo } from "./events.ts";
+import type { AnswerEvent, FileInfo, Question } from "./events.ts";
 
 export const fileUrl = (id: string): string =>
   `/api/files/${encodeURIComponent(id)}`;
@@ -41,6 +41,8 @@ export interface ToolPart {
   /** The one that made the files or videos, if the tool uses models. */
   model: string;
   failed: boolean;
+  /** What the user has to answer before the tool runs. */
+  question: Question | null;
 }
 
 export type Part =
@@ -154,6 +156,7 @@ function tool(id = "", name = "", input = ""): ToolPart {
     videos: [],
     model: "",
     failed: false,
+    question: null,
   };
 }
 
@@ -165,7 +168,7 @@ function finish(
 ): void {
   for (const part of parts) {
     if (part.kind === "tool" && part.id === id && part.output === null) {
-      Object.assign(part, result);
+      Object.assign(part, result, { question: null });
       return;
     }
   }
@@ -206,6 +209,11 @@ export function addEvent(parts: Part[], event: AnswerEvent): void {
   } else if (event.name === "tool_call") {
     const { id, name, arguments: input } = event.data;
     parts.push(tool(id, name, input));
+  } else if (event.name === "approval") {
+    const { call, ...question } = event.data;
+    ask(parts, call, question);
+  } else if (event.name === "approved") {
+    ask(parts, event.data.call, null);
   } else if (event.name === "tool_result") {
     const { id, output, files, is_error } = event.data;
     const { videos = [], model = "" } = event.data;
@@ -215,12 +223,26 @@ export function addEvent(parts: Part[], event: AnswerEvent): void {
   }
 }
 
+function ask(parts: Part[], id: string, question: Question | null): void {
+  for (const part of parts) {
+    if (part.kind === "tool" && part.id === id && part.output === null) {
+      part.question = question;
+      return;
+    }
+  }
+}
+
+/** Whether a tool waits for the user. */
+export const isAsking = (parts: Part[]): boolean =>
+  parts.some((part) => part.kind === "tool" && part.question !== null);
+
 /** After a stop, no more results come. */
 export function cancelTools(parts: Part[]): void {
   for (const part of parts) {
     if (part.kind === "tool" && part.output === null) {
       part.output = "Cancelled.";
       part.failed = true;
+      part.question = null;
     }
   }
 }

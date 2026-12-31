@@ -126,6 +126,7 @@
         name: title || "New chat",
         href: `/c/${id}`,
         busy: chats.running.has(id),
+        asking: chats.running.get(id)?.asking ?? false,
       }))}
       current={chats.open.id}
       onopen={(id) => {

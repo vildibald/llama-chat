@@ -123,6 +123,7 @@
           answering={chat.answering && entry === last}
           work={pictureWork(chat.entries[index - 1])}
           {actions}
+          ondecide={(question, decision) => chat.decide(question, decision)}
           onagain={entry === last && !chat.answering && !chat.problem
             ? () => chat.again()
             : undefined}

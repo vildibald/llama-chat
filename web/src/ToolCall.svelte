@@ -1,17 +1,36 @@
 <script lang="ts">
   import Files from "./Files.svelte";
   import Spinner from "./Spinner.svelte";
+  import type { Decision } from "./api";
+  import type { Question } from "./events";
   import { toolWork, type PictureActions, type ToolPart } from "./items";
 
   interface Props {
     part: ToolPart;
     actions: PictureActions;
+    /** Answers the question of the tool. False if that did not work. */
+    ondecide: (question: string, decision: Decision) => Promise<boolean>;
   }
 
-  let { part, actions }: Props = $props();
+  let { part, actions, ondecide }: Props = $props();
+  /** The question that has its answer already. */
+  let decided = $state("");
 
-  const state = $derived(
-    part.output === null ? "running…" : part.failed ? "failed" : "done",
+  async function decide(id: string, decision: Decision): Promise<void> {
+    decided = id;
+    if (!(await ondecide(id, decision))) {
+      decided = "";
+    }
+  }
+
+  const progress = $derived(
+    part.question
+      ? "waits for you"
+      : part.output === null
+        ? "running…"
+        : part.failed
+          ? "failed"
+          : "done",
   );
   const work = $derived(toolWork(part));
   const input = $derived(pretty(part.arguments));
@@ -45,10 +64,42 @@
   }
 </script>
 
+{#snippet ask({ id, computer, tool }: Question)}
+  <div class="question" role="group" aria-label="Permission for {tool}">
+    <p>
+      The model wants to use <strong>{tool}</strong> on your computer
+      <strong>{computer}</strong>:
+    </p>
+    <pre>{input}</pre>
+    <div class="buttons">
+      <button
+        class="primary"
+        disabled={decided === id}
+        onclick={() => decide(id, "once")}
+      >
+        Allow once
+      </button>
+      <button disabled={decided === id} onclick={() => decide(id, "always")}>
+        Always allow
+      </button>
+      <button disabled={decided === id} onclick={() => decide(id, "deny")}>
+        Deny
+      </button>
+    </div>
+    <p class="hint">
+      It runs with your rights. “Always allow” is for this tool in all
+      conversations, with any arguments.
+    </p>
+  </div>
+{/snippet}
+
+{#if part.question}
+  {@render ask(part.question)}
+{/if}
 <details>
   <summary>
     <span class="name">{name}</span>
-    <span class={{ failed: part.failed }}>{state}</span>
+    <span class={{ failed: part.failed }}>{progress}</span>
   </summary>
   <h3>Arguments</h3>
   <pre>{input}</pre>
@@ -87,6 +138,38 @@
 
   .failed {
     color: var(--critical);
+  }
+
+  .question {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+    padding: 0.75rem;
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    background: var(--surface);
+    overflow-wrap: anywhere;
+  }
+
+  .question p {
+    color: var(--ink);
+  }
+
+  .question .hint {
+    color: var(--ink-2);
+    font-size: 13px;
+  }
+
+  .question pre {
+    padding: 0.5rem;
+    border-radius: 6px;
+    background: var(--plane);
+  }
+
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
   }
 
   p {

@@ -17,8 +17,8 @@ A reverse proxy has to let WebSockets through. Caddy does by default, and nginx 
 
 ## Connecting a computer
 
-1. Open the menu **Tools** in llama-chat and choose **Connect a computer**. It has a link to the program and a command with a code, which works once and for 10 minutes.
-2. Download the program for your system and run that command in the same folder:
+1. Open the menu **Tools** in llama-chat and choose **Connect a computer**. **Show the steps** has the link to the program for your system and all commands to copy, with a code that works once and for 10 minutes.
+2. Download the program and connect the computer. The commands here call it `llama-chat-connect`, but the name of the download ends with the system, such as `llama-chat-connect-linux-x86_64`:
 
    ```sh
    ./llama-chat-connect pair https://chat.example.com CODE
@@ -36,7 +36,7 @@ A reverse proxy has to let WebSockets through. Caddy does by default, and nginx 
    ./llama-chat-connect run
    ```
 
-The tools are now in the menu **Tools**, with names such as `my-pc-blender`. The first start can take a while if the command has to download something.
+The tools are now in the menu **Tools**, with names such as `my-pc-blender`. The first start can take a while if the command has to download something. **Your computers** in the same menu shows what is connected. **Ask again** there takes back what you have always allowed, and **Remove** ends the connection of a computer for good.
 
 The program is not signed. On **Windows**, SmartScreen warns at the first start: choose **More info** and **Run anyway**. On **Linux and macOS**, run `chmod +x` on it first. If **macOS** still refuses, run `xattr -d com.apple.quarantine` on it. `SHA256SUMS` of the [release](https://github.com/vildibald/llama-chat/releases) tells whether a download is right.
 
@@ -59,7 +59,7 @@ Only one program can use it at a time, so do not let Claude Desktop or another o
 | **Always allow** | This tool of this computer runs without asking from now on, in all conversations. If its description or its arguments change, the chat asks again |
 | **Deny** | It does not run, and the model is told so |
 
-**YOLO mode** in the menu **Tools** lets all tools of all your computers run without asking, in all conversations, until you switch it off. Only use it if nothing on these computers is important.
+**YOLO mode** in the menu **Tools** lets all tools of all your computers run without asking, in all conversations, until you switch it off. A line above the message box shows that it is on. Only use it if nothing on these computers is important.
 
 The answer waits as long as the page is open. Closing the page stops the answer, and the tool does not run.
 
