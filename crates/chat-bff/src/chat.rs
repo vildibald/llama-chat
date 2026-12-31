@@ -465,7 +465,7 @@ impl Turn {
         let documents = Documents::load(&self.app.db, user, id, &self.items).await?;
         let context = Context { seen, documents };
         let mut servers = self.app.tools.servers();
-        servers.extend(media::tools::server(&self.models, &self.app.tool_models));
+        servers.extend(media::tools::server(&self.models));
         let messages: Vec<_> = self.items.iter().map(pictures::files_of).collect();
         if documents::is_cut(messages.iter().map(Vec::as_slice)) {
             servers.push(documents::server());

@@ -118,7 +118,7 @@ pub async fn servers(app: &App, user: &User) -> Vec<Server> {
     if let Some(key) = keys::of(app, user)
         && let Ok(models) = app.llama_lb.models(&key).await
     {
-        servers.extend(media::tools::server(&models, &app.tool_models));
+        servers.extend(media::tools::server(&models));
     }
     servers.push(documents::server());
     servers
