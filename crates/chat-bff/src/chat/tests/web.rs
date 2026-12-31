@@ -361,6 +361,84 @@ async fn exa_steps_in() {
 }
 
 #[tokio::test]
+async fn the_page_asks_exa() {
+    let web = Web::new(Format::Responses, |web, url| {
+        web.exa_in_browser = true;
+        web.searxng_url = format!("{url}/searxng");
+    });
+    let web = web.await;
+    web.finds(&json!([{"title": "Reserve", "url": "https://reserve.example/", "content": ""}]));
+    let found = |results: Value| {
+        let text = json!({"results": results}).to_string();
+        let result = json!({"result": {"content": [{"type": "text", "text": text}]}});
+        format!("event: message\ndata: {result}\n\n")
+    };
+    let hit = json!([{
+        "title": "Hoses", "url": "https://a.example/", "publishedDate": "2026-12-30T10:00:00.000Z",
+        "highlights": ["One\ntwo", "three"],
+    }]);
+    let refused = json!({"result": {"isError": true, "content": [{"text": "no"}]}}).to_string();
+    let good = "https://a.example/";
+    let reserve = "https://reserve.example/";
+    for (status, text, expected) in [
+        (200, found(hit.clone()), good),
+        // Without an event around it.
+        (
+            200,
+            found(hit)["event: message\ndata: ".len()..].to_owned(),
+            good,
+        ),
+        (200, found(json!([])), reserve),
+        (200, refused, reserve),
+        (200, "junk".to_owned(), reserve),
+        (429, String::new(), reserve),
+        (0, String::new(), reserve),
+    ] {
+        let search = json!({"words": "hose", "time": "day"}).to_string();
+        web.reply(called(Format::Responses, &[(TOOLS[0], &search)]));
+        web.reply(said(Format::Responses, "Good."));
+        let mut answer = Answer::new(web.post("ana", &json!({"text": "Go"})).await);
+        let asked = answer.next("search").await;
+        let since = web.app.app.db.day_ago(1).await.unwrap();
+        assert_eq!(
+            asked["url"],
+            "https://mcp.exa.ai/mcp?tools=web_search_advanced_exa"
+        );
+        assert_eq!(
+            asked["body"]["params"]["arguments"],
+            json!({
+                "query": "hose", "type": "auto", "numResults": 8, "enableHighlights": true,
+                "startPublishedDate": since,
+            })
+        );
+        let path = format!(
+            "/api/conversations/{}/searches/{}",
+            web.chat,
+            asked["id"].as_str().unwrap()
+        );
+        let send = async |who: &str, path: &str, body: Value| {
+            let request = web.http.post(format!("{}{path}", web.setup.url));
+            let request = request
+                .header("cookie", format!("llama_chat_session={who}"))
+                .header("x-requested-with", "llama-chat");
+            request.json(&body).send().await.unwrap().status().as_u16()
+        };
+        let body = json!({"status": status, "text": text});
+        // Nobody else can answer, and nobody twice.
+        assert_eq!(send("ben", &path, body.clone()).await, 404);
+        let other = path.replace(&web.chat, "x");
+        assert_eq!(send("ana", &other, body.clone()).await, 404);
+        assert_eq!(send("ana", &path, json!({"status": "a"})).await, 400);
+        assert_eq!(send("ana", &path, body.clone()).await, 204);
+        assert_eq!(send("ana", &path, body).await, 404);
+        let result = answer.next("tool_result").await;
+        assert_eq!(result["sources"][0]["url"], expected, "{status} {text}");
+        assert_eq!(web.net.asked().len(), usize::from(expected == reserve));
+        answer.next("done").await;
+    }
+}
+
+#[tokio::test]
 async fn is_there_only_if_it_is_on() {
     let format = Format::Responses;
     let exa_only = Web::new(format, |web, _| web.exa_api_key = Some(Secret::new("key")));

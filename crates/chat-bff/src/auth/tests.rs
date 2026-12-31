@@ -224,6 +224,7 @@ async fn other_sites_cannot_make_changes() {
         "DELETE /api/videos/x",
         "POST /api/announcements/1/close",
         "POST /api/conversations/x/approvals/x",
+        "POST /api/conversations/x/searches/x",
         "POST /api/computers/codes",
         "POST /api/computers/pair",
         "PUT /api/computers/yolo",

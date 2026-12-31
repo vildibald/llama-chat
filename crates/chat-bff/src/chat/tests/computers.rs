@@ -12,35 +12,6 @@ struct Computer {
     _open: JoinHandle<()>,
 }
 
-/// The events of an answer as they come.
-struct Answer {
-    response: reqwest::Response,
-    splitter: Splitter,
-    events: std::collections::VecDeque<(String, Value)>,
-}
-
-impl Answer {
-    /// Skips the events before the next one with this name.
-    async fn next(&mut self, wanted: &str) -> Value {
-        let find = async {
-            loop {
-                while let Some((name, data)) = self.events.pop_front() {
-                    if name == wanted {
-                        return data;
-                    }
-                }
-                let chunk = self.response.chunk().await.unwrap();
-                let chunk = chunk.unwrap_or_else(|| panic!("there is no {wanted}"));
-                for event in self.splitter.push(&chunk) {
-                    let text = String::from_utf8(event).unwrap() + "\n\n";
-                    self.events.extend(parse(&text));
-                }
-            }
-        };
-        timeout(Duration::from_secs(10), find).await.expect(wanted)
-    }
-}
-
 impl Computer {
     /// Ana has a computer with Blender.
     async fn new() -> Self {
@@ -85,11 +56,7 @@ impl Computer {
         setup.reply(said(Format::Responses, "Done."));
         let response = setup.post("ana", &json!({"text": "Draw"})).await;
         assert_eq!(response.status(), 200);
-        Answer {
-            response,
-            splitter: Splitter::default(),
-            events: std::collections::VecDeque::new(),
-        }
+        Answer::new(response)
     }
 
     async fn put(&self, who: &str, method: &str, path: &str, body: Value) -> u16 {

@@ -328,7 +328,21 @@ mod tests {
         assert!(good.web.is_on());
         assert_eq!(good.problems(), Vec::<String>::new());
         assert!(!format!("{good:?}").contains("0123456789"));
+        for (value, is_on) in [
+            ("true", true),
+            ("'true'", true),
+            ("'false'", false),
+            ("''", false),
+        ] {
+            let browser = config(&format!("{{exa_in_browser: {value}}}"));
+            assert_eq!(browser.web.is_on(), is_on, "{value}");
+            assert_eq!(browser.problems(), Vec::<String>::new());
+        }
         for (web, expected) in [
+            (
+                "{exa_in_browser: true, exa_browser_url: 'http://mcp.exa.ai/mcp'}",
+                "web.exa_browser_url: must be an https URL, except on this machine",
+            ),
             (
                 "{searxng_url: searxng}",
                 "web.searxng_url: relative URL without a base",

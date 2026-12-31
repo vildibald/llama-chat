@@ -1,8 +1,14 @@
 //! The web page, embedded into the binary. `make web` builds it.
 
+use std::{
+    hash::{DefaultHasher, Hash as _, Hasher as _},
+    sync::Arc,
+};
+
 use axum::{
     Router,
     body::Body,
+    extract::State,
     http::{HeaderMap, StatusCode, Uri, header},
     response::{IntoResponse, Response},
     routing::get,
@@ -10,7 +16,7 @@ use axum::{
 use rust_embed::{Embed, EmbeddedFile};
 
 /// Everything the page loads comes from this server, except previews of pictures that the user is about
-/// to send.
+/// to send, and searches if the operator lets the browser make them.
 const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'";
 
 /// The frame that draws documents. Nobody has checked them, and the libraries for them write their own
@@ -27,17 +33,21 @@ const PREVIEW: &str = "preview.html";
 #[allow_missing = true]
 struct Files;
 
-pub fn routes() -> Router {
+/// `search` is the address that the page may ask, too.
+pub fn routes(search: Option<&str>) -> Router {
+    let search = search.map(|url| format!("; connect-src 'self' {url}"));
+    let policy = format!("{CONTENT_SECURITY_POLICY}{}", search.unwrap_or_default());
     Router::new()
         .route("/", get(page))
         .route("/{*path}", get(page))
+        .with_state(Arc::from(policy))
 }
 
 /// A file of the web page. Other paths are routes inside the page, so they get the page itself.
-async fn page(uri: Uri, headers: HeaderMap) -> Response {
+async fn page(State(policy): State<Arc<str>>, uri: Uri, headers: HeaderMap) -> Response {
     let path = uri.path().trim_start_matches('/');
     if let Some(found) = Files::get(path) {
-        return file(path, found, &headers);
+        return file(path, found, &headers, &policy);
     }
     if !is_route(path) {
         return StatusCode::NOT_FOUND.into_response();
@@ -47,7 +57,7 @@ async fn page(uri: Uri, headers: HeaderMap) -> Response {
             let help = "The web page is not part of this build. Run `make web` and build again.\n";
             (StatusCode::SERVICE_UNAVAILABLE, help).into_response()
         },
-        |index| file(INDEX, index, &headers),
+        |index| file(INDEX, index, &headers, &policy),
     )
 }
 
@@ -59,13 +69,14 @@ fn is_route(path: &str) -> bool {
     !["api", "auth", "assets"].contains(&first) && (path == INDEX || !last.contains('.'))
 }
 
-fn file(path: &str, file: EmbeddedFile, headers: &HeaderMap) -> Response {
+fn file(path: &str, file: EmbeddedFile, headers: &HeaderMap, policy: &str) -> Response {
     let tag = file
         .metadata
         .sha256_hash()
         .iter()
         .fold(String::from("\""), |tag, byte| format!("{tag}{byte:02x}"))
-        + "\"";
+        // A changed policy has to reach browsers that have the page already.
+        + &format!("-{:x}\"", hash(policy));
     let is_known = headers
         .get(header::IF_NONE_MATCH)
         .is_some_and(|known| known.as_bytes() == tag.as_bytes());
@@ -78,7 +89,7 @@ fn file(path: &str, file: EmbeddedFile, headers: &HeaderMap) -> Response {
     let policy = if path == PREVIEW {
         PREVIEW_SECURITY_POLICY
     } else {
-        CONTENT_SECURITY_POLICY
+        policy
     };
     let headers = [
         (header::CONTENT_TYPE, content_type(path)),
@@ -95,6 +106,12 @@ fn file(path: &str, file: EmbeddedFile, headers: &HeaderMap) -> Response {
     } else {
         (headers, Body::from(file.data)).into_response()
     }
+}
+
+fn hash(text: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
 }
 
 fn content_type(path: &str) -> &'static str {
@@ -117,7 +134,7 @@ mod tests {
     async fn start() -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async { axum::serve(listener, routes()).await });
+        tokio::spawn(async { axum::serve(listener, routes(None)).await });
         url
     }
 
@@ -153,6 +170,25 @@ mod tests {
                 .unwrap()
                 .contains("immutable")
         );
+    }
+
+    #[tokio::test]
+    async fn the_page_can_ask_only_the_search() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let server = format!("http://{}", listener.local_addr().unwrap());
+        let routes = routes(Some("https://search.example"));
+        tokio::spawn(async { axum::serve(listener, routes).await });
+        let of = async |path: &str| {
+            let page = reqwest::get(format!("{server}/{path}")).await.unwrap();
+            let header = |name: &str| page.headers()[name].to_str().unwrap().to_owned();
+            (header("content-security-policy"), header("etag"))
+        };
+        let (policy, tag) = of("").await;
+        let expected = "; connect-src 'self' https://search.example";
+        assert_eq!(policy, format!("{CONTENT_SECURITY_POLICY}{expected}"));
+        assert!(!of("preview.html").await.0.contains("connect-src"));
+        let before = reqwest::get(format!("{}/", start().await)).await.unwrap();
+        assert_ne!(before.headers()["etag"], tag);
     }
 
     #[tokio::test]

@@ -29,6 +29,22 @@ test("searches the web, reads a page and shows both", async ({ page }) => {
   await expect(read).toBeVisible();
 });
 
+test("the browser asks Exa, and otherwise the server searches", async ({
+  page,
+}) => {
+  await say(page, "search browser hose");
+  const found = page.getByRole("list", { name: "Found pages" });
+  await expect(found.getByRole("link")).toHaveText(/Found by the browser/);
+  await expect(stop(page)).toBeHidden();
+
+  // Neither works.
+  await say(page, "search nowhere");
+  const answer = answers(page).last();
+  await expect(stop(page)).toBeHidden();
+  await answer.getByText("web › search").click();
+  await expect(answer).toContainText("The search does not work at the moment");
+});
+
 test("a phone shows the pages without scrolling to the side", async ({
   browser,
 }, info) => {

@@ -732,6 +732,11 @@ impl Turn {
                     tools: &*self.app.tools,
                     items: &self.items,
                     documents: &documents.texts,
+                    page: web_search::browser::OpenPage {
+                        user: self.user.id,
+                        conversation: &self.conversation.id,
+                        events: &self.events,
+                    },
                 };
                 web.call(context, &call.name, arguments).await
             }

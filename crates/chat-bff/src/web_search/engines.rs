@@ -1,4 +1,4 @@
-//! The search services: `SearXNG`, and Exa when that finds nothing good or is not there.
+//! The search services, in their order: Exa from the browser of the user, `SearXNG`, and Exa with a key.
 
 use std::{collections::HashSet, time::Duration};
 
@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 use reqwest::{Client, StatusCode, redirect::Policy};
 use serde_json::{Value, json};
 
+use super::browser::{Browser, OpenPage};
 use crate::config::{self, Secret};
 
 const TIME: Duration = Duration::from_secs(20);
@@ -63,6 +64,7 @@ struct Exa {
 pub struct Engines {
     http: Client,
     searxng: Option<String>,
+    pub browser: Option<Browser>,
     exa: Option<Exa>,
 }
 
@@ -77,6 +79,9 @@ impl Engines {
                 .build()
                 .context("creating the HTTP client for searches")?,
             searxng: config.searxng().map(trim),
+            browser: config
+                .exa_in_browser
+                .then(|| Browser::new(&config.exa_browser_url)),
             exa: config.exa().map(|key| Exa {
                 url: trim(&config.exa_url),
                 key: key.clone(),
@@ -84,9 +89,23 @@ impl Engines {
         })
     }
 
-    /// `since` is the first day that `age` allows. None if no service works.
-    pub async fn search(&self, words: &str, age: Option<(Age, &str)>) -> Option<Vec<Hit>> {
+    /// `since` is the first day that `age` allows. None if no service works. The
+    /// next one is asked if one fails or finds nothing good.
+    pub async fn search(
+        &self,
+        page: &OpenPage<'_>,
+        words: &str,
+        age: Option<(Age, &str)>,
+    ) -> Option<Vec<Hit>> {
+        let since = age.map(|(_, since)| since);
         let mut found = None;
+        if let Some(browser) = &self.browser {
+            match ask_browser(browser, page, words, since).await {
+                Ok(hits) if hits.is_empty() => found = Some(hits),
+                Ok(hits) => return Some(hits),
+                Err(error) => tracing::warn!("Exa does not work in the browser: {error:#}"),
+            }
+        }
         if let Some(url) = &self.searxng {
             match self.ask_searxng(url, words, age.map(|(age, _)| age)).await {
                 Ok((hits, is_good)) if is_good => return Some(hits),
@@ -95,7 +114,7 @@ impl Engines {
             }
         }
         if let Some(exa) = &self.exa {
-            match self.ask_exa(exa, words, age.map(|(_, since)| since)).await {
+            match self.ask_exa(exa, words, since).await {
                 Ok(hits) if hits.is_empty() && found.is_some() => {}
                 Ok(hits) => found = Some(hits),
                 Err(error) => tracing::warn!("Exa does not work: {error:#}"),
@@ -159,12 +178,31 @@ impl Engines {
             }
         }
         let answer: Value = response.json().await?;
-        Ok(read(&answer, |result| {
-            let parts = result["highlights"].as_array().into_iter().flatten();
-            let parts: Vec<_> = parts.filter_map(text).collect();
-            parts.join(" … ")
-        }))
+        Ok(read_exa(&answer))
     }
+}
+
+async fn ask_browser(
+    browser: &Browser,
+    page: &OpenPage<'_>,
+    words: &str,
+    since: Option<&str>,
+) -> Result<Vec<Hit>> {
+    let mut search = json!({
+        "query": words, "type": "auto", "numResults": MAX_HITS, "enableHighlights": true,
+    });
+    if let Some(since) = since {
+        search["startPublishedDate"] = since.into();
+    }
+    Ok(read_exa(&browser.search(page, search).await?))
+}
+
+fn read_exa(answer: &Value) -> Vec<Hit> {
+    read(answer, |result| {
+        let parts = result["highlights"].as_array().into_iter().flatten();
+        let parts: Vec<_> = parts.filter_map(text).collect();
+        parts.join(" … ")
+    })
 }
 
 fn form_body(form: &[(&str, &str)]) -> String {

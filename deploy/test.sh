@@ -11,7 +11,6 @@ CHAT_DOCS_KEY="$(openssl rand -hex 32)"
 export LLAMA_CHAT_SECRET CHAT_DOCS_KEY
 # Nothing here asks it.
 export LLAMA_LB_URL=http://llama-lb.invalid
-export COMPOSE_PROFILES=web SEARXNG_URL=http://searxng:8080
 SEARXNG_SECRET="$(openssl rand -hex 32)"
 export SEARXNG_SECRET
 
@@ -28,6 +27,7 @@ compose run --rm --no-deps llama-chat config check > /dev/null
 compose up -d --wait --wait-timeout 90 || { compose logs; exit 1; }
 curl -sSf "http://127.0.0.1:$LLAMA_CHAT_PORT/healthz"; echo
 curl -sSf "http://127.0.0.1:$LLAMA_CHAT_PORT/" | grep -F 'id="app"' > /dev/null
+curl -sSfI "http://127.0.0.1:$LLAMA_CHAT_PORT/" | grep -F 'https://mcp.exa.ai' > /dev/null
 # Not whether it finds something, which depends on the search engines.
 compose exec -T searxng wget -qO- 'http://127.0.0.1:8080/search?q=test&format=json' |
   grep -F '"results"' > /dev/null

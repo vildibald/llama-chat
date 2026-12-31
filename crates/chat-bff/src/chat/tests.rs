@@ -89,6 +89,43 @@ struct Setup {
 
 type Events = Vec<(String, Value)>;
 
+/// The events of an answer as they come.
+struct Answer {
+    response: reqwest::Response,
+    splitter: Splitter,
+    events: std::collections::VecDeque<(String, Value)>,
+}
+
+impl Answer {
+    fn new(response: reqwest::Response) -> Self {
+        Self {
+            response,
+            splitter: Splitter::default(),
+            events: std::collections::VecDeque::new(),
+        }
+    }
+
+    /// Skips the events before the next one with this name.
+    async fn next(&mut self, wanted: &str) -> Value {
+        let find = async {
+            loop {
+                while let Some((name, data)) = self.events.pop_front() {
+                    if name == wanted {
+                        return data;
+                    }
+                }
+                let chunk = self.response.chunk().await.unwrap();
+                let chunk = chunk.unwrap_or_else(|| panic!("there is no {wanted}"));
+                for event in self.splitter.push(&chunk) {
+                    let text = String::from_utf8(event).unwrap() + "\n\n";
+                    self.events.extend(parse(&text));
+                }
+            }
+        };
+        timeout(Duration::from_secs(10), find).await.expect(wanted)
+    }
+}
+
 impl Setup {
     /// With a conversation of ana, whose model has the format.
     async fn new(format: Format) -> Self {

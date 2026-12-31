@@ -22,6 +22,13 @@ export interface Question {
   tool: string;
 }
 
+/** What the page asks a search service for the server. */
+export interface Search {
+  id: string;
+  url: string;
+  body: unknown;
+}
+
 /** The events of an answer, see docs/chat.md. */
 export type AnswerEvent =
   | { name: "text" | "reasoning"; data: { delta: string } }
@@ -29,6 +36,7 @@ export type AnswerEvent =
   /** The tool asks whether it may run. */
   | { name: "approval"; data: Question & { call: string } }
   | { name: "approved"; data: { call: string } }
+  | { name: "search"; data: Search }
   | {
       name: "tool_result";
       data: {

@@ -24,8 +24,9 @@ In every text value, `${VAR}` is replaced with an environment variable, which mu
 | `computers.enabled` | `false` | Lets users connect [apps on their own computers](computers.md) |
 | `computers.timeout_secs` | `300` | For connecting to a server there, and for each call |
 | `memory.enabled` | `true` | Lets models take [notes about users and search](memory.md) their earlier conversations |
-| `web.searxng_url` | none | Address of a SearXNG with JSON output. With it or Exa, models can [search the web and read pages](web.md) |
-| `web.exa_api_key` | none | Key for [Exa](web.md#exa), alone or as a reserve for SearXNG |
+| `web.searxng_url` | none | Address of a SearXNG with JSON output. With it or Exa, models can [search the web and read pages](web.md). It is asked after the browser |
+| `web.exa_api_key` | none | Key for [Exa](web.md#exa-with-a-key), asked last |
+| `web.exa_in_browser` | `false` | Lets the [browsers of the users](web.md#exa-in-the-browser) ask Exa, without a key |
 | `web.exa_url` | `https://api.exa.ai` | `https://api.eu.exa.ai` for teams with data in the EU |
 | `web.private_hosts` | none | Hosts with their port, such as `wiki.lan:443`, whose pages can be read although they are [not public](web.md#what-can-be-read) |
 | `skills.path` | none | Folder with your own [skills](skills.md) |

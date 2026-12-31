@@ -1,6 +1,7 @@
 //! The tools that search the web and read its pages, see docs/web.md. Not [`crate::web`], which is
 //! the page of llama-chat itself.
 
+pub mod browser;
 mod engines;
 mod fetch;
 mod links;
@@ -20,6 +21,7 @@ use tokio::sync::Semaphore;
 use url::Url;
 
 use self::{
+    browser::{Browser, OpenPage},
     engines::{Age, Engines, MAX_HITS},
     fetch::{Fetcher, Loaded},
     links::Source as Place,
@@ -132,6 +134,7 @@ pub struct Context<'a> {
     pub tools: &'a dyn Tools,
     pub items: &'a [Value],
     pub documents: &'a Texts,
+    pub page: OpenPage<'a>,
 }
 
 /// A page with its address after redirects.
@@ -162,6 +165,11 @@ impl Web {
         }))
     }
 
+    /// Searches in the browser of the user, if the operator wants that.
+    pub const fn browser(&self) -> Option<&Browser> {
+        self.engines.browser.as_ref()
+    }
+
     /// Runs one of the tools.
     pub async fn call(
         &self,
@@ -175,14 +183,15 @@ impl Web {
             let read = self.read(&context, text("url"), start).await;
             return read.unwrap_or_else(Output::error);
         }
-        let searched = self.search(context.db, text("words"), text("time")).await;
+        let searched = self.search(&context, text("words"), text("time")).await;
         searched.unwrap_or_else(|error| {
             tracing::error!("{error:#}");
             Output::error("The search does not work at the moment. Tell the user so.")
         })
     }
 
-    async fn search(&self, db: &Db, words: &str, time: &str) -> Result<Output> {
+    async fn search(&self, context: &Context<'_>, words: &str, time: &str) -> Result<Output> {
+        let db = context.db;
         let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
         if words.is_empty() {
             return Ok(Output::error("Nothing to search for. Set words."));
@@ -193,7 +202,7 @@ impl Web {
             None => None,
         };
         let age = age.as_ref().map(|(age, since)| (*age, since.as_str()));
-        let Some(hits) = self.engines.search(words, age).await else {
+        let Some(hits) = self.engines.search(&context.page, words, age).await else {
             return Ok(Output::error(
                 "The search does not work at the moment. Do not try it again now. Tell the user \
                  so, and that what you know can be outdated.",
