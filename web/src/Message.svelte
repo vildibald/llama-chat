@@ -5,10 +5,12 @@
   import ToolCall from "./ToolCall.svelte";
   import {
     answerText,
+    isAsking,
     toolWork,
     type Entry,
     type PictureActions,
   } from "./items";
+  import type { Decision } from "./api";
   import { copyCode } from "./copy";
   import { render } from "./markdown";
 
@@ -20,14 +22,17 @@
     /** Only for the last answer. */
     onagain?: (() => void) | undefined;
     actions: PictureActions;
+    /** Answers a tool that asks whether it may run. */
+    ondecide: (question: string, decision: Decision) => Promise<boolean>;
   }
 
-  let { entry, answering, work, onagain, actions }: Props = $props();
+  let { entry, answering, work, onagain, actions, ondecide }: Props = $props();
   let copied = $state(false);
   /** Text comes bit by bit and tools have a wheel, which shows that something happens. */
   const isDone = $derived(
     entry.role === "assistant" &&
       (["text", "media"].includes(entry.parts.at(-1)?.kind ?? "") ||
+        isAsking(entry.parts) ||
         entry.parts.some((part) => toolWork(part) !== "")),
   );
 
@@ -78,7 +83,7 @@
       {:else if part.kind === "media"}
         <Files files={part.files} videos={part.videos} {actions} />
       {:else}
-        <ToolCall {part} {actions} />
+        <ToolCall {part} {actions} {ondecide} />
       {/if}
     {/each}
     {#if answering && !isDone && work}

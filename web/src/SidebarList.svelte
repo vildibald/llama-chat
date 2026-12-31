@@ -6,6 +6,8 @@
     name: string;
     href: string;
     busy?: boolean;
+    /** Something waits for the user. */
+    asking?: boolean;
   }
 
   interface Props {
@@ -93,7 +95,9 @@
         >
           {entry.name}
         </a>
-        {#if entry.busy}
+        {#if entry.asking}
+          <span class="asking">Waits for you</span>
+        {:else if entry.busy}
           <span class="running" role="img" aria-label="Is being answered"
           ></span>
         {/if}
@@ -192,6 +196,13 @@
     border-radius: 50%;
     background: var(--accent);
     animation: pulse 1.2s ease-in-out infinite alternate;
+  }
+
+  .asking {
+    flex: none;
+    margin: 0 0.5rem;
+    color: var(--accent);
+    font-size: 13px;
   }
 
   @keyframes pulse {

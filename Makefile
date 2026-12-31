@@ -35,7 +35,7 @@ test-web: $(WEB_DEPS)
 # The page in a real browser, with the real server and a stand-in for llama-lb. Not part of `test`,
 # because it downloads Chromium the first time.
 test-e2e: web
-	$(CARGO) build -p chat-bff
+	$(CARGO) build -p chat-bff -p llama-chat-connect
 	cd web && npx playwright install --only-shell chromium && npx playwright test
 
 # Builds both images and starts deploy/compose.yaml with them. Needs Docker with Compose.

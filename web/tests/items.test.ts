@@ -6,7 +6,9 @@ import {
   addEvent,
   answerText,
   cancelTools,
+  isAsking,
   pictureWork,
+  readArguments,
   toEntries,
   toolWork,
   type Item,
@@ -154,4 +156,48 @@ test("says what is done until a picture is there", () => {
   ]);
   cancelTools(parts);
   assert.deepEqual(parts.map(toolWork), ["", "", ""]);
+});
+
+test("a tool asks until it has an answer", () => {
+  const question = { id: "q", computer: "pc", tool: "run" };
+  const asking = (): Part[] => {
+    const parts: Part[] = [];
+    addEvent(parts, {
+      name: "tool_call",
+      data: { id: "1", name: "pc-app__run", arguments: "{}" },
+    });
+    assert.ok(!isAsking(parts));
+    addEvent(parts, { name: "approval", data: { call: "1", ...question } });
+    assert.ok(isAsking(parts));
+    assert.deepEqual(parts[0]?.kind === "tool" && parts[0].question, question);
+    return parts;
+  };
+
+  const allowed = asking();
+  addEvent(allowed, { name: "approved", data: { call: "1" } });
+  assert.ok(!isAsking(allowed));
+
+  const denied = asking();
+  addEvent(denied, {
+    name: "tool_result",
+    data: { id: "1", output: "No", files: [], is_error: true },
+  });
+  assert.ok(!isAsking(denied));
+
+  const stopped = asking();
+  cancelTools(stopped);
+  assert.ok(!isAsking(stopped));
+});
+
+test("a person can read the arguments of a call", () => {
+  assert.deepEqual(readArguments('{"code":"a\\nb","size":2,"at":[1]}'), [
+    { name: "code", text: "a\nb" },
+    { name: "size", text: "2" },
+    { name: "at", text: "[\n  1\n]" },
+  ]);
+  assert.deepEqual(readArguments("{}"), []);
+  // What is not right is shown as it is.
+  for (const wrong of ["{", "[1]", "null"]) {
+    assert.deepEqual(readArguments(wrong), [{ name: "", text: wrong }]);
+  }
 });

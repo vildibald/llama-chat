@@ -102,6 +102,13 @@ async function answer(
       return;
     }
   }
+  // "call a__b" calls the tool with this name.
+  if (text.startsWith("call ")) {
+    call(text.slice("call ".length), {
+      code: `import bpy${"\n# more".repeat(40)}\nbpy.end()`,
+    });
+    return;
+  }
   // "use a b" calls these tools of the server docs.
   if (text.startsWith("use ")) {
     const names = text.split(" ").slice(1);

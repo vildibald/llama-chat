@@ -163,6 +163,53 @@ export async function getTools(): Promise<ToolServer[]> {
   return list.servers;
 }
 
+/** One of the user's own, see `list` in computers.rs. */
+export interface Computer {
+  id: number;
+  name: string;
+  /** None before it has connected. */
+  seen_at: number | null;
+  /** Those that are connected. They are online when their tools are known. */
+  servers: { name: string; online: boolean }[];
+  /** The names of the tools that run without asking. */
+  allowed: string[];
+}
+
+export interface Computers {
+  /** Whether the operator wants this. */
+  enabled: boolean;
+  /** All tools of the computers run without asking. */
+  yolo: boolean;
+  computers: Computer[];
+}
+
+const COMPUTERS = "/api/computers";
+
+export async function getComputers(): Promise<Computers> {
+  const found = (await (await request(COMPUTERS)).json()) as Partial<Computers>;
+  return { enabled: false, yolo: false, computers: [], ...found };
+}
+
+export async function addPairingCode(): Promise<string> {
+  const response = await request(`${COMPUTERS}/codes`, { method: "POST" });
+  return ((await response.json()) as { code: string }).code;
+}
+
+export async function removeComputer(id: number): Promise<void> {
+  await request(`${COMPUTERS}/${id}`, { method: "DELETE" });
+}
+
+/** Its tools ask again. */
+export async function forgetAllowed(id: number): Promise<void> {
+  await request(`${COMPUTERS}/${id}/allowed`, { method: "DELETE" });
+}
+
+export async function setYolo(on: boolean): Promise<void> {
+  await request(`${COMPUTERS}/yolo`, { method: "PUT", body: { on } });
+}
+
+export type Decision = "once" | "always" | "deny";
+
 export interface Skill {
   name: string;
   description: string;
@@ -440,6 +487,16 @@ export async function changeConversation(
 export async function nameConversation(id: string): Promise<Summary> {
   const response = await request(`${at(id)}/name`, { method: "POST" });
   return (await response.json()) as Summary;
+}
+
+/** Answers a tool that asks whether it may run. */
+export async function decide(
+  id: string,
+  question: string,
+  decision: Decision,
+): Promise<void> {
+  const path = `${at(id)}/approvals/${encodeURIComponent(question)}`;
+  await request(path, { method: "POST", body: { decision } });
 }
 
 export async function deleteConversation(id: string): Promise<void> {

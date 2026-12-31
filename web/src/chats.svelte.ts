@@ -5,6 +5,7 @@ import type { AnswerEvent, FileInfo, Summary } from "./events";
 import {
   addEvent,
   cancelTools,
+  isAsking,
   shown,
   sortOut,
   toEntries,
@@ -359,6 +360,26 @@ export class Chat {
     }
   }
 
+  /** Whether a tool waits for the user. */
+  get asking(): boolean {
+    const last = this.entries.at(-1);
+    return last?.role === "assistant" && isAsking(last.parts);
+  }
+
+  /** Answers a tool that asks. False if that did not work. */
+  async decide(question: string, decision: api.Decision): Promise<boolean> {
+    if (this.id === null) {
+      return false;
+    }
+    try {
+      await api.decide(this.id, question, decision);
+      return true;
+    } catch (error) {
+      this.fail(error);
+      return false;
+    }
+  }
+
   fail(error: unknown): void {
     this.problem = { text: api.explain(error), detail: "" };
     this.#chats.checkSession(error);
@@ -489,6 +510,14 @@ export class Chat {
   }
 }
 
+/** To see whether there are other tools now. */
+const onlineServers = ({ computers }: api.Computers): string =>
+  computers
+    .flatMap(({ servers }) => servers)
+    .filter(({ online }) => online)
+    .map(({ name }) => name)
+    .join();
+
 /** Everything behind the login. */
 export class Chats {
   list = $state<Summary[]>([]);
@@ -497,6 +526,11 @@ export class Chats {
   /** The servers with tools, without a connection as well. */
   servers = $state<api.ToolServer[]>([]);
   skills = $state.raw<api.Skill[]>([]);
+  computers = $state.raw<api.Computers>({
+    enabled: false,
+    yolo: false,
+    computers: [],
+  });
   open = $state<Chat>(new Chat(this));
   /** Why the list or the models are missing. */
   problem = $state("");
@@ -511,12 +545,14 @@ export class Chats {
 
   async load(): Promise<void> {
     try {
-      const [models, page, servers, skills] = await Promise.all([
+      const [models, page, servers, skills, computers] = await Promise.all([
         api.getModels(),
         api.getConversations(),
         api.getTools(),
         api.getSkills(),
+        api.getComputers(),
       ]);
+      this.computers = computers;
       this.servers = servers;
       this.skills = skills;
       this.models = models;
@@ -536,6 +572,30 @@ export class Chats {
     try {
       this.servers = await api.getTools();
     } catch (error) {
+      this.#report(error);
+    }
+  }
+
+  async loadComputers(): Promise<void> {
+    const before = onlineServers(this.computers);
+    try {
+      this.computers = await api.getComputers();
+      if (onlineServers(this.computers) !== before) {
+        await this.loadTools();
+      }
+    } catch (error) {
+      this.#report(error);
+    }
+  }
+
+  /** Lets all tools of the user's computers run without asking, or not any more. */
+  async setYolo(yolo: boolean): Promise<void> {
+    const before = this.computers;
+    this.computers = { ...before, yolo };
+    try {
+      await api.setYolo(yolo);
+    } catch (error) {
+      this.computers = before;
       this.#report(error);
     }
   }

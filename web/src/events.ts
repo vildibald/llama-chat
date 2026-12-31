@@ -8,10 +8,21 @@ export interface FileInfo {
   chars?: number;
 }
 
+/** A tool on a computer of the user asks whether it may run. */
+export interface Question {
+  id: string;
+  computer: string;
+  /** Its name there. */
+  tool: string;
+}
+
 /** The events of an answer, see docs/chat.md. */
 export type AnswerEvent =
   | { name: "text" | "reasoning"; data: { delta: string } }
   | { name: "tool_call"; data: { id: string; name: string; arguments: string } }
+  /** The tool asks whether it may run. */
+  | { name: "approval"; data: Question & { call: string } }
+  | { name: "approved"; data: { call: string } }
   | {
       name: "tool_result";
       data: {
