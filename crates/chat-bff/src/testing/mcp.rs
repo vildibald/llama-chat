@@ -12,8 +12,9 @@ use axum::{
     middleware::{self, Next},
     response::{IntoResponse, Response},
 };
+use futures_util::{SinkExt, StreamExt};
 use rmcp::{
-    ErrorData, RoleServer, ServerHandler,
+    ErrorData, RoleServer, ServerHandler, ServiceExt as _,
     model::{
         CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ListToolsResult,
         PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
@@ -24,6 +25,11 @@ use rmcp::{
     },
 };
 use serde_json::{Map, Value, json};
+use tokio::task::JoinHandle;
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{self, Message, client::IntoClientRequest as _},
+};
 
 use crate::config::{McpServer, Secret};
 
@@ -35,6 +41,8 @@ pub struct McpMock {
 #[derive(Default)]
 pub struct Inner {
     pub tools: Vec<&'static str>,
+    /// Added to what the tools say about themselves.
+    pub changed: &'static str,
     /// Answers nothing but errors.
     pub is_down: bool,
     /// The names and arguments.
@@ -71,6 +79,37 @@ impl McpMock {
         }
     }
 
+    /// Offers the tools as the server `name` on a computer, like the program there. Returns the status
+    /// if llama-chat refuses it. The end of the task is that of the connection.
+    pub async fn connect(&self, url: &str, token: &str, name: &str) -> Result<JoinHandle<()>, u16> {
+        let url = url.replacen("http", "ws", 1);
+        let url = format!("{url}/api/computers/connect?server={name}");
+        let mut request = url.into_client_request().unwrap();
+        let token = format!("Bearer {token}").parse().unwrap();
+        request.headers_mut().insert(AUTHORIZATION, token);
+        let (socket, _) = match connect_async(request).await {
+            Ok(connected) => connected,
+            Err(tungstenite::Error::Http(response)) => return Err(response.status().as_u16()),
+            Err(error) => panic!("{error}"),
+        };
+        let (sink, stream) = socket.split();
+        let sink = sink.with(async |message| {
+            let text = serde_json::to_string(&message).unwrap();
+            Ok::<_, tungstenite::Error>(Message::text(text))
+        });
+        let stream = stream.filter_map(async |message| match message.ok()? {
+            Message::Text(text) => Some(serde_json::from_str(&text).unwrap()),
+            _ => None,
+        });
+        let handler = Handler(Arc::clone(&self.inner));
+        let transport = (Box::pin(sink), Box::pin(stream));
+        Ok(tokio::spawn(async move {
+            if let Ok(service) = handler.serve(transport).await {
+                let _ = service.waiting().await;
+            }
+        }))
+    }
+
     pub fn lock(&self) -> MutexGuard<'_, Inner> {
         self.inner.lock().unwrap()
     }
@@ -103,8 +142,12 @@ impl ServerHandler for Handler {
             "$defs": {"N": {"type": "integer"}},
         }))
         .unwrap();
-        let tools = self.0.lock().unwrap().tools.clone().into_iter();
-        let tools = tools.map(|name| Tool::new(name, format!("does {name}"), schema.clone()));
+        let (tools, changed) = {
+            let inner = self.0.lock().unwrap();
+            (inner.tools.clone().into_iter(), inner.changed)
+        };
+        let tools =
+            tools.map(|name| Tool::new(name, format!("does {name}{changed}"), schema.clone()));
         Ok(ListToolsResult::with_all_items(tools.collect()))
     }
 

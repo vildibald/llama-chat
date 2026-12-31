@@ -13,7 +13,7 @@ Please do not open an issue. Use [Report a vulnerability](https://github.com/vil
 | Operator, who writes the config and the [skills](skills.md) | Everything |
 | llama-lb and the single sign-on provider | Who a user is and what they may do |
 | Admins of llama-lb | [Announcements](announcements.md) for all users. They cannot read conversations |
-| Users | Their own conversations, files and pictures |
+| Users | Their own conversations, files and pictures, and [their own computers](computers.md) |
 | Models, results of tools, files, web pages | **Nothing** |
 
 Whoever can read the database can read all conversations, because they are not encrypted.
@@ -36,7 +36,8 @@ The keys of users who never log in again stay valid in llama-lb. If the old secr
 
 A text that a model or a tool reads can contain instructions, and the model may follow them. This cannot be ruled out, so the damage is limited:
 
-- **The operator chooses the MCP servers.** Users cannot add any. Tools run without asking, so read [this](tools.md#before-you-add-a-server) before adding one.
+- **The operator chooses the MCP servers for all.** Their tools run without asking, so read [this](tools.md#before-you-add-a-server) before adding one.
+- **Users can connect their own computers** if the operator switches it on. Their tools are only there for them, and ask before they run, unless the user has allowed that. [What this protects](computers.md#what-a-tool-may-do), and what it does not. llama-chat never connects to an address that a user enters: the computer connects to llama-chat, with a random token of which only the hash is stored.
 - **The addresses are not checked,** also not for private networks, because chat-docs is in one. Redirects to another server are not followed, so the configured headers stay with the configured server.
 - **Answers are shown as text.** HTML in them is not run, links cannot run scripts and open in a new tab, and pictures from other servers are not loaded, because that would tell them what is in the conversation. The content security policy of the page forbids both as well.
 - **Files** are shown only if they are pictures or videos in a few known formats. Everything else is a download. They come with a policy of their own that allows no scripts.

@@ -12,8 +12,8 @@ publish.workspace = true
 # Error context in the binary.
 anyhow = "1"
 # HTTP server and routing.
-# multipart: messages with pictures.
-axum = { version = "0.8", features = ["multipart"] }
+# multipart: messages with pictures. ws: the computers of users.
+axum = { version = "0.8", features = ["multipart", "ws"] }
 # Decoding of the configured secret.
 base64 = "0.23"
 # Encryption of API keys in the database.
@@ -56,6 +56,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 url = { version = "2.5", features = ["serde"] }
 
 [dev-dependencies]
+# The computers of users.
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+tokio-tungstenite = "0.29"
 # The server side, only for a test server.
 rmcp = { version = "3.17", default-features = false, features = ["server", "transport-streamable-http-server"] }
 tempfile = "3"

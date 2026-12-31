@@ -21,6 +21,7 @@ You need Rust 1.94 or newer, Node 24 or newer with npm, Python 3.12 or newer and
 
 - `crates/chat-bff`: the server. It is the only part that talks to llama-lb, so API keys never reach the browser.
 - `crates/mcp-client`: the [MCP client](mcp-client.md).
+- `crates/connect`: the program for [the computers of users](computers.md).
 - `services/chat-docs`: the MCP server for [Office documents](documents.md), in Python.
 - `web`: the web page, made with Svelte, Vite and TypeScript. `tests` has unit tests, and `e2e` the ones in a browser. Colors come only from `src/colors.css`, which has the golden ones of Rauthy's default theme.
 
@@ -34,6 +35,6 @@ Add a file with the next number to `crates/chat-bff/migrations`. Never change on
 
 ## Release
 
-Start the workflow **Release** on GitHub with a version such as `0.2.0`. It runs all checks, sets the version in `Cargo.toml`, tags it, and publishes the images `llama-chat` and `llama-chat-docs` for amd64 and arm64 on ghcr.io. Both always have the same version. One with a hyphen, such as `0.2.0-rc.1`, does not become `latest`.
+Start the workflow **Release** on GitHub with a version such as `0.2.0`. It runs all checks, sets the version in `Cargo.toml`, tags it, and publishes the images `llama-chat` and `llama-chat-docs` for amd64 and arm64 on ghcr.io. The release also has `llama-chat-connect` for Linux, Windows and macOS. Both always have the same version. One with a hyphen, such as `0.2.0-rc.1`, does not become `latest`.
 
 After the first release, check in the settings of both packages on GitHub that they are public.

@@ -52,7 +52,9 @@ The answer is a stream of server-sent events, with JSON as data:
 |---|---|
 | `text`, `reasoning` | `delta`: the next piece |
 | `question` | The first one, if new files came with the message. `files` has all of them as they are stored. Documents have `chars`, the length of their text |
-| `tool_call` | `id`, `name` and `arguments`, as the model wrote them. The tool runs now |
+| `tool_call` | `id`, `name` and `arguments`, as the model wrote them. The tool runs now, or asks first |
+| `approval` | A tool on a [computer of the user](computers.md#what-a-tool-may-do) asks whether it may run. `id` is that of the question, `call` that of the call, and `computer` and `tool` are names for the user. The answer goes on after the decision |
+| `approved` | The tool of `call` runs now |
 | `tool_result` | `id`, `output`, `is_error` and `files`, each with `id`, `name`, `mime` and `size`. `videos`, if there are any, has the ids of [videos](media.md#videos) that are being made, and `model` is the one that made them, for the [tools for images and videos](media.md) |
 | `media` | `files` and `videos` of a model for images or videos |
 | `done` | The last one. `conversation` with its current title, and `cut_off`: whether the answer ended at the limit for its length |

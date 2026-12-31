@@ -72,6 +72,16 @@ server {
 
     client_max_body_size 25m;      # pictures of a message
 
+    # Only for computers of users, see computers.md.
+    location = /api/computers/connect {
+        proxy_pass http://127.0.0.1:8070;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 1h;
+    }
+
     location / {
         proxy_pass http://127.0.0.1:8070;
         proxy_http_version 1.1;
