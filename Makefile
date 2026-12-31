@@ -25,8 +25,9 @@ fmt: $(WEB_DEPS) $(DOCS_DEPS)
 	cd $(DOCS) && $(DOCS_BIN)/ruff format
 
 # The tests check the web page as the server delivers it. The ignored ones need chat-docs.
+# Not with --all-targets, which leaves out the plain examples, and tests start one.
 test: web test-web test-docs
-	$(CARGO) test --workspace --all-targets -- --include-ignored
+	$(CARGO) test --workspace -- --include-ignored
 
 test-web: $(WEB_DEPS)
 	$(NPM) --prefix web test
