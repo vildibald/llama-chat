@@ -29,6 +29,17 @@ const sizeOf = (page: Page) =>
 
 /** Presses at the first point of the picture, goes through the others and lets go. */
 async function drag(page: Page, ...points: [number, number][]): Promise<void> {
+  // The picture gets its place only after the first frame.
+  await canvas(page).evaluate(async (element) => {
+    const place = (): string => JSON.stringify(element.getBoundingClientRect());
+    const frame = () => new Promise((done) => requestAnimationFrame(done));
+    let before = "";
+    while (before !== place()) {
+      before = place();
+      await frame();
+      await frame();
+    }
+  });
   const box = await canvas(page).boundingBox();
   const width = await canvas(page).evaluate((c: HTMLCanvasElement) => c.width);
   if (!box) {
