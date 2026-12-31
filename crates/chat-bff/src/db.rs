@@ -20,7 +20,7 @@ use sqlx::{
 };
 
 pub use announcements::{Announcement, Draft};
-pub use conversations::{Change, Conversation, Cursor};
+pub use conversations::{Change, Conversation, Cursor, Models};
 pub use files::{FileInfo, Upload};
 pub use pictures::{Deleted, Picture, Version};
 pub use videos::{Unfinished, Video};

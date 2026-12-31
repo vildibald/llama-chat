@@ -124,7 +124,7 @@ impl Setup {
         let token = Secret::new(TOKEN.to_owned());
         keys::provision(&app.app, &token, user).await.unwrap();
         let chat = db
-            .add_conversation(user, "", "m", &[], &[])
+            .add_conversation(user, "", "m".into(), &[], &[])
             .await
             .unwrap()
             .id;

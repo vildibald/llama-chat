@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::{
     auth::{self, Failure, Session},
-    db::{self, Conversation, Cursor},
+    db::{self, Conversation, Cursor, Models},
     state::App,
 };
 
@@ -36,6 +36,10 @@ struct ListQuery {
 #[serde(deny_unknown_fields)]
 struct New {
     model: String,
+    #[serde(default)]
+    image_model: String,
+    #[serde(default)]
+    video_model: String,
     title: Option<String>,
     #[serde(default)]
     tools_off: Vec<String>,
@@ -47,6 +51,9 @@ struct New {
 #[serde(deny_unknown_fields)]
 struct Change {
     model: Option<String>,
+    /// Empty: the chat model chooses.
+    image_model: Option<String>,
+    video_model: Option<String>,
     title: Option<String>,
     tools_off: Option<Vec<String>>,
     skills: Option<Vec<String>>,
@@ -105,13 +112,17 @@ async fn create(
 ) -> Result<(StatusCode, Json<Conversation>), Failure> {
     let Json(new) = body.map_err(|_| Failure::BadRequest)?;
     let title = new.title.as_deref().map(check_title).transpose()?;
-    let model = check_model(&new.model)?;
+    let models = Models {
+        chat: check_model(&new.model)?,
+        image: &new.image_model,
+        video: &new.video_model,
+    };
     let off = check_names(new.tools_off, MAX_TOOLS_OFF)?;
     let skills = check_names(new.skills, MAX_SKILLS)?;
     let title = title.unwrap_or_default();
     let created = app
         .db
-        .add_conversation(user.id, title, model, &off, &skills);
+        .add_conversation(user.id, title, models, &off, &skills);
     let created = created.await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
@@ -148,6 +159,8 @@ async fn change(
     let change = db::Change {
         title,
         model,
+        image_model: change.image_model.as_deref(),
+        video_model: change.video_model.as_deref(),
         tools_off: off.as_deref(),
         skills: skills.as_deref(),
     };
@@ -264,6 +277,20 @@ mod tests {
         assert_eq!(changed["model"], "m2");
         assert_eq!(changed["updated_at"], chat["updated_at"]);
 
+        for (key, other) in [
+            ("image_model", "video_model"),
+            ("video_model", "image_model"),
+        ] {
+            assert_eq!(chat[key], "");
+            for name in ["painter", ""] {
+                let body = json!({key: name});
+                let (_, changed) = setup.ask("ana", Method::PATCH, &path, body).await;
+                assert_eq!(changed[key], name);
+                assert_eq!(changed[other], "");
+                assert_eq!(changed["model"], "m2");
+            }
+        }
+
         assert_eq!(chat["tools_off"], json!([]));
         let body = json!({"tools_off": ["b__x", "a", "a"]});
         let (_, changed) = setup.ask("ana", Method::PATCH, &path, body).await;
@@ -292,9 +319,15 @@ mod tests {
         let (status, _) = setup.ask("ben", Method::PATCH, &path, body).await;
         assert_eq!(status, 404);
         let new = setup
-            .create("ana", json!({"model": "m1", "skills": ["docx"]}))
+            .create(
+                "ana",
+                json!({"model": "m1", "image_model": "painter", "video_model": "filmer",
+                    "skills": ["docx"]}),
+            )
             .await;
         assert_eq!(new["skills"], json!(["docx"]));
+        assert_eq!(new["image_model"], "painter");
+        assert_eq!(new["video_model"], "filmer");
         let new = format!("/{}", new["id"].as_str().unwrap());
         setup.ask("ana", Method::DELETE, &new, Value::Null).await;
 

@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import { PNG } from "./answers.ts";
-import { answers, expect, list, say, stop, test } from "./setup.ts";
+import { answers, expect, list, openModels, say, stop, test } from "./setup.ts";
 
 const cat = { name: "cat.png", mimeType: "image/png", buffer: PNG };
 
@@ -40,6 +40,60 @@ test("makes pictures and goes on with one", async ({ page }) => {
   await page.reload();
   await expect(page.getByRole("img", { name: /^picture-/ })).toHaveCount(3);
   expect(violations).toEqual([]);
+});
+
+test("the user chooses the models for pictures", async ({ page }) => {
+  const { image, video } = await openModels(page);
+  await expect(image.getByLabel("Automatic")).toBeChecked();
+  await expect(image.getByRole("radio")).toHaveCount(4);
+  await expect(image).toContainText("upscaler only changes pictures");
+  // There is only one for videos, so there is nothing to choose.
+  await expect(video).toHaveCount(0);
+  await image.getByLabel("painter").check();
+  await say(page, "draw");
+  await expect(image).toBeHidden();
+  await expect(answers(page)).toContainText("Made with painter");
+  await expect(stop(page)).toBeHidden();
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === "PATCH",
+  );
+  await openModels(page);
+  await image.getByLabel("masker").check();
+  expect((await saved).status()).toBe(200);
+  // The chat model takes another one, and the page says so.
+  await say(page, "change a");
+  await expect(answers(page).last()).toContainText("Made with painter");
+  await expect(stop(page)).toBeHidden();
+
+  // It belongs to the conversation, and new ones begin with the last one.
+  await page.reload();
+  await expect(answers(page).last()).toContainText("Made with painter");
+  await openModels(page);
+  await expect(image.getByLabel("masker")).toBeChecked();
+  await page.getByRole("link", { name: "New chat" }).click();
+  await openModels(page);
+  await expect(image.getByLabel("masker")).toBeChecked();
+  await image.getByLabel("Automatic").check();
+  await page.goBack();
+  await openModels(page);
+  await expect(image.getByLabel("masker")).toBeChecked();
+});
+
+test("the user chooses the model for videos", async ({ page }) => {
+  await page.route("**/api/models", async (route) => {
+    const response = await route.fetch();
+    const { data } = (await response.json()) as { data: object[] };
+    data.push({ id: "animator", can: ["make_video"] });
+    await route.fulfill({ response, json: { data } });
+  });
+  await page.reload();
+  const { video } = await openModels(page);
+  await video.getByLabel("animator").check();
+  await say(page, "Hello");
+  await expect(stop(page)).toBeHidden();
+  await page.reload();
+  await openModels(page);
+  await expect(video.getByLabel("animator")).toBeChecked();
 });
 
 test("shows pictures to a chat model", async ({ page }) => {
@@ -249,5 +303,21 @@ test.describe("on a phone", () => {
       () => document.documentElement.scrollWidth,
     );
     expect(width).toBe(375);
+  });
+
+  test("the buttons of the message box lie in one row", async ({ page }) => {
+    const middle = async (part: Locator) => {
+      const box = await part.boundingBox();
+      return box ? box.y + box.height / 2 : NaN;
+    };
+    const models = page.getByRole("button", { name: "Models, " });
+    const send = page.getByRole("button", { name: "Send" });
+    await models
+      .locator("span")
+      .evaluate((name) => (name.textContent = "a-long-name-".repeat(9)));
+    expect(await middle(send)).toBeCloseTo(await middle(models), 0);
+    await expect(send).toBeInViewport({ ratio: 1 });
+    const { image } = await openModels(page);
+    await expect(image.getByLabel("masker")).toBeInViewport({ ratio: 1 });
   });
 });

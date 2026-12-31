@@ -2,13 +2,13 @@
   import Attachments from "./Attachments.svelte";
   import Commands from "./Commands.svelte";
   import Icon from "./Icon.svelte";
+  import Models from "./Models.svelte";
   import Skills from "./Skills.svelte";
   import Spinner from "./Spinner.svelte";
   import Tools from "./Tools.svelte";
   import type { Chats } from "./chats.svelte";
   import { commandsFor, matching, split, type Command } from "./commands";
   import type { Studio } from "./editor/studio.svelte";
-  import { chatModels } from "./models";
 
   interface Props {
     chats: Chats;
@@ -18,12 +18,9 @@
 
   let { chats, studio, onsend }: Props = $props();
   const chat = $derived(chats.open);
-  const models = $derived(chatModels(chats.models));
   let input = $state<HTMLTextAreaElement>();
   let picker = $state<HTMLInputElement>();
   let isOver = $state(false);
-  /** The model of an old conversation can be gone. */
-  const isKnown = $derived(models.includes(chat.model));
 
   const commands = $derived(commandsFor(chats.skills));
   let hasFocus = $state(false);
@@ -202,21 +199,7 @@
       >
         <Icon name="attach" />
       </button>
-      <select
-        aria-label="Model"
-        disabled={chat.answering}
-        value={chat.model}
-        onchange={(event) => void chat.setModel(event.currentTarget.value)}
-      >
-        {#if !isKnown}
-          <option value={chat.model} disabled>
-            {chat.model ? `${chat.model} (not available)` : "No model"}
-          </option>
-        {/if}
-        {#each models as model (model)}
-          <option value={model}>{model}</option>
-        {/each}
-      </select>
+      <Models {chats} />
       {#if chats.servers.length > 0}
         <Tools {chats} />
       {/if}
@@ -299,25 +282,11 @@
 
   .row {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
   }
 
   .send {
     margin-left: auto;
-  }
-
-  select {
-    min-width: 0;
-    max-width: 100%;
-    padding: 0.25rem;
-    border: 0;
-    border-radius: 6px;
-    background: var(--surface);
-    color: var(--ink-2);
-    font: inherit;
-    font-size: 13px;
-    text-overflow: ellipsis;
   }
 </style>

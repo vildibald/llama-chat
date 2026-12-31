@@ -20,6 +20,7 @@
     info: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 11v5M12 8v.01",
     warning: "M12 4L2.5 20h19zM12 10v4M12 17v.01",
     announce: "M4 10v4h3l9 5V5l-9 5zM19.5 9.5a4 4 0 0 1 0 5",
+    expand: "M7 10l5 5 5-5",
     close: "M6 6l12 12M18 6L6 18",
     // Of the editor.
     editor: "M4 5h16v9M4 5v14h8M4 15l5-5 3 3M15 20l5-5 2 2-5 5h-2z",

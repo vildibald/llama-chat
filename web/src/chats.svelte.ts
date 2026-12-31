@@ -9,20 +9,28 @@ import {
   sortOut,
   toEntries,
   type Entry,
+  type Makes,
 } from "./items";
 import {
   chatModels,
+  imageModels,
   MAX_DOCUMENTS,
   MAX_PICTURES,
   MAX_UPLOAD,
   namer,
   obstacle,
+  videoModels,
+  type Choice,
   type Model,
 } from "./models";
 import { prepare, release, type Attachment } from "./pictures";
 import { route } from "./route.svelte";
 
 const LAST_MODEL = "llama-chat-model";
+const LAST_TOOL_MODEL: Record<Makes, string> = {
+  image: "llama-chat-image-model",
+  video: "llama-chat-video-model",
+};
 /** After how many answers a conversation still can get its title, if the model was busy before. */
 const MAX_TITLE_TRIES = 3;
 
@@ -41,6 +49,8 @@ export class Chat {
   id = $state<string | null>(null);
   title = $state("");
   model = $state("");
+  /** Those for the tools for pictures and videos. Empty: the chat model chooses. */
+  toolModels = $state<Record<Makes, string>>({ image: "", video: "" });
   /** The names of the servers and tools that are switched off. */
   toolsOff = $state<string[]>([]);
   /** The names of the skills that are always loaded. */
@@ -75,10 +85,14 @@ export class Chat {
     this.id = id;
     this.loading = true;
     try {
-      const { title, model, tools_off, skills, items } =
+      const { title, model, tools_off, skills, items, ...models } =
         await api.getConversation(id);
       this.title = title;
       this.model = model;
+      this.toolModels = {
+        image: models.image_model,
+        video: models.video_model,
+      };
       this.toolsOff = tools_off;
       this.pinned = skills;
       this.entries = toEntries(items);
@@ -280,6 +294,22 @@ export class Chat {
     }
   }
 
+  /** Chooses the model for the tools for pictures or videos, from the next message on. */
+  async setToolModel(kind: Makes, name: string): Promise<void> {
+    const before = this.toolModels[kind];
+    this.toolModels[kind] = name;
+    localStorage.setItem(LAST_TOOL_MODEL[kind], name);
+    if (this.id === null) {
+      return;
+    }
+    try {
+      await api.changeConversation(this.id, { [`${kind}_model`]: name });
+    } catch (error) {
+      this.toolModels[kind] = before;
+      this.fail(error);
+    }
+  }
+
   /** Switches a server or a tool on or off, from the next message on. */
   async switchTool(name: string, on: boolean): Promise<void> {
     const before = this.toolsOff;
@@ -377,11 +407,13 @@ export class Chat {
   }
 
   async #create(): Promise<string> {
-    const created = await api.createConversation(
-      this.model,
-      this.toolsOff,
-      this.pinned,
-    );
+    const created = await api.createConversation({
+      model: this.model,
+      image_model: this.toolModels.image,
+      video_model: this.toolModels.video,
+      tools_off: this.toolsOff,
+      skills: this.pinned,
+    });
     this.id = created.id;
     this.#chats.created(this, created);
     return created.id;
@@ -492,6 +524,7 @@ export class Chats {
       this.next = page.next;
       if (!this.open.model && this.open.id === null) {
         this.open.model = this.#usualModel();
+        this.open.toolModels = this.#usualToolModels();
       }
     } catch (error) {
       this.#report(error);
@@ -540,6 +573,7 @@ export class Chats {
     this.open = running ?? new Chat(this);
     if (id === null) {
       this.open.model = this.#usualModel();
+      this.open.toolModels = this.#usualToolModels();
     } else if (!running) {
       void this.open.load(id);
     }
@@ -640,6 +674,18 @@ export class Chats {
   #report(error: unknown): void {
     this.problem = api.explain(error);
     this.checkSession(error);
+  }
+
+  /** The last ones that the user has chosen, if they are still there. */
+  #usualToolModels(): Record<Makes, string> {
+    const usual = (kind: Makes, able: Choice[]): string => {
+      const last = localStorage.getItem(LAST_TOOL_MODEL[kind]) ?? "";
+      return able.some(({ id }) => id === last) ? last : "";
+    };
+    return {
+      image: usual("image", imageModels(this.models)),
+      video: usual("video", videoModels(this.models)),
+    };
   }
 
   #usualModel(): string {

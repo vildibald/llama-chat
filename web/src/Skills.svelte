@@ -16,7 +16,8 @@
 <Menu
   name="Skills"
   icon="skills"
-  {count}
+  text={String(count)}
+  label="{count} on"
   onopen={() => void chats.loadSkills()}
 >
   <p>

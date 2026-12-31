@@ -465,7 +465,10 @@ impl Turn {
         let documents = Documents::load(&self.app.db, user, id, &self.items).await?;
         let context = Context { seen, documents };
         let mut servers = self.app.tools.servers();
-        servers.extend(media::tools::server(&self.models));
+        servers.extend(media::tools::server(
+            &self.models,
+            self.conversation.models(),
+        ));
         let messages: Vec<_> = self.items.iter().map(pictures::files_of).collect();
         if documents::is_cut(messages.iter().map(Vec::as_slice)) {
             servers.push(documents::server());
@@ -613,6 +616,7 @@ impl Turn {
                 text,
                 files,
                 videos,
+                model,
                 is_error,
             } = output;
             // First, so that the browser can load them as soon as it knows of them.
@@ -620,6 +624,9 @@ impl Turn {
             let mut extra = json!({"files": files, "is_error": is_error});
             if !videos.is_empty() {
                 extra["videos"] = json!(videos);
+            }
+            if let Some(model) = model {
+                extra["model"] = model.into();
             }
             if !self.is_stopped() {
                 let mut shown = extra.clone();
@@ -687,6 +694,7 @@ impl Turn {
                     key: &self.key,
                     conversation: &self.conversation.id,
                     models: &self.models,
+                    chosen: self.conversation.models(),
                     pictures: &pictures::all(&self.items),
                 };
                 context.call(&call.name, arguments.clone()).await
