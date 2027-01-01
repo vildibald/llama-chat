@@ -3,7 +3,7 @@
 
   import Spinner from "../Spinner.svelte";
   import type { Change, Result } from "./change.svelte";
-  import { hasTip, isShape, type Drawing } from "./drawing.svelte";
+  import { hasTip, isMarking, isShape, type Drawing } from "./drawing.svelte";
   import {
     fit,
     pinch,
@@ -346,7 +346,7 @@
       style:filter={drawing.filter}
       {@attach mount(drawing.board.element)}
     ></div>
-    {#if options.tool === "mark" && drawing.mark && !change.result}
+    {#if isMarking(options.tool) && drawing.mark && !change.result}
       <div
         class={{ picture: true, mark: true, working: change.working }}
         {@attach mount(drawing.mark.element)}

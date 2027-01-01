@@ -8,8 +8,10 @@ import {
   sizeForModel,
   soften,
   toMask,
+  toPlate,
 } from "../src/editor/area.ts";
 import { Blur } from "../src/editor/blur.ts";
+import { eraserPrompt } from "../src/editor/erase.ts";
 import { fromHex, readCode, toCode, toHex } from "../src/editor/colors.ts";
 import {
   clip,
@@ -304,6 +306,20 @@ test("the result covers the mark and fades out before the cut-out ends", () => {
   cover.forEach((value, index) =>
     assert.equal(mask[index * 4 + 3], value > 0 ? 0 : 255),
   );
+  // So does what hides the thing from the model.
+  const plate = toPlate(cover, { red: 1, green: 2, blue: 3 });
+  cover.forEach((value, index) =>
+    assert.deepEqual(
+      [...plate.slice(index * 4, index * 4 + 4)],
+      value > 0 ? [1, 2, 3, 255] : [0, 0, 0, 0],
+    ),
+  );
+});
+
+test("the wish of the user comes after the prompt of the eraser", () => {
+  const plain = eraserPrompt(" ");
+  assert.match(plain, /^The flat magenta area is a hole .* as it is\.$/);
+  assert.equal(eraserPrompt(" a brick wall "), `${plain} a brick wall`);
 });
 
 /** Every letter is half as wide as high. */

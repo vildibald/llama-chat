@@ -62,6 +62,7 @@ export const videoModels = (models: Model[]): Choice[] =>
 export function editorModels(
   models: Model[],
   work: "make_image" | "edit_image",
+  erases = false,
 ): string[] {
   const rank = ({ can, preferred }: Model): number => {
     if (preferred.includes(work)) {
@@ -70,10 +71,17 @@ export function editorModels(
     // Upscalers are seldom what is meant.
     return can.includes("make_image") ? 1 : 2;
   };
-  return models
-    .filter(({ can }) => can.includes(work))
-    .sort((a, b) => rank(a) - rank(b))
-    .map(({ id }) => id);
+  return (
+    models
+      .filter(({ can }) => can.includes(work))
+      // An upscaler would bring back what should go.
+      .filter(
+        ({ can }) =>
+          !erases || can.includes("make_image") || can.includes("mask"),
+      )
+      .sort((a, b) => rank(a) - rank(b))
+      .map(({ id }) => id)
+  );
 }
 
 /** The one that finds names: the usual one, or another one if it cannot see but has to. */

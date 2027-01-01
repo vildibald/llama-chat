@@ -21,7 +21,8 @@ import {
   scaleLabel,
   type Label,
 } from "./labels.ts";
-import { Mark } from "./mark.ts";
+import { HOLE } from "./erase.ts";
+import { Mark, PURPLE } from "./mark.ts";
 import {
   arrowHead,
   boundsOf,
@@ -34,6 +35,7 @@ import { Stroke } from "./strokes.ts";
 export type Tool =
   | "move"
   | "mark"
+  | "erase"
   | "brush"
   | "eraser"
   | "blur"
@@ -47,8 +49,12 @@ export type Tool =
 const SHAPES: Tool[] = ["line", "arrow", "rectangle", "ellipse"];
 export const isShape = (tool: Tool): tool is ShapeKind => SHAPES.includes(tool);
 /** What is drawn with a round tip. */
+/** Whether a tool marks something for a model. */
+export const isMarking = (tool: Tool): boolean =>
+  tool === "mark" || tool === "erase";
+
 export const hasTip = (tool: Tool): boolean =>
-  ["mark", "brush", "eraser", "blur"].includes(tool);
+  isMarking(tool) || ["brush", "eraser", "blur"].includes(tool);
 
 export const MAX_TIP = 600;
 
@@ -75,11 +81,11 @@ export class Options {
 
   /** The size of the round tip. */
   get tip(): number {
-    return this.tool === "mark" ? this.marking : this.size;
+    return isMarking(this.tool) ? this.marking : this.size;
   }
 
   set tip(value: number) {
-    if (this.tool === "mark") {
+    if (isMarking(this.tool)) {
       this.marking = value;
     } else {
       this.size = value;
@@ -163,12 +169,23 @@ export class Drawing {
   }
 
   /** What is not applied yet is gone, but not a text. */
+  /** In the color of the tool: the same mark is for changing and for erasing. */
+  #paintMark(): void {
+    const { mark } = this;
+    const color = this.options.tool === "erase" ? HOLE : PURPLE;
+    if (mark && mark.color !== color && isMarking(this.options.tool)) {
+      mark.color = color;
+      mark.show(this.board.all, null, false);
+    }
+  }
+
   choose(tool: Tool): void {
     this.#conclude();
     this.discard();
     this.#selected = null;
     this.options.tool = tool;
     this.crop = tool === "crop" ? this.board.all : null;
+    this.#paintMark();
   }
 
   /** Forgets a crop and an adjustment that are not applied. */
@@ -182,8 +199,9 @@ export class Drawing {
   /** `reach` is how far from a corner still counts, in pixels of the picture. */
   down(point: Point, reach: number): void {
     const { tool, size, softness, strength } = this.options;
-    if (tool === "mark") {
+    if (isMarking(tool)) {
       this.mark ??= new Mark(this.size);
+      this.#paintMark();
       const tip = { size: this.options.marking, softness: 0 };
       const stroke = new Stroke(this.size, tip);
       this.#action = { kind: "mark", mark: this.mark, stroke };

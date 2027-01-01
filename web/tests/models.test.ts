@@ -94,4 +94,15 @@ test("the editor begins with the preferred model, and not with an upscaler", () 
   const all = [upscaler, ...models, other];
   assert.deepEqual(editorModels(all, "edit_image"), ["other", "painter", "up"]);
   assert.deepEqual(editorModels(all, "make_image"), ["painter", "other"]);
+  // An upscaler cannot erase, but a model with a mask can.
+  const masker: Model = {
+    id: "masker",
+    can: ["edit_image", "mask"],
+    preferred: [],
+  };
+  assert.deepEqual(editorModels([...all, masker], "edit_image", true), [
+    "other",
+    "painter",
+    "masker",
+  ]);
 });

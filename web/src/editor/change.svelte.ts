@@ -1,9 +1,10 @@
 import * as api from "../api";
 import type { Chats } from "../chats.svelte";
 import { editorModels, type Ability } from "../models";
-import { cutAround, sizeForModel, soften, toMask } from "./area";
+import { cutAround, sizeForModel, soften, toMask, toPlate } from "./area";
 import { encode } from "./encode";
 import type { Drawing } from "./drawing.svelte";
+import { eraserPrompt, HOLE } from "./erase";
 import { within, type Rect, type Size } from "./geometry";
 
 /** More would be too much memory for a phone, and for a request. */
@@ -21,12 +22,19 @@ export interface Result {
   replaces: boolean;
 }
 
-type Purpose = "edit" | "make";
-const NEEDED = { edit: "edit_image", make: "make_image" } as const;
+export type Purpose = "edit" | "erase" | "make";
+/** What works on a picture that is there. */
+export type Work = Exclude<Purpose, "make">;
+const NEEDED = {
+  edit: "edit_image",
+  erase: "edit_image",
+  make: "make_image",
+} as const;
 
 /** The work of models on pictures of the editor. */
 export class Change {
-  prompt = $state("");
+  /** What the user has typed for each of them. */
+  prompts = $state<Record<Work, string>>({ edit: "", erase: "" });
   working = $state(false);
   problem = $state("");
   result = $state.raw<Result | null>(null);
@@ -49,7 +57,8 @@ export class Change {
   }
 
   models(purpose: Purpose): string[] {
-    return editorModels(this.#chats.models, NEEDED[purpose]);
+    const erases = purpose === "erase";
+    return editorModels(this.#chats.models, NEEDED[purpose], erases);
   }
 
   /** The chosen model. Empty if there is none. */
@@ -64,16 +73,24 @@ export class Change {
     localStorage.setItem(LAST_MODELS, JSON.stringify(this.#chosen));
   }
 
-  #can(ability: Ability): boolean {
-    const model = this.model("edit");
+  #can(work: Work, ability: Ability): boolean {
+    const model = this.model(work);
     const found = this.#chats.models.find(({ id }) => id === model);
     return found?.can.includes(ability) ?? false;
   }
 
   /** What the model would work on, or what is missing. */
-  hint(drawing: Drawing): { ready: boolean; text: string } {
-    const hasText = this.prompt.trim() !== "";
-    const isOptional = !this.#can("make_image");
+  hint(drawing: Drawing, work: Work): { ready: boolean; text: string } {
+    if (work === "erase") {
+      return drawing.marked
+        ? { ready: true, text: "What is marked disappears." }
+        : {
+            ready: false,
+            text: "Mark what should disappear, with its shadow.",
+          };
+    }
+    const hasText = this.prompts.edit.trim() !== "";
+    const isOptional = !this.#can("edit", "make_image");
     if (drawing.marked) {
       return hasText
         ? { ready: true, text: "Only what is marked changes." }
@@ -91,17 +108,20 @@ export class Change {
   }
 
   /** Changes what is marked, or the whole picture. */
-  async run(drawing: Drawing): Promise<void> {
-    if (this.working || !this.hint(drawing).ready) {
+  async run(drawing: Drawing, work: Work): Promise<void> {
+    if (this.working || !this.hint(drawing, work).ready) {
       return;
     }
     drawing.cancel();
     const { board, marked, mark } = drawing;
     const size = board.size;
-    const order = { model: this.model("edit"), prompt: this.prompt.trim() };
+    const erases = work === "erase";
+    const text = this.prompts[work].trim();
+    const prompt = erases ? eraserPrompt(text) : text;
+    const order = { model: this.model(work), prompt };
     // Such a model decides about the size.
-    const isFree = !marked && !this.#can("make_image");
-    const takesMask = this.#can("mask");
+    const isFree = !marked && !this.#can(work, "make_image");
+    const takesMask = this.#can(work, "mask");
     this.result = null;
     await this.#work(async (signal) => {
       const rect = marked ? cutAround(marked, size) : board.all;
@@ -117,6 +137,10 @@ export class Change {
         const { x, y, width, height } = rect;
         const to = [0, 0, sent.width, sent.height] as const;
         context.drawImage(board.element, x, y, width, height, ...to);
+        if (cover && erases) {
+          // Most models get no mask, so they have to see what to fill.
+          context.drawImage(plate(cover, rect), ...to);
+        }
       });
       const mask = cover && takesMask ? await maskOf(cover, rect, sent) : null;
       const made = await api.generate(
@@ -237,6 +261,14 @@ function canvas(
   context.imageSmoothingQuality = "high";
   paint(context);
   return element;
+}
+
+/** Hides the thing, so that the model does not draw it again. */
+function plate(cover: Uint8Array, rect: Rect): HTMLCanvasElement {
+  return canvas(rect, (context) => {
+    const pixels = toPlate(cover, HOLE);
+    context.putImageData(new ImageData(pixels, rect.width, rect.height), 0, 0);
+  });
 }
 
 async function maskOf(

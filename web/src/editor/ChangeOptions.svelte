@@ -1,13 +1,18 @@
 <script lang="ts">
   import Spinner from "../Spinner.svelte";
+  import type { Work } from "./change.svelte";
   import type { Drawing } from "./drawing.svelte";
   import type { Studio } from "./studio.svelte";
 
-  let { drawing, studio }: { drawing: Drawing; studio: Studio } = $props();
+  let {
+    drawing,
+    studio,
+    work,
+  }: { drawing: Drawing; studio: Studio; work: Work } = $props();
 
   const { change } = $derived(studio);
   const { options } = $derived(drawing);
-  const hint = $derived(change.hint(drawing));
+  const hint = $derived(change.hint(drawing, work));
 </script>
 
 {#if change.result}
@@ -26,7 +31,7 @@
   <div class="buttons">
     <button
       data-hint="Asks the model again, with the same description."
-      onclick={() => change.run(drawing)}
+      onclick={() => change.run(drawing, work)}
     >
       Try again
     </button>
@@ -50,7 +55,9 @@
     <input type="checkbox" bind:checked={options.removes} /> Take away from the mark
   </label>
   <button
-    data-hint="Removes the whole mark. Without one, the whole picture changes."
+    data-hint={work === "erase"
+      ? "Removes the whole mark, so that you can begin again."
+      : "Removes the whole mark. Without one, the whole picture changes."}
     disabled={!drawing.marked}
     onclick={() => drawing.clearMark()}
   >
@@ -59,23 +66,30 @@
   <form
     onsubmit={(event) => {
       event.preventDefault();
-      void change.run(drawing);
+      void change.run(drawing, work);
     }}
   >
     <label>
       <span>Model</span>
       <select
-        value={change.model("edit")}
-        onchange={(event) => change.choose("edit", event.currentTarget.value)}
+        value={change.model(work)}
+        onchange={(event) => change.choose(work, event.currentTarget.value)}
       >
-        {#each change.models("edit") as model (model)}
+        {#each change.models(work) as model (model)}
           <option value={model}>{model}</option>
         {/each}
       </select>
     </label>
     <label>
-      <span>What to change</span>
-      <textarea rows="3" bind:value={change.prompt}></textarea>
+      <span>
+        {work === "erase" ? "Anything else? (optional)" : "What to change"}
+      </span>
+      <textarea
+        rows={work === "erase" ? 2 : 3}
+        placeholder={work === "erase"
+          ? "Such as: behind it is a brick wall"
+          : ""}
+        bind:value={change.prompts[work]}></textarea>
     </label>
     <p>{hint.text}</p>
     <button
@@ -83,7 +97,7 @@
       data-hint="Sends the picture to the model. You can compare the result before you keep it."
       disabled={!hint.ready}
     >
-      Go
+      {work === "erase" ? "Erase" : "Go"}
     </button>
   </form>
 {/if}
