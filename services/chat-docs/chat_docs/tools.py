@@ -103,7 +103,7 @@ def make_tools(templates: Path | None = None) -> list[Tool]:
     """Raises ValueError when a template cannot be used."""
     word = find(templates, "document.docx", document)
     slides = find(templates, "deck.pptx", deck)
-    again = " To change a file, call this again with the whole content."
+    again = " It always makes a new file with the whole content."
     return [
         Tool(
             "create_xlsx",
@@ -171,7 +171,7 @@ def unpack(arguments: dict[str, Any]) -> dict[str, Any]:
                 pass
         return value
 
-    lists = ("sheets", "blocks", "slides")
+    lists = ("sheets", "blocks", "slides", "edits")
     return {key: one(value) if key in lists else value for key, value in arguments.items()}
 
 
@@ -182,7 +182,8 @@ def explain(error: ValidationError) -> str:
         place = ""
         for depth, part in enumerate(problem["loc"]):
             # The library names the kinds of blocks and cells, which means nothing to the model.
-            kind = depth == 2 and problem["loc"][0] in ("blocks", "slides")
+            before = ("", "", *problem["loc"][:depth])[-2:]
+            kind = before[0] in ("blocks", "slides", "edits") or before[1] == "new_slide"
             if kind or (isinstance(part, str) and not part.isidentifier()) or part == "float":
                 continue
             place += f"[{part}]" if isinstance(part, int) else f".{part}"

@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     auth::Failure,
-    db::FileInfo,
+    db::{Db, FileInfo},
     tools::{File, Output, Server, Tool, Tools, number},
 };
 
@@ -19,6 +19,13 @@ use crate::{
 pub const MAX: usize = 4;
 /// The tool of chat-docs. Models do not get it.
 pub const READER: &str = "docs__read_attachment";
+/// The tools of chat-docs that change a file. They need its content, but a model only gives its
+/// number.
+const EDITORS: [&str; 3] = ["docs__edit_xlsx", "docs__edit_docx", "docs__edit_pptx"];
+const FILE: &str = "file";
+/// Of a file that can be changed, as many as a message can have. chat-docs takes requests of 30 MB,
+/// and base64 makes files longer by a third.
+const MAX_EDITED: usize = 20 << 20;
 /// The name of the built-in tool in the list of servers.
 pub const SERVER: &str = "files";
 const READ: &str = "files__read_file";
@@ -127,9 +134,67 @@ fn among(files: &[FileInfo]) -> impl Iterator<Item = (&FileInfo, usize)> {
     files.iter().filter_map(|file| Some((file, file.chars?)))
 }
 
-/// The documents of a conversation. The first one is file 1.
-pub fn all(files: impl Iterator<Item = FileInfo>) -> Vec<FileInfo> {
-    files.filter(|file| file.chars.is_some()).collect()
+/// Whether a file that a tool has made gets a number, so that it can be changed.
+pub fn is_office(file: &FileInfo) -> bool {
+    file.mime.starts_with(OFFICE)
+}
+
+pub fn is_editor(tool: &str) -> bool {
+    EDITORS.contains(&tool)
+}
+
+/// A tool of an MCP server as models get it. None if it is not for them.
+pub fn for_models(mut tool: Tool) -> Option<Tool> {
+    if tool.name == READER {
+        return None;
+    }
+    if is_editor(&tool.name)
+        && let Some(file) = tool.parameters["properties"].get_mut(FILE)
+    {
+        *file = json!({
+            "type": "integer",
+            "description": "The number of the file, such as 2 for file 2",
+        });
+    }
+    Some(tool)
+}
+
+/// Runs a tool that changes one of the files of a conversation.
+pub async fn edit(
+    (db, user): (&Db, i64),
+    tools: &dyn Tools,
+    tool: &str,
+    mut arguments: Map<String, Value>,
+    all: &[FileInfo],
+) -> Output {
+    let found = number(&arguments, FILE).and_then(|number| all.get(number.checked_sub(1)?));
+    let Some(info) = found else {
+        return Output::error(if all.is_empty() {
+            "There is no file in this conversation. Ask the user to attach it.".to_owned()
+        } else {
+            let names = all.iter().enumerate();
+            let names = names.map(|(at, file)| format!("{} is {:?}", at + 1, file.name));
+            let names = names.collect::<Vec<_>>().join(", ");
+            format!("There is no such file. Set file to a number: {names}.")
+        });
+    };
+    if info.size > MAX_EDITED {
+        return Output::error(format!("{:?} is too large to be changed.", info.name));
+    }
+    let file = match db.file(user, &info.id).await {
+        Ok(Some(file)) => file,
+        Ok(None) => return Output::error("The file is not there any more."),
+        Err(error) => {
+            tracing::error!("{error:#}");
+            return Output::error("The file could not be read.");
+        }
+    };
+    let content = STANDARD.encode(file.content);
+    arguments.insert(
+        FILE.to_owned(),
+        json!({"name": file.name, "content": content}),
+    );
+    tools.call(tool, arguments).await
 }
 
 /// How much of each document of a message a model gets. Short ones leave their room to the others.
@@ -215,7 +280,13 @@ pub fn is_cut<'a>(mut messages: impl Iterator<Item = &'a [FileInfo]>) -> bool {
 /// Runs the tool.
 pub fn call(arguments: &Map<String, Value>, all: &[FileInfo], texts: &Texts) -> Output {
     let number = |field: &str| number(arguments, field);
-    let found = number("file").and_then(|number| all.get(number.checked_sub(1)?));
+    let found = number(FILE).and_then(|number| all.get(number.checked_sub(1)?));
+    if let Some(file) = found.filter(|file| file.chars.is_none()) {
+        return Output::error(format!(
+            "A tool has made {:?}. What is in it follows from the calls of the tool.",
+            file.name
+        ));
+    }
     let Some((file, text)) = found.and_then(|file| Some((file, texts.get(&file.id)?))) else {
         return Output::error(format!(
             "There is no such file. Set file to a number from 1 to {}.",

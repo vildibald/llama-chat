@@ -25,13 +25,13 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc::{self, Sender};
 
-use self::pictures::{Documents, Seen};
+use self::pictures::Seen;
 use crate::{
     auth::{self, Failure, Session},
     computers::{Decision, Offered},
     config::Secret,
     db::{Conversation, FileInfo, Preferred, Upload, User},
-    documents,
+    documents::{self, Texts},
     events::{self, Event, Problem},
     keys,
     llama_lb::KeyError,
@@ -477,8 +477,8 @@ impl Turn {
             Seen::new()
         };
         let (user, id) = (self.user.id, &self.conversation.id);
-        let documents = Documents::load(&self.app.db, user, id, &self.items).await?;
-        let context = Context { seen, documents };
+        let texts = pictures::texts(&self.app.db, user, id, &self.items).await?;
+        let context = Context { seen, texts };
         let mut servers = self.app.tools.servers();
         servers.extend(self.app.computers.servers(user));
         servers.extend(media::tools::server(&self.models, self.choices()));
@@ -525,7 +525,7 @@ impl Turn {
                 items.retain(|item| item["type"] != "function_call");
             }
             let calls: Vec<Call> = items.iter_mut().filter_map(Call::of).collect();
-            let results = self.run_tools(&offer, &calls, &context.documents).await;
+            let results = self.run_tools(&offer, &calls, &context.texts).await;
             items.extend(results);
             self.save(items).await?;
             let end = end?;
@@ -626,7 +626,7 @@ impl Turn {
 
     /// Runs the calls one after the other. Each one gets a result, because models do not accept a
     /// history where one is missing.
-    async fn run_tools(&self, offer: &Offer, calls: &[Call], documents: &Documents) -> Vec<Value> {
+    async fn run_tools(&self, offer: &Offer, calls: &[Call], texts: &Texts) -> Vec<Value> {
         let mut results = Vec::new();
         for call in calls {
             let shown = json!({"id": call.id, "name": call.name, "arguments": call.arguments});
@@ -635,7 +635,7 @@ impl Turn {
                 _ = self.stopped() => Output::error("The user cancelled this call."),
                 output = async {
                     self.send("tool_call", shown).await;
-                    self.run_tool(offer, call, documents).await
+                    self.run_tool(offer, call, texts).await
                 } => output,
             };
             self.drop_excess(call, &mut output).await;
@@ -708,7 +708,7 @@ impl Turn {
         kept
     }
 
-    async fn run_tool(&self, offer: &Offer, call: &Call, documents: &Documents) -> Output {
+    async fn run_tool(&self, offer: &Offer, call: &Call, texts: &Texts) -> Output {
         if let Some(refusal) = offer.refusal(&call.name) {
             return Output::error(refusal);
         }
@@ -717,7 +717,12 @@ impl Turn {
                 self.app.skills.call(&call.name, arguments)
             }
             Ok(arguments) if documents::is_built_in(&call.name) => {
-                documents::call(arguments, &documents.all, &documents.texts)
+                documents::call(arguments, &pictures::documents(&self.items), texts)
+            }
+            Ok(arguments) if documents::is_editor(&call.name) => {
+                let (owner, tools) = ((&self.app.db, self.user.id), &*self.app.tools);
+                let all = pictures::documents(&self.items);
+                documents::edit(owner, tools, &call.name, arguments.clone(), &all).await
             }
             Ok(arguments) if memory::is_built_in(&call.name) => {
                 let (db, id) = (&self.app.db, &self.conversation.id);
@@ -731,7 +736,7 @@ impl Turn {
                     db: &self.app.db,
                     tools: &*self.app.tools,
                     items: &self.items,
-                    documents: &documents.texts,
+                    documents: texts,
                     page: web_search::browser::OpenPage {
                         user: self.user.id,
                         conversation: &self.conversation.id,
@@ -868,12 +873,12 @@ impl Call {
 /// What belongs to the messages of a conversation.
 struct Context {
     seen: Seen,
-    documents: Documents,
+    texts: Texts,
 }
 
 /// What the model gets to see of a conversation.
 fn history(items: &[Value], context: &Context) -> Vec<Value> {
-    let all = pictures::all(items);
+    let (all, documents) = (pictures::all(items), pictures::documents(items));
     let turn = items.iter().rposition(is_from_user).unwrap_or_default();
     // Reasoning only matters while the model still works on the same message. After the last call,
     // it is from an answer that broke off.
@@ -885,7 +890,7 @@ fn history(items: &[Value], context: &Context) -> Vec<Value> {
             continue;
         }
         let mut item = item.clone();
-        pictures::explain(&mut item, &all, &context.seen, &context.documents);
+        pictures::explain(&mut item, &all, &context.seen, &documents, &context.texts);
         // A message without an answer. Many chat templates want the roles to alternate.
         if let Some(last) = history
             .last_mut()

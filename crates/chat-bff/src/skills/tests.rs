@@ -38,6 +38,8 @@ fn the_built_in_skills_are_valid() {
     let skills = Skills::load(&config::Skills::default()).unwrap();
     for kind in ["docx", "pptx", "xlsx"] {
         assert_eq!(skills.0[kind].tools, [format!("docs__create_{kind}")]);
+        let edit = &skills.0[&format!("edit-{kind}")];
+        assert_eq!(edit.tools, [format!("docs__edit_{kind}")]);
     }
     let none = config::Skills {
         built_in: false,
@@ -64,7 +66,11 @@ fn reads_a_folder() {
     write(path, ".hidden/x", "");
     let skills = Skills::load(&config(&folder, true)).unwrap();
     let all: Vec<_> = skills.0.keys().map(String::as_str).collect();
-    assert_eq!(all, ["docx", "pptx", "report", "xlsx"]);
+    let edit = ["edit-docx", "edit-pptx", "edit-xlsx"];
+    assert_eq!(
+        all,
+        [&["docx"], &edit[..], &["pptx", "report", "xlsx"]].concat()
+    );
     // It replaces the built-in one.
     assert_eq!(skills.0["xlsx"].instructions, "Be brief.");
     let report = &skills.0["report"];

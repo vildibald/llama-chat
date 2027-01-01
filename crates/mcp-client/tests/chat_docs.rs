@@ -13,7 +13,7 @@ use std::{
 
 use http::{HeaderValue, header::AUTHORIZATION};
 use mcp_client::{Client, Server, model::ResourceContents};
-use serde_json::from_str;
+use serde_json::{from_str, from_value, json};
 use tokio::{
     process::Command,
     time::{Instant, sleep},
@@ -56,6 +56,9 @@ async fn makes_a_file_of_each_kind() -> anyhow::Result<()> {
             "create_xlsx",
             "create_docx",
             "create_pptx",
+            "edit_xlsx",
+            "edit_docx",
+            "edit_pptx",
             "read_attachment"
         ]
     );
@@ -74,6 +77,23 @@ async fn makes_a_file_of_each_kind() -> anyhow::Result<()> {
         assert!(uri.ends_with(kind), "{uri}");
         // The start of every zip archive.
         assert!(blob.starts_with("UEsD"), "{kind}");
+
+        let edit = match kind {
+            "xlsx" => json!({"type": "rename_sheet", "sheet": "Predaj", "new_name": "Sales"}),
+            "docx" => {
+                json!({"type": "insert_blocks", "after": null, "blocks": [{"type": "paragraph", "text": "New"}]})
+            }
+            _ => json!({"type": "delete_slide", "deleted_slide": 2}),
+        };
+        let file = json!({"name": format!("a.{kind}"), "content": blob});
+        let arguments = json!({"file": file, "edits": [edit]});
+        let result = client
+            .call(&format!("edit_{kind}"), from_value(arguments)?)
+            .await?;
+        assert_ne!(result.is_error, Some(true), "{result:?}");
+        let outline = result.content[0].as_text().expect("an outline");
+        assert!(outline.text.starts_with("Changed "), "{}", outline.text);
+        assert!(result.content[1].as_resource().is_some());
     }
     Ok(())
 }

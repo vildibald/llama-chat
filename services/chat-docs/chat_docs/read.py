@@ -41,9 +41,14 @@ class Unreadable(Exception):
 
 def read(content: bytes) -> str:
     """The text of a file, from a process that cannot harm this one."""
+    return isolated("chat_docs.read", content).decode()
+
+
+def isolated(module: str, content: bytes) -> bytes:
+    """What a module writes about a file, which it gets on stdin. It has to begin with `limit`."""
     try:
         done = subprocess.run(
-            [sys.executable, "-m", "chat_docs.read"],
+            [sys.executable, "-m", module],
             input=content,
             capture_output=True,
             timeout=MAX_SECONDS,
@@ -59,12 +64,16 @@ def read(content: bytes) -> str:
         reason = done.stderr.decode(errors="replace").strip().splitlines()[-1:]
         kind = reason[0].partition(":")[0] if reason else f"exit code {done.returncode}"
         raise Unreadable(f"It is damaged or too complex ({kind}).")
-    return done.stdout.decode()
+    return done.stdout
+
+
+def limit() -> None:
+    resource.setrlimit(resource.RLIMIT_AS, (MAX_MEMORY, MAX_MEMORY))
+    resource.setrlimit(resource.RLIMIT_CPU, (MAX_SECONDS, MAX_SECONDS))
 
 
 def main() -> None:
-    resource.setrlimit(resource.RLIMIT_AS, (MAX_MEMORY, MAX_MEMORY))
-    resource.setrlimit(resource.RLIMIT_CPU, (MAX_SECONDS, MAX_SECONDS))
+    limit()
     content = sys.stdin.buffer.read()
     try:
         out = extract(content)
@@ -113,7 +122,8 @@ def pdf(content: bytes) -> Iterator[str]:
         raise Unreadable("Its pages are pictures without text. Attach them as pictures instead.")
 
 
-def office(content: bytes) -> Iterator[str]:
+def names_in(content: bytes) -> set[str]:
+    """The parts of an archive that is not too large."""
     try:
         with zipfile.ZipFile(BytesIO(content)) as archive:
             entries = archive.infolist()
@@ -121,7 +131,11 @@ def office(content: bytes) -> Iterator[str]:
         raise Unreadable("It is damaged.") from None
     if sum(entry.file_size for entry in entries) > MAX_UNPACKED:
         raise Unreadable("It is too large.")
-    names = {entry.filename for entry in entries}
+    return {entry.filename for entry in entries}
+
+
+def office(content: bytes) -> Iterator[str]:
+    names = names_in(content)
     for main_part, reader in [
         ("word/document.xml", document),
         ("xl/workbook.xml", workbook),

@@ -1,16 +1,29 @@
 # Office documents
 
-`services/chat-docs` is an MCP server that makes Excel, Word and PowerPoint files. The model writes the content, and the server takes care of the look. The user gets the file as a download in the chat. It also reads the PDF and Office files that users [attach](chat.md#files).
+`services/chat-docs` is an MCP server that makes and changes Excel, Word and PowerPoint files. The model writes the content, and the server takes care of the look. The user gets the file as a download in the chat. It also reads the PDF and Office files that users [attach](chat.md#files).
 
 | Tool | Content |
 |---|---|
 | `create_xlsx` | Sheets with typed columns, formulas, sums, a filter, and column, line or pie charts |
 | `create_docx` | Headings, paragraphs, bulleted and numbered lists, tables, new pages |
 | `create_pptx` | Slides with a title, bullets, two columns, a table or a chart, and notes for the speaker |
+| `edit_xlsx` | Sets cells, adds and deletes rows, adds, renames and deletes sheets |
+| `edit_docx` | Replaces text, rewrites, inserts and deletes paragraphs, lists and tables, and changes rows of tables |
+| `edit_pptx` | Replaces text, items, notes, rows of tables and the numbers of charts, and adds, moves and deletes slides |
 
-The model gets these tools together with the [skills](skills.md) `xlsx`, `docx` and `pptx`, which tell it how to make good files.
+The model gets these tools together with the [skills](skills.md) `xlsx`, `docx` and `pptx` for new files, and `edit-xlsx`, `edit-docx` and `edit-pptx` for changes.
 
-To change a file, tell the model what should be different. It makes a new one from the content in the conversation. That also works for a file that you attach, but only with its text, tables and formulas: its own look, pictures and charts are lost.
+## Changing a file
+
+Attach a file, or take one that the model has made in the conversation, and say what should be different. You get a new file, and the old one stays as it was. What no edit is about stays in it: styles, pictures, charts, headers, comments.
+
+- **All edits or none.** If a text is not found, or is there more than once, the model gets an error that says so, and no file is made.
+- **Rows:** when rows are added or deleted, formulas in all sheets, charts, tables, filters, conditional formats and names follow. A sum over rows also takes in the new ones right below its last row.
+- **Results of formulas** are removed, because they can be wrong after a change. See [Good to know](#good-to-know). Pivot tables keep the old numbers until you refresh them.
+- **What was deleted is gone,** also pictures and texts that Office files keep in other places. A pivot table can still have the old data.
+- **Refused:** files with macros, a digital signature or a password, templates, and workbooks in the strict format. So are changes that would lose something, such as a new text for a paragraph with a picture, a link or a comment, deleted rows with comments, or new rows in a sheet with a pivot table or buttons.
+- **Not possible:** new pictures, other fonts, colors or page layouts, tracked changes, and charts in a sheet that is there. Text in headers, footers and notes only changes when a text is replaced everywhere.
+- The numbers of a chart on a slide are replaced together with its small workbook, so other things in that one are lost.
 
 ## Preview
 
@@ -56,6 +69,7 @@ Keep the name `docs`, which the built-in skills expect.
 
 - **Formulas have no stored results.** Excel and LibreOffice calculate them when the file opens. In the protected view of Excel, and in previews on phones or in mail, these cells are empty until editing is allowed. The [preview](#preview) in the chat calculates the usual ones.
 - **The numbers come from the model.** The server checks the form and not whether they are right. Small models make mistakes in large tables.
+- **Files of users are not trusted.** Each one is read or changed in a process of its own, with limits.
 - **Nothing is stored,** and the server opens no connections. Formulas that load data from elsewhere or refer to other files are refused.
 
 ## Templates
@@ -74,7 +88,8 @@ There is no template for workbooks.
 | What | Limit |
 |---|---|
 | Request | 30 MiB |
-| Reading a file | 30 seconds, 700 MiB of memory, 300 MiB unpacked, 2 million characters |
+| Reading or changing a file | 30 seconds, 700 MiB of memory, 300 MiB unpacked, 2 million characters |
+| Changes | 200 edits at once, in files up to 20 MB |
 | Workbook | 20 sheets, 50,000 cells |
 | Document | 1,000 blocks, 10,000 cells in tables |
 | Deck | 100 slides, each with about 12 lines of text |
@@ -82,6 +97,8 @@ There is no template for workbooks.
 Files are made and read one at a time. The largest take a few seconds.
 
 llama-chat calls the tool `read_attachment` when a user attaches a file. Models do not see it.
+
+The tools that change a file take it as `file`, with its `name` and the `content` in base64. Models do not see that either: they give the number of a file in the conversation, and llama-chat puts in the file. That needs the name `docs` for the server.
 
 Wrong input is refused before a file is made, with a list of what to correct, so the model can try again.
 
