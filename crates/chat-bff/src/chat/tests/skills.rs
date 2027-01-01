@@ -184,6 +184,9 @@ async fn lists_the_skills() {
     let expected = [
         ("docx", false),
         ("drawing", true),
+        ("edit-docx", false),
+        ("edit-pptx", false),
+        ("edit-xlsx", false),
         ("pptx", false),
         ("tone", true),
         ("xlsx", false),

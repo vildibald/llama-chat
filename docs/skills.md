@@ -2,7 +2,7 @@
 
 A skill is a folder with instructions for a kind of task, and often with the tools for it. The model always sees the name and the description of each skill, and loads the rest when a message needs it. So the instructions can be long without making every request longer.
 
-`xlsx`, `docx` and `pptx` are built in. They tell the model how to make good [Office documents](documents.md).
+`xlsx`, `docx` and `pptx` are built in. They tell the model how to make good [Office documents](documents.md). `edit-xlsx`, `edit-docx` and `edit-pptx` are for changes in a file that is there already.
 
 ## In the chat
 
@@ -67,7 +67,7 @@ If something is wrong, llama-chat does not start and says what. `chat-bff config
 - The model gets a tool that belongs to a skill only after it has loaded the skill. If several skills have the same tool, one is enough.
 - Tools that no skill names are always there.
 - A skill is offered if at least one of its tools is there and switched on, or if it has none.
-- The built-in skills need the MCP server of chat-docs under the name `docs`. With another name, they are not offered, and its tools are always there.
+- The built-in skills need the MCP server of chat-docs under the name `docs`. With another name, they are not offered, and its tools are always there. Those that [change files](documents.md#changing-a-file) then do not work. With an older chat-docs, the skills for changes are missing, and the model makes a new file instead.
 
 When a skill brings tools, the engine reads the conversation once from the start, which can take a moment in a long one.
 

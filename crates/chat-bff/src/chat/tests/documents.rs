@@ -238,3 +238,124 @@ async fn texts_need_space_and_go_with_their_message() {
         .unwrap();
     assert_eq!(db.stored_bytes(setup.user).await.unwrap(), 0);
 }
+
+/// Like chat-docs, with tools that make and change files.
+#[derive(Clone, Default)]
+struct Office(Arc<Mutex<Vec<(String, Value)>>>);
+
+impl Tools for Office {
+    fn servers(&self) -> Vec<Server> {
+        let tool = |name: &str| Tool {
+            name: name.into(),
+            title: name.into(),
+            description: String::new(),
+            parameters: json!({"type": "object"}),
+        };
+        vec![Server {
+            name: "docs".into(),
+            online: true,
+            tools: ["docs__make", "docs__edit_docx"].map(tool).into(),
+        }]
+    }
+
+    fn call<'a>(&'a self, name: &'a str, arguments: Map<String, Value>) -> tools::Call<'a> {
+        let count = {
+            let mut calls = self.0.lock().unwrap();
+            calls.push((name.to_owned(), arguments.into()));
+            calls.len()
+        };
+        let kind = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        Box::pin(async move {
+            Output {
+                text: "Done".into(),
+                files: vec![File {
+                    name: "b.docx".into(),
+                    mime: kind.into(),
+                    content: format!("PK{count}").into(),
+                }],
+                ..Output::default()
+            }
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_model_changes_files_by_their_number() {
+    for format in FORMATS {
+        let office = Office::default();
+        let setup = Setup::with_tools(format, Some(office.clone())).await;
+        let edit = |file: &str| format!(r#"{{"file": {file}, "edits": []}}"#);
+        setup.reply(called(
+            format,
+            &[
+                ("skills__load", r#"{"name":"edit-docx"}"#),
+                ("docs__make", "{}"),
+            ],
+        ));
+        // What was just made, then what came of that, that of the user, and one that is not there.
+        setup.reply(called(format, &[("docs__edit_docx", &edit("2"))]));
+        setup.reply(called(format, &[("docs__edit_docx", &edit("\"3\""))]));
+        setup.reply(called(format, &[("docs__edit_docx", &edit("1"))]));
+        setup.reply(called(format, &[("docs__edit_docx", &edit("9"))]));
+        setup.reply(said(format, "Ok."));
+        let files: [(&str, &[u8]); 1] = [("a.txt", b"text")];
+        let events = setup.attach_ok(json!({"text": "Change it"}), &files).await;
+        assert_eq!(events.last().unwrap().0, "done");
+
+        let calls = office.0.lock().unwrap().clone();
+        // "PK1" and "PK2" in base64.
+        let file = |name: &str, content: &str| {
+            let call = json!({"file": {"name": name, "content": content}, "edits": []});
+            ("docs__edit_docx".to_owned(), call)
+        };
+        let expected = [
+            ("docs__make".to_owned(), json!({})),
+            file("b.docx", "UEsx"),
+            file("b.docx", "UEsy"),
+            file("a.txt", "dGV4dA=="),
+        ];
+        assert_eq!(calls, expected);
+
+        let asked = setup.asked(5).to_string();
+        for number in 2..=5 {
+            let note = format!("is file {number}.]");
+            assert!(asked.contains(&note), "{asked}");
+        }
+        assert!(
+            asked.contains("There is no such file. Set file to a number: 1 is"),
+            "{asked}"
+        );
+        // Neither the model nor the history gets the content.
+        assert!(!asked.contains("UEsx"), "{asked}");
+        assert!(!json!(setup.items().await).to_string().contains("UEsx"));
+    }
+}
+
+#[tokio::test]
+async fn only_files_of_the_conversation_can_be_changed() {
+    let office = Office::default();
+    let mut setup = Setup::with_tools(Format::Responses, Some(office.clone())).await;
+    // Another conversation has a file.
+    setup.reply(called(Format::Responses, &[("docs__make", "{}")]));
+    setup.reply(said(Format::Responses, "Ok."));
+    setup.say("Make it").await;
+    let db = &setup.app.app.db;
+    let other = db.add_conversation(setup.user, "", "m".into(), &[], &[]);
+    setup.chat = other.await.unwrap().id;
+    setup.reply(called(
+        Format::Responses,
+        &[("skills__load", r#"{"name":"edit-docx"}"#)],
+    ));
+    setup.reply(called(
+        Format::Responses,
+        &[("docs__edit_docx", r#"{"file": 1}"#)],
+    ));
+    setup.reply(said(Format::Responses, "Ok."));
+    setup.say("Change it").await;
+    let asked = setup.asked(4).to_string();
+    assert!(
+        asked.contains("There is no file in this conversation."),
+        "{asked}"
+    );
+    assert_eq!(office.0.lock().unwrap().len(), 1);
+}

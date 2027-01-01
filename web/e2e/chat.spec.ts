@@ -300,7 +300,8 @@ test("the model loads a skill and uses its tool", async ({ page }) => {
 test("pins a skill", async ({ page }) => {
   const button = page.getByRole("button", { name: /^Skills/ });
   const skills = page.getByRole("group", { name: "Skills" });
-  const toggle = (name: string) => skills.getByRole("checkbox", { name });
+  const toggle = (name: string) =>
+    skills.getByRole("checkbox", { name, exact: true });
   await expect(button).toHaveAccessibleName("Skills, 0 on");
   await say(page, "tools");
   await expect(answers(page)).not.toContainText("docs__memo");

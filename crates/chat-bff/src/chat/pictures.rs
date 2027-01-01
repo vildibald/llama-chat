@@ -22,24 +22,29 @@ const MAX_BYTES: usize = 20 << 20;
 /// The pictures that the model can look at, by their id, as URLs with the content.
 pub type Seen = HashMap<String, String>;
 
-/// The documents of a conversation with their texts.
-#[derive(Default)]
-pub struct Documents {
-    pub all: Vec<FileInfo>,
-    pub texts: Texts,
+/// The texts of all documents in a conversation.
+pub async fn texts(db: &Db, user: i64, conversation: &str, items: &[Value]) -> Result<Texts> {
+    if items
+        .iter()
+        .flat_map(files_of)
+        .any(|file| file.chars.is_some())
+    {
+        db.texts(user, conversation).await
+    } else {
+        Ok(Texts::new())
+    }
 }
 
-impl Documents {
-    pub async fn load(db: &Db, user: i64, conversation: &str, items: &[Value]) -> Result<Self> {
-        let items = items.iter().filter(|item| is_from_user(item));
-        let all = documents::all(items.flat_map(files_of));
-        let texts = if all.is_empty() {
-            Texts::new()
-        } else {
-            db.texts(user, conversation).await?
-        };
-        Ok(Self { all, texts })
-    }
+/// The documents of a conversation: those of the user, and the Office files of tools. The first one
+/// is file 1.
+pub fn documents(items: &[Value]) -> Vec<FileInfo> {
+    let files = items.iter().flat_map(|item| {
+        let is_made = item["type"] == "function_call_output";
+        let is_document =
+            move |file: &FileInfo| file.chars.is_some() || (is_made && documents::is_office(file));
+        files_of(item).into_iter().filter(is_document)
+    });
+    files.collect()
 }
 
 pub fn files_of(item: &Value) -> Vec<FileInfo> {
@@ -87,7 +92,13 @@ pub async fn load(db: &Db, user: i64, items: &[Value]) -> Result<Seen> {
 }
 
 /// Replaces what only the web page understands with notes, pictures and the texts of documents.
-pub fn explain(item: &mut Value, all: &[FileInfo], seen: &Seen, documents: &Documents) {
+pub fn explain(
+    item: &mut Value,
+    all: &[FileInfo],
+    seen: &Seen,
+    documents: &[FileInfo],
+    texts: &Texts,
+) {
     let Some(extra) = item.as_object_mut().and_then(|item| item.remove(EXTRA)) else {
         return;
     };
@@ -100,6 +111,11 @@ pub fn explain(item: &mut Value, all: &[FileInfo], seen: &Seen, documents: &Docu
         let mut output = item["output"].as_str().unwrap_or_default().to_owned();
         for (number, file) in numbered {
             let _ = write!(output, "\n[{:?} is picture {number}.]", file.name);
+        }
+        for file in &files {
+            if let Some(at) = documents.iter().position(|known| known.id == file.id) {
+                let _ = write!(output, "\n[{:?} is file {}.]", file.name, at + 1);
+            }
         }
         item["output"] = output.into();
     } else if is_from_user(item) {
@@ -118,7 +134,7 @@ pub fn explain(item: &mut Value, all: &[FileInfo], seen: &Seen, documents: &Docu
             let _ = write!(text, "[The user has attached picture {number}.{note}]");
             pictures.push(url);
         }
-        for document in documents::explain(&files, &documents.all, &documents.texts) {
+        for document in documents::explain(&files, documents, texts) {
             if !text.is_empty() {
                 text.push_str("\n\n");
             }

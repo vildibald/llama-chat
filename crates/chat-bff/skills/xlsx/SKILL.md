@@ -1,6 +1,6 @@
 ---
 name: xlsx
-description: Makes and changes Excel workbooks (.xlsx) with formulas, sums and charts. Use it whenever the user wants an Excel file or a spreadsheet. Not for a table in the chat. Not for questions about an attached file, whose text you have already.
+description: Makes new Excel workbooks (.xlsx) with formulas, sums and charts. Use it whenever the user wants an Excel file or a spreadsheet. Not for a table in the chat. Not for questions about an attached file, whose text you have already. To change a file that is there already, use edit-xlsx if there is such a skill.
 metadata:
   llama-chat-tools: docs__create_xlsx
 ---
@@ -35,9 +35,9 @@ Add a chart only if it helps or the user wants one: `column` to compare, `line` 
 
 ## Changes
 
-The tool always makes a new file. Send the whole workbook again, with all sheets and rows, and change only what the user wants.
+To change a file that is there already, load the skill `edit-xlsx` and use its tool, which keeps the rest of the file.
 
-The same goes for a file that the user has attached: you only have its text. Make a new workbook with all of it, and say that its own look, pictures and charts are not in the new file. Keep its formulas.
+Only if there is no such skill, make a new file: send the whole workbook again, with all sheets and rows, and change only what the user wants. Never shorten the rest. Of a file that the user has attached, you only have the text, so say that its own look, pictures and charts are not in the new file. Keep its formulas.
 
 ## Afterwards
 

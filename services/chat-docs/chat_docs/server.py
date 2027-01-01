@@ -4,6 +4,7 @@ import base64
 import binascii
 import hmac
 import logging
+from functools import partial
 from urllib.parse import quote
 
 import anyio
@@ -14,7 +15,7 @@ from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
-from . import read, tools
+from . import edit, read, tools
 from .tools import Refused, Tool
 
 # For a file of 20 MB in base64, which llama-chat takes from users. Models write far less.
@@ -36,7 +37,8 @@ log = logging.getLogger("chat_docs")
 
 def app(all_tools: list[Tool], key: str):
     """The ASGI app. Only `/healthz` works without the key."""
-    by_name = {tool.name: tool for tool in all_tools}
+    runs = {tool.name: partial(tools.run, tool) for tool in all_tools}
+    runs |= {editor.name: partial(edit.run, editor) for editor in edit.EDITORS}
     # Rendering needs one core, and the libraries do not promise to work in several threads.
     one = anyio.CapacityLimiter(1)
 
@@ -49,7 +51,7 @@ def app(all_tools: list[Tool], key: str):
                     input_schema=tool.schema(),
                     annotations=types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
                 )
-                for tool in all_tools
+                for tool in [*all_tools, *edit.EDITORS]
             ]
             + [READ]
         )
@@ -57,19 +59,17 @@ def app(all_tools: list[Tool], key: str):
     async def call_tool(_, params: types.CallToolRequestParams) -> types.CallToolResult:
         if params.name == READ.name:
             return await read_attachment(params.arguments or {})
-        tool = by_name.get(params.name)
-        if tool is None:
+        run = runs.get(params.name)
+        if run is None:
             return failure(f"There is no tool {params.name!r}.")
         try:
-            file = await anyio.to_thread.run_sync(
-                tools.run, tool, params.arguments or {}, limiter=one
-            )
+            file = await anyio.to_thread.run_sync(run, params.arguments or {}, limiter=one)
         except Refused as refused:
             return failure(str(refused))
         except Exception:
-            log.exception("%s failed", tool.name)
+            log.exception("%s failed", params.name)
             return failure("The file could not be made because of an error in the server.")
-        log.info("%s: %d bytes", tool.name, len(file.content))
+        log.info("%s: %d bytes", params.name, len(file.content))
         return types.CallToolResult(
             content=[
                 types.TextContent(type="text", text=file.outline),

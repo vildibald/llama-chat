@@ -127,8 +127,7 @@ impl Tools for McpTools {
                 tools: online
                     .into_iter()
                     .flat_map(|online| online.tools.into_iter().map(|found| found.tool))
-                    // Only this server calls it.
-                    .filter(|tool| tool.name != documents::READER)
+                    .filter_map(documents::for_models)
                     .collect(),
             }
         });

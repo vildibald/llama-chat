@@ -42,6 +42,7 @@ A message can have 4 files besides its pictures, 20 MB together. The model gets 
 - **PDF and Office files need [chat-docs](documents.md)** in the same version. Without it, only text files can be read.
 - **Long files:** the model gets the first 40,000 characters of all files of a message together, about 10,000 tokens. It reads the rest with the built-in tool `files__read_file`, if that is not switched off. More than 2 million characters of a PDF or Office file are not read.
 - **Pictures in documents** are left out.
+- **Numbers:** the model names a file by its number, such as file 1. Office files that tools have made count too, so that it can [change](documents.md#changing-a-file) them.
 - The original is stored with its text, counts for the [storage](media.md#storage), and is deleted with the conversation. Models for images and videos do not take documents.
 
 ## Events
@@ -82,7 +83,7 @@ llama-chat uses `/v1/responses` if `/v1/models` of llama-lb lists `responses` in
 
 The model gets the whole conversation each time, and nothing is stored in llama-lb. A few things differ from what is stored:
 
-- `llama_chat` of an item is not sent. It has files and videos, the `model` that made them, `media` as it was asked, and whether a call failed. The model gets notes instead, such as `[The user has attached picture 2.]`, the texts of [files](#files), and the [pictures of the user](media.md#pictures-of-the-user).
+- `llama_chat` of an item is not sent. It has files and videos, the `model` that made them, `media` as it was asked, and whether a call failed. The model gets notes instead, such as `[The user has attached picture 2.]` or `["Plan.docx" is file 3.]`, the texts of [files](#files), and the [pictures of the user](media.md#pictures-of-the-user).
 - [Skills](skills.md) that the user has switched on and the [notes about the user](memory.md) come first, as one system message. There is no other one.
 - Reasoning is only sent back while the model works on the same message, and only with Responses.
 - Messages that follow each other without an answer are joined, because many models need the roles to alternate.

@@ -61,6 +61,23 @@ async fn the_reader_of_documents_is_not_for_models() {
     assert_eq!((text.as_str(), is_error), ("read_attachment ran", false));
 }
 
+#[test]
+fn models_name_a_file_by_its_number() {
+    let content = json!({"type": "object", "required": ["name", "content"]});
+    let tool = |name: &str| Tool {
+        name: name.into(),
+        title: String::new(),
+        description: String::new(),
+        parameters: json!({"type": "object", "properties": {"file": content, "edits": {}}}),
+    };
+    let edit = documents::for_models(tool("docs__edit_docx")).unwrap();
+    assert_eq!(edit.parameters["properties"]["file"]["type"], "integer");
+    assert_eq!(edit.parameters["properties"]["edits"], json!({}));
+    let other = tool("docs__edit_pdf");
+    assert_eq!(documents::for_models(other.clone()), Some(other));
+    assert_eq!(documents::for_models(tool(documents::READER)), None);
+}
+
 #[tokio::test]
 async fn two_servers_give_one_list() {
     let docs = McpMock::start(&["create", "a.b"]).await;

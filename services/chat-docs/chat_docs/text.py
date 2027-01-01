@@ -39,5 +39,5 @@ def short(text: str, length: int = 60) -> str:
     return line if len(line) <= length else line[: length - 1].rstrip() + "…"
 
 
-def count(number: int, one: str) -> str:
-    return f"{number} {one}{'' if number == 1 else 's'}"
+def count(number: int, one: str, many: str = "") -> str:
+    return f"{number} {one if number == 1 else many or one + 's'}"

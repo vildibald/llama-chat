@@ -51,7 +51,12 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
                 listed = await client.list_tools()
                 names = [tool.name for tool in listed.tools]
                 self.assertEqual(
-                    names, ["create_xlsx", "create_docx", "create_pptx", "read_attachment"]
+                    names,
+                    [
+                        *("create_xlsx", "create_docx", "create_pptx"),
+                        *("edit_xlsx", "edit_docx", "edit_pptx"),
+                        "read_attachment",
+                    ],
                 )
 
                 arguments = {"title": "Čaj 1", "blocks": [{"type": "paragraph", "text": "a"}]}
@@ -74,6 +79,18 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
                 result = await client.call_tool("read_attachment", {"content": content})
                 text = base64.b64decode(result.content[0].resource.blob).decode()
                 self.assertTrue(text.startswith("# Správa o projekte"))
+                file = {"name": "Správa.docx", "content": content}
+                change = {"type": "replace_text", "replace": "Plán", "everywhere": False}
+                edits = [{**change, "find": "Správa o projekte"}]
+                result = await client.call_tool("edit_docx", {"file": file, "edits": edits})
+                self.assertFalse(result.is_error, result.content[0].text)
+                self.assertTrue(result.content[0].text.startswith("Changed Správa.docx:\n- 'Spr"))
+                self.assertEqual(result.content[1].resource.uri, "file:///Spr%C3%A1va.docx")
+                edits = [{**change, "find": "nowhere"}]
+                result = await client.call_tool("edit_docx", {"file": file, "edits": edits})
+                self.assertTrue(result.is_error)
+                self.assertIn("Edit 1 (replace_text): 'nowhere' is not", result.content[0].text)
+
                 for content, reason in [("UEsD", "It is damaged."), ("?", "not base64")]:
                     result = await client.call_tool("read_attachment", {"content": content})
                     self.assertTrue(result.is_error)

@@ -9,7 +9,7 @@ from docx.oxml.ns import nsdecls, qn
 from docx.shared import Cm, Pt, RGBColor
 from lxml import etree
 
-from .model import Document, Heading, Item, ItemList, Paragraph, Table
+from .model import Block, Document, Heading, Item, ItemList, Paragraph, Table
 from .text import add_runs, count, plain, short
 
 ACCENT = "1F4E79"
@@ -92,34 +92,42 @@ def render(source: Document, template: Path | None = None) -> bytes:
     document.add_paragraph(plain(source.title), style="Title")
     if source.subtitle:
         document.add_paragraph(plain(source.subtitle), style="Subtitle")
-    for block in source.blocks:
+    add_blocks(document, source.blocks, color)
+    buffer = BytesIO()
+    document.save(buffer)
+    return buffer.getvalue()
+
+
+def add_blocks(document, blocks: list[Block], color: str, names: dict[str, str] | None = None):
+    """At the end. `names` has the styles that the document calls differently."""
+    styles = {name: (names or {}).get(name, name) for name in STYLES}
+    for block in blocks:
         match block:
             case Heading():
-                paragraph = document.add_paragraph(plain(block.text), f"Heading {block.level}")
+                paragraph = document.add_paragraph(
+                    plain(block.text), styles[f"Heading {block.level}"]
+                )
                 if block.new_page:
                     paragraph.paragraph_format.page_break_before = True
             case Paragraph():
                 add_runs(document.add_paragraph(), block.text)
             case ItemList(type="bullets"):
                 for item in block.items:
-                    add_runs(document.add_paragraph(style=BULLETS[item.level]), item.text)
+                    add_runs(document.add_paragraph(style=styles[BULLETS[item.level]]), item.text)
             case ItemList():
-                add_numbered(document, block.items)
+                add_numbered(document, block.items, [styles[name] for name in NUMBERS])
             case Table():
                 add_table(document, block, color)
-    buffer = BytesIO()
-    document.save(buffer)
-    return buffer.getvalue()
 
 
-def add_numbered(document, items: list[Item]) -> None:
-    numbers = [restart_numbering(document, NUMBERS[0]), None]
+def add_numbered(document, items: list[Item], styles: list[str]) -> None:
+    numbers = [restart_numbering(document, styles[0]), None]
     for item in items:
         if item.level == 0:
             numbers[1] = None
         elif numbers[1] is None:
-            numbers[1] = restart_numbering(document, NUMBERS[1])
-        paragraph = document.add_paragraph(style=NUMBERS[item.level])
+            numbers[1] = restart_numbering(document, styles[1])
+        paragraph = document.add_paragraph(style=styles[item.level])
         number, level = numbers[item.level]
         properties = paragraph._p.get_or_add_pPr().get_or_add_numPr()
         properties.get_or_add_ilvl().val = level

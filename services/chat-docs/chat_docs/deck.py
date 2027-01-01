@@ -154,41 +154,47 @@ def render(source: Deck, template: Path | None = None) -> bytes:
     deck.core_properties.title = source.title
     deck.core_properties.author = ""
     for content in source.slides:
-        match content:
-            case TitleSlide():
-                name = "title"
-            case ColumnSlide():
-                name = "columns"
-            case _:
-                name = "content"
-        slide = deck.slides.add_slide(found[name])
-        slide.shapes.title.text = plain(content.title)
-        match content:
-            case TitleSlide():
-                [body] = (
-                    shape
-                    for shape in slide.placeholders
-                    if shape.placeholder_format.type == PP_PLACEHOLDER.SUBTITLE
-                )
-                if content.subtitle:
-                    body.text = plain(content.subtitle)
-                else:
-                    body._element.getparent().remove(body._element)
-            case BulletSlide():
-                add_items(contents(slide)[0], content.items)
-            case ColumnSlide():
-                left, right = contents(slide)
-                add_items(left, content.left)
-                add_items(right, content.right)
-            case TableSlide():
-                add_table(slide, content)
-            case ChartSlide():
-                add_chart(slide, content)
-        if content.notes:
-            slide.notes_slide.notes_text_frame.text = content.notes
+        add_slide(deck, found, content)
     buffer = BytesIO()
     deck.save(buffer)
     return buffer.getvalue()
+
+
+def add_slide(deck, found: dict, content):
+    """At the end. `found` has the layouts."""
+    match content:
+        case TitleSlide():
+            name = "title"
+        case ColumnSlide():
+            name = "columns"
+        case _:
+            name = "content"
+    slide = deck.slides.add_slide(found[name])
+    slide.shapes.title.text = plain(content.title)
+    match content:
+        case TitleSlide():
+            [body] = (
+                shape
+                for shape in slide.placeholders
+                if shape.placeholder_format.type == PP_PLACEHOLDER.SUBTITLE
+            )
+            if content.subtitle:
+                body.text = plain(content.subtitle)
+            else:
+                body._element.getparent().remove(body._element)
+        case BulletSlide():
+            add_items(contents(slide)[0], content.items)
+        case ColumnSlide():
+            left, right = contents(slide)
+            add_items(left, content.left)
+            add_items(right, content.right)
+        case TableSlide():
+            add_table(slide, content)
+        case ChartSlide():
+            add_chart(slide, content)
+    if content.notes:
+        slide.notes_slide.notes_text_frame.text = content.notes
+    return slide
 
 
 def add_items(body, items: list[Item]) -> None:

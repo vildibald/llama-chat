@@ -32,7 +32,7 @@ curl -sSfI "http://127.0.0.1:$LLAMA_CHAT_PORT/" | grep -F 'https://mcp.exa.ai' >
 compose exec -T searxng wget -qO- 'http://127.0.0.1:8080/search?q=test&format=json' |
   grep -F '"results"' > /dev/null
 for _ in $(seq 20); do
-  if compose logs llama-chat | grep -F 'the MCP server docs has 4 tools' > /dev/null; then
+  if compose logs llama-chat | grep -F 'the MCP server docs has 7 tools' > /dev/null; then
     echo "The stack works."
     exit 0
   fi
