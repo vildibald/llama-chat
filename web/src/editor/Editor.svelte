@@ -5,7 +5,7 @@
   import Start from "./Start.svelte";
   import ToolOptions from "./ToolOptions.svelte";
   import Versions from "./Versions.svelte";
-  import { hasTip, MAX_TIP, type Tool } from "./drawing.svelte";
+  import { hasTip, isMarking, MAX_TIP, type Tool } from "./drawing.svelte";
   import type { Studio } from "./studio.svelte";
 
   let { studio, onmenu }: { studio: Studio; onmenu: () => void } = $props();
@@ -34,6 +34,13 @@
       icon: "magic",
       key: "m",
       hint: "Mark a part of the picture and describe what a model should make of it.",
+    },
+    {
+      tool: "erase",
+      name: "Magic eraser",
+      icon: "magicEraser",
+      key: "x",
+      hint: "Mark something, and a model removes it and fills in the background. Mark its shadow too.",
     },
     {
       tool: "brush",
@@ -124,7 +131,9 @@
   const { change } = $derived(studio);
   const tools = $derived(
     TOOLS.filter(
-      ({ tool }) => tool !== "mark" || change.models("edit").length > 0,
+      ({ tool }) =>
+        !isMarking(tool) ||
+        change.models(tool === "erase" ? "erase" : "edit").length > 0,
     ),
   );
 
@@ -529,7 +538,7 @@
     /* Two rows, so that all of them can be seen. */
     .tools {
       display: grid;
-      grid-template-columns: repeat(7, 1fr);
+      grid-template-columns: repeat(8, 1fr);
       order: 2;
       border-top: 1px solid var(--grid);
       border-right: 0;

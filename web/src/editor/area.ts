@@ -1,3 +1,4 @@
+import type { Color } from "./colors.ts";
 import type { Rect, Size } from "./geometry.ts";
 
 /** Models work badly on small pictures, and engines fail with large ones. */
@@ -128,6 +129,20 @@ export function toMask(cover: Uint8Array): Uint8ClampedArray<ArrayBuffer> {
   cover.forEach((value, at) => {
     if (value > 0) {
       pixels[at * 4 + 3] = 0;
+    }
+  });
+  return pixels;
+}
+
+/** One color wherever the result will be seen. */
+export function toPlate(
+  cover: Uint8Array,
+  { red, green, blue }: Color,
+): Uint8ClampedArray<ArrayBuffer> {
+  const pixels = new Uint8ClampedArray(cover.length * 4);
+  cover.forEach((value, at) => {
+    if (value > 0) {
+      pixels.set([red, green, blue, 255], at * 4);
     }
   });
   return pixels;

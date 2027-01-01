@@ -1,7 +1,13 @@
 <script lang="ts">
   import Icon from "../Icon.svelte";
   import { readCode, toCode } from "./colors";
-  import { hasTip, isShape, MAX_TIP, type Drawing } from "./drawing.svelte";
+  import {
+    hasTip,
+    isMarking,
+    isShape,
+    MAX_TIP,
+    type Drawing,
+  } from "./drawing.svelte";
   import ChangeOptions from "./ChangeOptions.svelte";
   import { MAX_SIDE } from "./change.svelte";
   import { MAX_LETTERS } from "./labels";
@@ -159,8 +165,12 @@
   {#if hasTip(tool) && !studio.change.blocks}
     {@render size("Size", "tip", MAX_TIP)}
   {/if}
-  {#if tool === "mark"}
-    <ChangeOptions {drawing} {studio} />
+  {#if isMarking(tool)}
+    <ChangeOptions
+      {drawing}
+      {studio}
+      work={tool === "erase" ? "erase" : "edit"}
+    />
   {:else if hasTip(tool)}
     {@render share("Soft edge", "softness", 0)}
   {/if}

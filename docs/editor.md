@@ -1,6 +1,6 @@
 # Picture editor
 
-The editor is at `/editor`, with a link at the top of the sidebar. It has its own list of pictures, which do not belong to a conversation. The tools work in the browser. Only [Change with a model](#models) and a new picture from a description need a model.
+The editor is at `/editor`, with a link at the top of the sidebar. It has its own list of pictures, which do not belong to a conversation. The tools work in the browser. Only [Change with a model](#models), the [magic eraser](#magic-eraser) and a new picture from a description need a model.
 
 A picture begins as a file (button, drop or paste), with **Create a picture**, or with **Edit** below a picture in a conversation or on an attachment. PNG, JPEG and WebP are possible, with 20 MB. Pictures with more than 4096 pixels on a side are made smaller.
 
@@ -16,6 +16,7 @@ Every button explains itself under the mouse, or when it has the focus of the ke
 |---|---|---|
 | Move | `H` | Also with the space bar, the middle button or two fingers |
 | Change with a model | `M` | Marks what a model may change, see [below](#models) |
+| Magic eraser | `X` | Lets a model remove something, see [below](#magic-eraser) |
 | Brush | `B` | Color, opacity, size and soft edge. `[` and `]` change the size |
 | Eraser | `E` | Makes the picture transparent |
 | Blur | `U` | For faces, names and number plates |
@@ -64,6 +65,15 @@ What happens with a mark:
 - The mark grows by a few pixels and gets a soft edge, through which the result is laid back. **Nothing outside of it changes.**
 
 Without a mark, the picture keeps its size. Models work with up to about 2 megapixels, so large pictures lose details; mark a part to avoid that. Models that can only change pictures, such as upscalers, need no description and decide about the size, up to 4096 pixels on a side. They get at most 2048.
+
+### Magic eraser
+
+Mark something, press **Erase**, and a model removes it and fills in the background. The mark is magenta. The prompt is built in, and a text of yours is added to it, such as "Behind it is a brick wall".
+
+- **Mark shadows and reflections too.** Nothing outside of the mark changes, so they would stay.
+- The model gets the marked area in plain magenta, which hardly any photo has. So it cannot draw the thing again, and knows what to fill even if it takes no mask. A model with `mask` gets that as well.
+- What was behind the thing is invented. That works well for grass, walls, sky or sand, and less for faces, text and patterns.
+- Upscalers cannot do this and are not in the list. Without another model, the tool is not there.
 
 ## Saving
 

@@ -552,6 +552,80 @@ test("a model changes only what is marked", async ({ page }) => {
   expect(await pixel(page, 105, 60)).toEqual([255, 255, 255, 255]);
 });
 
+test("the magic eraser lets a model fill what is marked", async ({ page }) => {
+  await create(page);
+  await color(page, "#ff0000");
+  await drag(page, [90, 50], [120, 50]);
+  await page.keyboard.press("x");
+  await expect(tool(page, "Magic eraser")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const erase = button(page, "Erase");
+  await expect(erase).toBeDisabled();
+  await page.getByRole("slider", { name: /^Size/ }).fill("0.5");
+  await drag(page, [100, 50], [110, 50]);
+  const mark = (): Promise<number[]> =>
+    page
+      .locator("canvas")
+      .last()
+      .evaluate((element: HTMLCanvasElement) => [
+        ...(element.getContext("2d")?.getImageData(105, 50, 1, 1).data ?? []),
+      ]);
+  const [red = 0] = await mark();
+  expect(red).toBeGreaterThan(250);
+  // The other tool has the same mark, in its own color, but not the same text.
+  await page.getByLabel("Anything else?").fill("It is all white.");
+  await tool(page, "Change with a model").click();
+  const [lessRed = 255] = await mark();
+  expect(lessRed).toBeLessThan(180);
+  await expect(page.getByLabel("What to change")).toHaveValue("");
+  await tool(page, "Magic eraser").click();
+  await expect(
+    page.getByRole("combobox", { name: "Model" }).locator("option"),
+  ).toHaveText(["painter", "masker"]);
+
+  const before = await outside(page, [60, 10, 150, 90]);
+  // Playwright does not show forms with files.
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.fetch = (input, init) => {
+      if (init?.body instanceof FormData) {
+        Object.assign(window, { sent: init.body });
+      }
+      return original(input, init);
+    };
+  });
+  await erase.click();
+  await expect(button(page, "Keep")).toBeVisible();
+  const sent = await page.evaluate(async () => {
+    const { sent } = window as unknown as { sent: FormData };
+    const order = sent.get("order");
+    const picture = await createImageBitmap(sent.get("picture") as Blob);
+    const { width, height } = picture;
+    const context = new OffscreenCanvas(width, height).getContext("2d");
+    context?.drawImage(picture, 0, 0);
+    const at = (x: number, y: number): number[] => [
+      ...(context?.getImageData(width * x, height * y, 1, 1).data ?? []),
+    ];
+    return {
+      order: order instanceof Blob ? await order.text() : order,
+      hole: at(105 / 200, 0.5),
+      corner: at(0.02, 0.02),
+    };
+  });
+  expect(sent.order).toContain("The flat magenta area is a hole");
+  expect(sent.order).toContain("else as it is. It is all white.");
+  expect(sent.hole).toEqual([255, 0, 255, 255]);
+  expect(sent.corner).toEqual([255, 255, 255, 255]);
+  await button(page, "Keep").click();
+  await expect(erase).toBeDisabled();
+  expect(await pixel(page, 105, 50)).toEqual(BLUE);
+  expect(await outside(page, [60, 10, 150, 90])).toBe(before);
+  await button(page, "Undo").click();
+  expect(await pixel(page, 105, 50)).toEqual([255, 0, 0, 255]);
+});
+
 test("leaving waits until a picture is saved", async ({ page }) => {
   await create(page);
   await drag(page, [40, 50], [60, 50]);
@@ -667,7 +741,7 @@ test("explains its buttons", async ({ page }) => {
     .getByRole("toolbar", { name: "Tools" })
     .getByRole("button")
     .evaluateAll((all) => all.map((node) => node.ariaLabel ?? ""));
-  expect(names).toHaveLength(14);
+  expect(names).toHaveLength(15);
   for (const name of names) {
     await tool(page, name).click();
     await expect(hint).toBeHidden();
@@ -707,7 +781,12 @@ test.describe("on a phone", () => {
   test("fingers draw, and two of them zoom", async ({ page }) => {
     await button(page, "Conversations").click();
     await create(page);
-    for (const name of ["Move", "Change with a model", "Adjust colors"]) {
+    for (const name of [
+      "Move",
+      "Change with a model",
+      "Magic eraser",
+      "Adjust colors",
+    ]) {
       await expect(tool(page, name)).toBeInViewport({ ratio: 1 });
     }
     await expect(button(page, "Send to chat")).toBeInViewport({ ratio: 1 });

@@ -37,6 +37,7 @@
     versions: "M12 4a8 8 0 1 1-7.5 5.2M4 4v5h5M12 8v4l3 2",
     move: "M12 3v18M3 12h18M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5",
     magic: "M4 20L13 11",
+    magicEraser: "M8 21l-5-5L11 8l5 5-8 8zM7 12l5 5M8 21h12",
     brush:
       "M20 4L10.5 13.5M4 20c4 0 6.5-1 6.5-4a2.5 2.5 0 0 0-5 0c0 2-1.5 4-1.5 4z",
     eraser: "M9 19l-5-5L14 4l6 6-9 9zM9 9l6 6M9 19h11",
@@ -57,6 +58,8 @@
   };
 
   /** Around the wand of `magic`, which has colors so that it stands out. */
+  const FEW_STARS =
+    "M18 1.5Q18 6 22.5 6Q18 6 18 10.5Q18 6 13.5 6Q18 6 18 1.5zM20 12.5Q20 15 22.5 15Q20 15 20 17.5Q20 15 17.5 15Q20 15 20 12.5z";
   const STARS =
     "M17 2.0Q17 6.5 21.5 6.5Q17 6.5 17 11.0Q17 6.5 12.5 6.5Q17 6.5 17 2.0zM7.5 3Q7.5 6 10.5 6Q7.5 6 7.5 9Q7.5 6 4.5 6Q7.5 6 7.5 3zM19 13Q19 16 22 16Q19 16 19 19Q19 16 16 16Q19 16 19 13z";
 
@@ -70,6 +73,7 @@
 <svg viewBox="0 0 24 24" aria-hidden="true">
   <path class={{ wand: name === "magic" }} d={paths[name]} />
   {#if name === "magic"}<path class="stars" d={STARS} />{/if}
+  {#if name === "magicEraser"}<path class="stars" d={FEW_STARS} />{/if}
 </svg>
 
 <style>

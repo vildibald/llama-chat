@@ -3,7 +3,7 @@ import type { Rect, Size } from "./geometry.ts";
 import type { Stroke } from "./strokes.ts";
 
 /** Seldom in photos. */
-const COLOR: Color = { red: 170, green: 60, blue: 255 };
+export const PURPLE: Color = { red: 170, green: 60, blue: 255 };
 const OPACITY = 0.5;
 
 /** What the user has marked for a model. It lies above the picture and is not a part of it. */
@@ -12,6 +12,7 @@ export class Mark {
   readonly covered: Uint8Array;
   readonly element: HTMLCanvasElement;
   readonly #screen: CanvasRenderingContext2D;
+  color = PURPLE;
 
   constructor({ width, height }: Size) {
     this.covered = new Uint8Array(width * height);
@@ -28,7 +29,7 @@ export class Mark {
   /** Shows a part, together with a stroke that is not finished. */
   show(rect: Rect, stroke: Stroke | null, removes: boolean): void {
     const pixels = new ImageData(rect.width, rect.height);
-    const { red, green, blue } = COLOR;
+    const { red, green, blue } = this.color;
     for (let y = 0; y < rect.height; y++) {
       for (let x = 0; x < rect.width; x++) {
         const at = (rect.y + y) * this.element.width + rect.x + x;
