@@ -35,6 +35,7 @@ import {
   toBake,
   type Label,
 } from "../src/editor/labels.ts";
+import { PenButton, type PenEvent } from "../src/editor/pen.ts";
 import { arrowHead, boundsOf, straighten } from "../src/editor/shapes.ts";
 import { cover, Stroke } from "../src/editor/strokes.ts";
 import { matchTone } from "../src/editor/tone.ts";
@@ -432,4 +433,51 @@ test("a label takes along what lies below it", () => {
   assert.deepEqual(baked(1), [0, 1]);
   assert.deepEqual(baked(2), [0, 1, 2]);
   assert.deepEqual(baked(3), [3]);
+});
+
+test("the button of a pen switches, or holds while it draws", () => {
+  const pen = (button: number, buttons: number, type = "pen"): PenEvent => ({
+    pointerType: type,
+    pointerId: 1,
+    button,
+    buttons,
+  });
+  const button = new PenButton();
+  const hover = (buttons: number): boolean => button.move(pen(-1, buttons));
+  const stroke = (held = 0, all = 1): boolean => {
+    const takesAway = button.down(pen(held, all));
+    // While it touches, its tip counts as a button.
+    assert.equal(button.move(pen(-1, all)), false);
+    button.up(pen(held, 0));
+    return takesAway;
+  };
+  assert.equal(hover(0), false);
+  assert.equal(stroke(), false);
+
+  // A press above the screen switches once, and letting go changes nothing.
+  assert.equal(hover(1), true);
+  assert.equal(hover(1), false);
+  assert.equal(hover(0), false);
+  assert.equal(stroke(), false);
+  assert.equal(hover(1), true);
+  assert.equal(hover(0), false);
+
+  // Held while it draws, it switches back at the end, and not between strokes.
+  assert.equal(hover(1), true);
+  assert.equal(stroke(), false);
+  assert.equal(hover(1), false);
+  assert.equal(stroke(), false);
+  assert.equal(hover(0), true);
+  assert.equal(hover(0), false);
+
+  // Windows and others: the touch has the button, or the eraser at the other end.
+  assert.equal(stroke(2, 2), true);
+  assert.equal(stroke(0, 3), true);
+  assert.equal(stroke(5, 32), true);
+  assert.equal(stroke(), false);
+
+  // Fingers and the right button of a mouse are something else.
+  assert.equal(button.move(pen(-1, 1, "mouse")), false);
+  assert.equal(button.down(pen(2, 2, "mouse")), false);
+  assert.equal(button.down(pen(0, 1, "touch")), false);
 });

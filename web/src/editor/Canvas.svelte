@@ -16,6 +16,7 @@
   } from "./geometry";
   import LabelInput from "./LabelInput.svelte";
   import { boxOf, caretOf, type Label } from "./labels";
+  import { PenButton } from "./pen";
 
   let { drawing, change }: { drawing: Drawing; change: Change } = $props();
 
@@ -26,11 +27,20 @@
   let hovered = $state.raw<Point | null>(null);
   let isSpaceDown = $state(false);
   let isPanning = $state(false);
+  let isCtrlDown = $state(false);
+  let isPenButtonDown = $state(false);
+  const penButton = new PenButton();
+  /** What began last, because not every browser tells it for a menu. */
+  let isPen = false;
 
   const pointers = new Map<number, Point>();
   const { options } = $derived(drawing);
   const canPan = $derived(
     options.tool === "move" || isSpaceDown || change.working,
+  );
+  const takesAway = $derived(
+    isMarking(options.tool) &&
+      (options.removes || isCtrlDown || isPenButtonDown),
   );
   /** How far from the corner of a crop a finger or a mouse still catches it. */
   const REACH = 14;
@@ -163,8 +173,10 @@
   type Pointer = PointerEvent & { currentTarget: HTMLElement };
 
   function down(event: Pointer): void {
-    // Not the right button.
-    if (event.button > 1) {
+    isPen = event.pointerType === "pen";
+    isPenButtonDown = penButton.down(event);
+    // Not the right button, but that of a pen is for the mark.
+    if (event.button > 1 && !(isPen && isMarking(options.tool))) {
       return;
     }
     event.preventDefault();
@@ -180,7 +192,8 @@
     } else if (change.result) {
       compare(point);
     } else {
-      drawing.down(toPicture(view, point), REACH / view.scale);
+      isCtrlDown = hasCtrl(event);
+      drawing.down(toPicture(view, point), REACH / view.scale, takesAway);
     }
     // Otherwise a text field keeps the keys.
     if (document.activeElement instanceof HTMLElement) {
@@ -196,6 +209,9 @@
   }
 
   function move(event: Pointer): void {
+    if (penButton.move(event) && isMarking(options.tool)) {
+      options.removes = !options.removes;
+    }
     const node = event.currentTarget;
     const point = at(event, node);
     hovered = event.pointerType === "touch" ? null : point;
@@ -229,6 +245,8 @@
   }
 
   function up(event: Pointer): void {
+    penButton.up(event);
+    isPenButtonDown = false;
     if (!pointers.delete(event.pointerId)) {
       return;
     }
@@ -249,7 +267,19 @@
     event.target instanceof Element &&
     event.target.matches("input, textarea, select, button, a");
 
+  /** On a Mac, the other key is the usual one. */
+  const hasCtrl = (event: MouseEvent | KeyboardEvent): boolean =>
+    event.ctrlKey || event.metaKey;
+
+  /** A Mac opens a menu with Ctrl, and a pen with its button. */
+  function openMenu(event: MouseEvent): void {
+    if (isMarking(options.tool) && (isPen || hasCtrl(event))) {
+      event.preventDefault();
+    }
+  }
+
   function press(event: KeyboardEvent): void {
+    isCtrlDown = hasCtrl(event);
     if (event.key === " " && !isTyping(event)) {
       event.preventDefault();
       isSpaceDown = true;
@@ -287,11 +317,15 @@
 <svelte:window
   onkeydown={press}
   onkeyup={(event) => {
+    isCtrlDown = hasCtrl(event);
     if (event.key === " ") {
       isSpaceDown = false;
     }
   }}
-  onblur={() => (isSpaceDown = false)}
+  onblur={() => {
+    isSpaceDown = false;
+    isCtrlDown = false;
+  }}
 />
 
 {#snippet after({ canvas, rect, replaces }: Result)}
@@ -334,6 +368,7 @@
   onpointerup={up}
   onpointercancel={up}
   onpointerleave={() => (hovered = null)}
+  oncontextmenu={openMenu}
 >
   <div
     class={{ sheet: true, pixels: view.scale >= 3 }}
@@ -373,7 +408,7 @@
   </div>
   {#if hovered && hasTip(options.tool) && !canPan && !change.result}
     <div
-      class="tip"
+      class={{ tip: true, away: takesAway }}
       style:width="{options.tip * view.scale}px"
       style:height="{options.tip * view.scale}px"
       style:transform="translate({hovered.x}px, {hovered.y}px) translate(-50%,
@@ -555,5 +590,18 @@
     border-radius: 50%;
     /* Visible on any color. */
     mix-blend-mode: difference;
+  }
+
+  /* Takes away from the mark. */
+  .away {
+    display: grid;
+    place-items: center;
+    border-style: dashed;
+    color: #fff;
+  }
+
+  .away::after {
+    content: "−";
+    line-height: 0;
   }
 </style>

@@ -54,7 +54,7 @@ They move along when the picture is cropped, and grow or shrink with it. Some ch
 
 The tool is there if the user has a model with `edit_image`, see [media.md](media.md#api). It begins with the [preferred one](media.md#preferred-models).
 
-1. Mark what may change. **Take away from the mark** corrects it. Without a mark, the whole picture changes.
+1. Mark what may change. To [correct it](#correcting-the-mark), hold Ctrl. Without a mark, the whole picture changes.
 2. Choose a model, describe the change and press **Go**. It can be cancelled, also in the engine.
 3. Drag over the picture to compare before and after. **Keep** saves the result as a version and can be undone.
 
@@ -65,6 +65,17 @@ What happens with a mark:
 - The mark grows by a few pixels and gets a soft edge, through which the result is laid back. **Nothing outside of it changes.**
 
 Without a mark, the picture keeps its size. Models work with up to about 2 megapixels, so large pictures lose details; mark a part to avoid that. Models that can only change pictures, such as upscalers, need no description and decide about the size, up to 4096 pixels on a side. They get at most 2048.
+
+### Correcting the mark
+
+These draw the mark away, for the magic eraser too. The tip is then dashed, with a minus:
+
+- **Ctrl**, or Cmd on a Mac, held when a stroke begins,
+- **the button of a pen**: press it with the pen just above the picture to switch, and again to switch back,
+- the eraser at the other end of a pen,
+- **Take away from the mark** in the panel, which also shows what the button of the pen has switched.
+
+The button can also be held while drawing, and letting go switches back. Some browsers on Android do not let a Samsung S Pen draw with its button held, so let go of it there before the pen touches.
 
 ### Magic eraser
 

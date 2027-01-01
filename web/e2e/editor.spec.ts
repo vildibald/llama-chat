@@ -552,6 +552,96 @@ test("a model changes only what is marked", async ({ page }) => {
   expect(await pixel(page, 105, 60)).toEqual([255, 255, 255, 255]);
 });
 
+test("a mark is taken away with Ctrl, or the button of a pen", async ({
+  page,
+}) => {
+  await create(page);
+  await page.keyboard.press("m");
+  await page.getByRole("slider", { name: /^Size/ }).fill("0.5");
+  const marked = (x: number, y: number): Promise<boolean> =>
+    page
+      .locator("canvas")
+      .last()
+      .evaluate(
+        (element: HTMLCanvasElement, [x, y]) =>
+          (element.getContext("2d")?.getImageData(x, y, 1, 1).data[3] ?? 0) > 0,
+        [x, y] as const,
+      );
+  const clear = button(page, "Clear the mark");
+  await drag(page, [60, 50], [140, 50]);
+  expect(await marked(100, 50)).toBe(true);
+
+  await page.keyboard.down("Control");
+  await expect(page.locator(".tip")).toHaveClass(/away/);
+  await drag(page, [100, 50], [101, 50]);
+  await page.keyboard.up("Control");
+  await expect(page.locator(".tip")).not.toHaveClass(/away/);
+  expect(await marked(100, 50)).toBe(false);
+  expect(await marked(60, 50)).toBe(true);
+  // Without it, it marks again.
+  await drag(page, [100, 50], [101, 50]);
+  expect(await marked(100, 50)).toBe(true);
+
+  const box = await canvas(page).boundingBox();
+  const width = await canvas(page).evaluate((c: HTMLCanvasElement) => c.width);
+  const session = await page.context().newCDPSession(page);
+  const pen = async (
+    type: "mouseMoved" | "mousePressed" | "mouseReleased",
+    at: number,
+    held: "none" | "left" | "right",
+    buttons: number,
+  ): Promise<void> => {
+    const scale = (box?.width ?? 0) / width;
+    await session.send("Input.dispatchMouseEvent", {
+      type,
+      x: (box?.x ?? 0) + at * scale,
+      y: (box?.y ?? 0) + 50 * scale,
+      button: held,
+      buttons,
+      clickCount: type === "mouseMoved" ? 0 : 1,
+      pointerType: "pen",
+    });
+  };
+  const stroke = async (held: "left" | "right", hovers = 0): Promise<void> => {
+    const buttons = held === "left" ? 1 : 2;
+    await pen("mouseMoved", 60, "none", hovers);
+    await pen("mousePressed", 60, held, buttons);
+    await pen("mouseMoved", 61, held, buttons);
+    await pen("mouseReleased", 61, held, 0);
+  };
+  await stroke("right");
+  expect(await marked(60, 50)).toBe(false);
+  await stroke("left");
+  expect(await marked(60, 50)).toBe(true);
+  // As with a Samsung pen: a press above the picture switches, and another one switches back.
+  const removes = page.getByLabel("Take away from the mark");
+  const press = async (): Promise<void> => {
+    await pen("mouseMoved", 60, "none", 0);
+    await pen("mouseMoved", 61, "none", 1);
+    await pen("mouseMoved", 60, "none", 0);
+  };
+  await press();
+  await expect(removes).toBeChecked();
+  await expect(page.locator(".tip")).toHaveClass(/away/);
+  await stroke("left");
+  expect(await marked(60, 50)).toBe(false);
+  await press();
+  await expect(removes).not.toBeChecked();
+  await stroke("left");
+  expect(await marked(60, 50)).toBe(true);
+  // Where it can draw with the button held, letting go switches back.
+  await stroke("left", 1);
+  expect(await marked(60, 50)).toBe(false);
+  await pen("mouseMoved", 60, "none", 0);
+  await expect(removes).not.toBeChecked();
+  await expect(clear).toBeEnabled();
+
+  // A brush does not care.
+  await tool(page, "Brush").click();
+  await stroke("right");
+  expect(await pixel(page, 60, 50)).toEqual([255, 255, 255, 255]);
+});
+
 test("the magic eraser lets a model fill what is marked", async ({ page }) => {
   await create(page);
   await color(page, "#ff0000");
