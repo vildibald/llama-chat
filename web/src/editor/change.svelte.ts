@@ -1,16 +1,29 @@
 import * as api from "../api";
 import type { Chats } from "../chats.svelte";
 import { editorModels, type Ability } from "../models";
-import { cutAround, sizeForModel, soften, toMask, toPlate } from "./area";
+import {
+  cutAround,
+  distancesTo,
+  sizeForModel,
+  soften,
+  toMask,
+  toPlate,
+} from "./area";
 import { encode } from "./encode";
 import type { Drawing } from "./drawing.svelte";
 import { eraserPrompt, HOLE } from "./erase";
 import { within, type Rect, type Size } from "./geometry";
+import { matchTone } from "./tone";
 
 /** More would be too much memory for a phone, and for a request. */
 export const MAX_SIDE = 4096;
 /** What upscalers get. They make it four times as large, often more than the editor takes. */
 const MAX_UPSCALED_SIDE = 2048;
+/**
+ * How much further than the hole a mask goes, in pixels of the model. Engines keep what is outside
+ * of a mask in blocks, which would keep the color of the hole at its edge.
+ */
+const BEYOND_HOLE = 32;
 const LAST_MODELS = "llama-chat-editor";
 
 /** What a model has made. The user has not yet decided about it. */
@@ -125,24 +138,34 @@ export class Change {
     this.result = null;
     await this.#work(async (signal) => {
       const rect = marked ? cutAround(marked, size) : board.all;
-      const cover =
-        marked && mark ? soften(mark.covered, size, marked, rect) : null;
+      const distances =
+        marked && mark ? distancesTo(mark.covered, size, rect) : null;
+      const cover = marked && distances ? soften(distances, marked) : null;
       const sent = isFree
         ? within(rect, MAX_UPSCALED_SIDE)
         : sizeForModel(rect);
-      const picture = canvas(sent, (context) => {
-        // Models do not know transparency.
-        context.fillStyle = "#ffffff";
-        context.fillRect(0, 0, sent.width, sent.height);
-        const { x, y, width, height } = rect;
-        const to = [0, 0, sent.width, sent.height] as const;
-        context.drawImage(board.element, x, y, width, height, ...to);
-        if (cover && erases) {
-          // Most models get no mask, so they have to see what to fill.
-          context.drawImage(plate(cover, rect), ...to);
+      const original = (to: Size): HTMLCanvasElement =>
+        canvas(to, (context) => {
+          // Models do not know transparency.
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, to.width, to.height);
+          const { x, y, width, height } = rect;
+          const all = [0, 0, to.width, to.height] as const;
+          context.drawImage(board.element, x, y, width, height, ...all);
+        });
+      const picture = original(sent);
+      let free = cover;
+      if (marked && distances && cover && erases) {
+        // Many models get no mask, so they have to see what to fill.
+        picture
+          .getContext("2d")
+          ?.drawImage(plate(cover, rect), 0, 0, sent.width, sent.height);
+        if (takesMask) {
+          const further = (BEYOND_HOLE * rect.width) / sent.width;
+          free = soften(distances, marked, further);
         }
-      });
-      const mask = cover && takesMask ? await maskOf(cover, rect, sent) : null;
+      }
+      const mask = free && takesMask ? await maskOf(free, rect, sent) : null;
       const made = await api.generate(
         order,
         await encode(picture),
@@ -155,7 +178,16 @@ export class Change {
       const result = canvas(shown, (context) => {
         context.drawImage(bitmap, 0, 0, shown.width, shown.height);
         if (cover) {
-          const pixels = context.getImageData(0, 0, rect.width, rect.height);
+          const all = [0, 0, rect.width, rect.height] as const;
+          const pixels = context.getImageData(...all);
+          if (erases) {
+            const before = original(rect)
+              .getContext("2d")
+              ?.getImageData(...all);
+            if (before) {
+              matchTone(pixels.data, before.data, cover, rect);
+            }
+          }
           cover.forEach((value, at) => (pixels.data[at * 4 + 3] = value));
           context.putImageData(pixels, 0, 0);
         }

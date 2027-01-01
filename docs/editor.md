@@ -71,7 +71,8 @@ Without a mark, the picture keeps its size. Models work with up to about 2 megap
 Mark something, press **Erase**, and a model removes it and fills in the background. The mark is magenta. The prompt is built in, and a text of yours is added to it, such as "Behind it is a brick wall".
 
 - **Mark shadows and reflections too.** Nothing outside of the mark changes, so they would stay.
-- The model gets the marked area in plain magenta, which hardly any photo has. So it cannot draw the thing again, and knows what to fill even if it takes no mask. A model with `mask` gets that as well.
+- The model gets the marked area in plain magenta, which hardly any photo has. So it cannot draw the thing again, and knows what to fill even if it takes no mask. A model with `mask` gets that as well. It goes a little further than the magenta, so that no magenta stays at the edge.
+- The result gets the tone of its surroundings, because models often return a picture a little lighter or darker. So the edge is hard to see.
 - What was behind the thing is invented. That works well for grass, walls, sky or sand, and less for faces, text and patterns.
 - Upscalers cannot do this and are not in the list. Without another model, the tool is not there.
 

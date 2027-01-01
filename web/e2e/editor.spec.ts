@@ -624,6 +624,34 @@ test("the magic eraser lets a model fill what is marked", async ({ page }) => {
   expect(await outside(page, [60, 10, 150, 90])).toBe(before);
   await button(page, "Undo").click();
   expect(await pixel(page, 105, 50)).toEqual([255, 0, 0, 255]);
+
+  // A mask goes further than the hole, or its color stays at the edge.
+  await page.getByRole("combobox", { name: "Model" }).selectOption("masker");
+  await drag(page, [100, 50], [110, 50]);
+  await erase.click();
+  await expect(button(page, "Keep")).toBeVisible();
+  const widths = await page.evaluate(async () => {
+    const { sent } = window as unknown as { sent: FormData };
+    const count = async (
+      name: string,
+      isMarked: (pixel: Uint8ClampedArray) => boolean,
+    ): Promise<number> => {
+      const picture = await createImageBitmap(sent.get(name) as Blob);
+      const { width, height } = picture;
+      const context = new OffscreenCanvas(width, height).getContext("2d");
+      context?.drawImage(picture, 0, 0);
+      const row = context?.getImageData(0, height / 2, width, 1).data;
+      return [...Array(width).keys()].filter(
+        (x) => row && isMarked(row.slice(x * 4, x * 4 + 4)),
+      ).length;
+    };
+    return {
+      hole: await count("picture", ([, green = 255]) => green < 128),
+      mask: await count("mask", ([, , , alpha = 255]) => alpha < 255),
+    };
+  });
+  expect(widths.hole).toBeGreaterThan(0);
+  expect(widths.mask).toBeGreaterThan(widths.hole + 2 * 32);
 });
 
 test("leaving waits until a picture is saved", async ({ page }) => {
