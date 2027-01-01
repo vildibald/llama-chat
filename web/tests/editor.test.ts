@@ -35,6 +35,7 @@ import {
   toBake,
   type Label,
 } from "../src/editor/labels.ts";
+import { PenButton, type PenEvent } from "../src/editor/pen.ts";
 import { arrowHead, boundsOf, straighten } from "../src/editor/shapes.ts";
 import { cover, Stroke } from "../src/editor/strokes.ts";
 import { matchTone } from "../src/editor/tone.ts";
@@ -432,4 +433,46 @@ test("a label takes along what lies below it", () => {
   assert.deepEqual(baked(1), [0, 1]);
   assert.deepEqual(baked(2), [0, 1, 2]);
   assert.deepEqual(baked(3), [3]);
+});
+
+test("the button of a pen is known, also where only a hovering pen has it", () => {
+  const pen = (button: number, buttons: number, type = "pen"): PenEvent => ({
+    pointerType: type,
+    pointerId: 1,
+    button,
+    buttons,
+  });
+  const button = new PenButton();
+  // Windows and others: the button itself, or the eraser at the other end.
+  for (const [held, all] of [
+    [2, 2],
+    [0, 3],
+    [5, 32],
+  ] as const) {
+    assert.equal(button.move(pen(-1, 0)), false);
+    assert.equal(button.down(pen(held, all)), true);
+    button.up(pen(held, 0));
+  }
+  assert.equal(button.move(pen(-1, 0)), false);
+  assert.equal(button.down(pen(0, 1)), false);
+  // While it touches, its tip counts as a button.
+  assert.equal(button.move(pen(-1, 1)), false);
+  button.up(pen(0, 0));
+
+  // Chrome on Android: only above the screen.
+  assert.equal(button.move(pen(-1, 1)), true);
+  assert.equal(button.down(pen(0, 1)), true);
+  assert.equal(button.move(pen(-1, 1)), true);
+  button.up(pen(0, 0));
+  assert.equal(button.down(pen(0, 1)), false);
+  button.up(pen(0, 0));
+  // Let go before it touches.
+  assert.equal(button.move(pen(-1, 1)), true);
+  assert.equal(button.move(pen(-1, 0)), false);
+  assert.equal(button.down(pen(0, 1)), false);
+  button.up(pen(0, 0));
+
+  // Fingers and the right button of a mouse are something else.
+  assert.equal(button.down(pen(2, 2, "mouse")), false);
+  assert.equal(button.down(pen(0, 1, "touch")), false);
 });

@@ -48,11 +48,11 @@ export type Tool =
 
 const SHAPES: Tool[] = ["line", "arrow", "rectangle", "ellipse"];
 export const isShape = (tool: Tool): tool is ShapeKind => SHAPES.includes(tool);
-/** What is drawn with a round tip. */
 /** Whether a tool marks something for a model. */
 export const isMarking = (tool: Tool): boolean =>
   tool === "mark" || tool === "erase";
 
+/** What is drawn with a round tip. */
 export const hasTip = (tool: Tool): boolean =>
   isMarking(tool) || ["brush", "eraser", "blur"].includes(tool);
 
@@ -96,7 +96,7 @@ export class Options {
 /** What the pointer is doing. */
 type Action =
   | { kind: "stroke"; stroke: Stroke; blur: Blur | null; rect: Rect | null }
-  | { kind: "mark"; mark: Mark; stroke: Stroke }
+  | { kind: "mark"; mark: Mark; stroke: Stroke; removes: boolean }
   | { kind: "shape"; from: Point; rect: Rect | null }
   | { kind: "write"; at: Point }
   | {
@@ -168,7 +168,6 @@ export class Drawing {
     );
   }
 
-  /** What is not applied yet is gone, but not a text. */
   /** In the color of the tool: the same mark is for changing and for erasing. */
   #paintMark(): void {
     const { mark } = this;
@@ -179,6 +178,7 @@ export class Drawing {
     }
   }
 
+  /** What is not applied yet is gone, but not a text. */
   choose(tool: Tool): void {
     this.#conclude();
     this.discard();
@@ -196,15 +196,23 @@ export class Drawing {
     }
   }
 
-  /** `reach` is how far from a corner still counts, in pixels of the picture. */
-  down(point: Point, reach: number): void {
+  /**
+   * `reach` is how far from a corner still counts, in pixels of the picture. `removes` makes this one
+   * stroke take away from the mark.
+   */
+  down(point: Point, reach: number, removes = false): void {
     const { tool, size, softness, strength } = this.options;
     if (isMarking(tool)) {
       this.mark ??= new Mark(this.size);
       this.#paintMark();
       const tip = { size: this.options.marking, softness: 0 };
       const stroke = new Stroke(this.size, tip);
-      this.#action = { kind: "mark", mark: this.mark, stroke };
+      this.#action = {
+        kind: "mark",
+        mark: this.mark,
+        stroke,
+        removes: removes || this.options.removes,
+      };
       this.#drawMark([point]);
     } else if (hasTip(tool)) {
       const { board } = this;
@@ -275,7 +283,7 @@ export class Drawing {
         this.#noteChange();
       }
     } else if (action?.kind === "mark") {
-      action.mark.add(action.stroke, this.options.removes);
+      action.mark.add(action.stroke, action.removes);
       this.marked = markedRect(action.mark.covered, this.size);
     } else if (action?.kind === "write") {
       this.#write(action.at);
@@ -318,11 +326,11 @@ export class Drawing {
   #drawMark(points: Point[]): void {
     const action = this.#action;
     if (action?.kind === "mark") {
-      const { mark, stroke } = action;
+      const { mark, stroke, removes } = action;
       for (const point of points) {
         const rect = stroke.add(point);
         if (rect) {
-          mark.show(rect, stroke, this.options.removes);
+          mark.show(rect, stroke, removes);
         }
       }
     }

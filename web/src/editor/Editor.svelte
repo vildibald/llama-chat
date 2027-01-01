@@ -33,14 +33,14 @@
       name: "Change with a model",
       icon: "magic",
       key: "m",
-      hint: "Mark a part of the picture and describe what a model should make of it.",
+      hint: "Mark a part of the picture and describe what a model should make of it. With Ctrl, or the button of a pen, you take away from the mark.",
     },
     {
       tool: "erase",
       name: "Magic eraser",
       icon: "magicEraser",
       key: "x",
-      hint: "Mark something, and a model removes it and fills in the background. Mark its shadow too.",
+      hint: "Mark something, and a model removes it and fills in the background. Mark its shadow too. With Ctrl, or the button of a pen, you take away from the mark.",
     },
     {
       tool: "brush",
