@@ -11,6 +11,7 @@ use crate::{
     healthcheck, logging, server,
     skills::Skills,
     state::App,
+    web_search::page,
 };
 
 #[derive(Parser)]
@@ -37,6 +38,9 @@ enum Command {
     /// Work with the configuration
     #[command(subcommand)]
     Config(ConfigCommand),
+    /// Turn a web page from stdin into text. The server runs it, see docs/web.md
+    #[command(name = page::COMMAND, hide = true)]
+    ReadPage { url: String },
 }
 
 #[derive(Subcommand)]
@@ -50,6 +54,10 @@ impl Cli {
     ///
     /// When the config is not usable or the command fails.
     pub async fn run(self) -> Result<()> {
+        // It has no config.
+        if let Command::ReadPage { url } = self.command {
+            return page::main(&url);
+        }
         let config = config::load(&self.config)?;
         match self.command {
             Command::Serve => serve(config).await,
@@ -59,6 +67,7 @@ impl Cli {
                 print!("{}", serde_yaml_ng::to_string(&config)?);
                 Ok(())
             }
+            Command::ReadPage { url } => page::main(&url),
         }
     }
 }

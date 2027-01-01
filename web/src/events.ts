@@ -8,12 +8,25 @@ export interface FileInfo {
   chars?: number;
 }
 
+/** A web page that a tool has used. */
+export interface Source {
+  title: string;
+  url: string;
+}
+
 /** A tool on a computer of the user asks whether it may run. */
 export interface Question {
   id: string;
   computer: string;
   /** Its name there. */
   tool: string;
+}
+
+/** What the page asks a search service for the server. */
+export interface Search {
+  id: string;
+  url: string;
+  body: unknown;
 }
 
 /** The events of an answer, see docs/chat.md. */
@@ -23,6 +36,7 @@ export type AnswerEvent =
   /** The tool asks whether it may run. */
   | { name: "approval"; data: Question & { call: string } }
   | { name: "approved"; data: { call: string } }
+  | { name: "search"; data: Search }
   | {
       name: "tool_result";
       data: {
@@ -33,6 +47,7 @@ export type AnswerEvent =
         videos?: string[];
         /** The one that made the files or videos. */
         model?: string;
+        sources?: Source[];
         is_error: boolean;
       };
     }

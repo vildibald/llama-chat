@@ -4,6 +4,7 @@
   import type { Decision } from "./api";
   import type { Question } from "./events";
   import {
+    browsed,
     noted,
     readArguments,
     toolWork,
@@ -42,6 +43,7 @@
   );
   const work = $derived(toolWork(part));
   const note = $derived(noted(part));
+  const web = $derived(browsed(part));
   const input = $derived(pretty(part.arguments));
   const output = $derived(pretty(part.output ?? ""));
 
@@ -130,6 +132,25 @@
     {#if onmemory}<button onclick={onmemory}>All notes</button>{/if}
   </p>
 {/if}
+{#if web}
+  <div class="web">
+    {#if web.words}
+      <p>Searched the web for “{web.words}”</p>
+    {/if}
+    {#if web.pages.length > 0}
+      <ul aria-label={web.words ? "Found pages" : "Read page"}>
+        {#each web.pages as { title, url, host }, index (index)}
+          <li>
+            <a href={url} target="_blank" rel="noopener noreferrer" title={url}>
+              <span class="host">{host}</span>
+              {title}
+            </a>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </div>
+{/if}
 {#if work}
   <p role="status"><Spinner /> {work}</p>
 {/if}
@@ -215,6 +236,54 @@
     margin-left: 0.25rem;
     padding: 0.1rem 0.5rem;
     font-size: 13px;
+  }
+
+  .web {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.35rem;
+    font-size: 13px;
+  }
+
+  .web p {
+    overflow-wrap: anywhere;
+  }
+
+  .web ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .web li {
+    max-width: min(100%, 20rem);
+  }
+
+  .web a {
+    display: block;
+    padding: 0.2rem 0.6rem;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--ink-2);
+    text-decoration: none;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .web a:hover {
+    border-color: var(--accent);
+    color: var(--ink);
+  }
+
+  .web .host {
+    margin-right: 0.25rem;
+    color: var(--ink);
+    font-weight: 600;
   }
 
   .model {

@@ -14,7 +14,7 @@ The server `docs` makes [Office documents](documents.md) and is a part of llama-
 
 Users can add tools for themselves, from [apps on their own computers](computers.md).
 
-There are also built-in tools for [images and videos](media.md), if the user has models for them, for loading [skills](skills.md), for the [memory](memory.md), and for reading on in long [files](chat.md#files) of the user.
+There are also built-in tools for [images and videos](media.md), if the user has models for them, for loading [skills](skills.md), for the [memory](memory.md), for the [web](web.md), and for reading on in long [files](chat.md#files) of the user.
 
 ## Before you add a server
 

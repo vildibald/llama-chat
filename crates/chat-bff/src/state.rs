@@ -8,7 +8,7 @@ use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use crate::{
     computers::Computers, config::Config, crypto::Keys, db::Db, llama_lb::LlamaLb, mcp::McpTools,
-    oidc::Provider, skills::Skills, tools::Tools,
+    oidc::Provider, skills::Skills, tools::Tools, web_search::Web,
 };
 
 pub struct App {
@@ -29,6 +29,8 @@ pub struct App {
     pub skills: Skills,
     /// Whether models may note something about users and find earlier conversations.
     pub memory: bool,
+    /// Searches the web and reads its pages. Unset: the operator has no search service.
+    pub web: Option<Web>,
     /// The conversations that are getting an answer.
     pub answering: StdMutex<HashSet<String>>,
     /// The running answers, which go on after the browser has left to save what they have, and the
@@ -57,6 +59,7 @@ impl App {
             computers: Computers::new(config),
             skills: Skills::load(&config.skills)?,
             memory: config.memory.enabled,
+            web: Web::new(&config.web)?,
             answering: StdMutex::default(),
             answers: TaskTracker::new(),
             stop,

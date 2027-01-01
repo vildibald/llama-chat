@@ -41,6 +41,7 @@ use crate::{
     sse::{Splitter, data},
     state::App,
     tools::{self, File, Output, Tool, Tools},
+    web_search,
 };
 
 /// How often the model may call tools before it has to answer.
@@ -489,6 +490,9 @@ impl Turn {
         if remembers {
             servers.push(memory::server());
         }
+        if self.app.web.is_some() {
+            servers.push(web_search::server());
+        }
         let app = Arc::clone(&self.app);
         let Conversation {
             tools_off: off,
@@ -640,6 +644,7 @@ impl Turn {
                 files,
                 videos,
                 model,
+                sources,
                 is_error,
             } = output;
             // First, so that the browser can load them as soon as it knows of them.
@@ -651,6 +656,9 @@ impl Turn {
             if let Some(model) = model {
                 extra["model"] = model.into();
             }
+            if !sources.is_empty() {
+                extra["sources"] = json!(sources);
+            }
             if !self.is_stopped() {
                 let mut shown = extra.clone();
                 shown["id"] = call.id.clone().into();
@@ -659,7 +667,8 @@ impl Turn {
             }
             let mut item =
                 json!({"type": "function_call_output", "call_id": call.id, "output": text});
-            if is_error || !files.is_empty() || !videos.is_empty() {
+            let is_plain = !is_error && files.is_empty() && videos.is_empty() && sources.is_empty();
+            if !is_plain {
                 item[EXTRA] = extra;
             }
             results.push(item);
@@ -713,6 +722,23 @@ impl Turn {
             Ok(arguments) if memory::is_built_in(&call.name) => {
                 let (db, id) = (&self.app.db, &self.conversation.id);
                 memory::call(db, &self.user, id, &call.name, arguments).await
+            }
+            Ok(arguments) if web_search::is_built_in(&call.name) => {
+                let Some(web) = &self.app.web else {
+                    return Output::error("There is no search on this server.");
+                };
+                let context = web_search::Context {
+                    db: &self.app.db,
+                    tools: &*self.app.tools,
+                    items: &self.items,
+                    documents: &documents.texts,
+                    page: web_search::browser::OpenPage {
+                        user: self.user.id,
+                        conversation: &self.conversation.id,
+                        events: &self.events,
+                    },
+                };
+                web.call(context, &call.name, arguments).await
             }
             Ok(arguments) if media::tools::is_built_in(&call.name) => {
                 let context = media::tools::Context {

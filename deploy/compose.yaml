@@ -1,4 +1,5 @@
-# llama-chat with chat-docs, which makes Office documents. See docs/deployment.md.
+# llama-chat with chat-docs, which makes Office documents, and SearXNG for the web, if it is switched
+# on. See docs/deployment.md.
 
 name: llama-chat
 
@@ -19,11 +20,14 @@ services:
       LLAMA_LB_URL: ${LLAMA_LB_URL:?see docs/deployment.md}
       CHAT_DOCS_KEY: ${CHAT_DOCS_KEY:?see docs/deployment.md}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      SEARXNG_URL: ${SEARXNG_URL-http://searxng:8080}
+      EXA_API_KEY: ${EXA_API_KEY:-}
+      EXA_IN_BROWSER: ${EXA_IN_BROWSER:-true}
     volumes:
       - ./config.yaml:/config/config.yaml:ro
       # - ./skills:/skills:ro   # your own skills, see docs/skills.md
       - data:/data
-    networks: [default, docs]
+    networks: [default, docs, search]
     mem_limit: 2g
     stop_grace_period: 30s
 
@@ -35,10 +39,28 @@ services:
     networks: [docs]
     mem_limit: 1g
 
+  # Searches the web when Exa does not answer the browser of the user, see docs/web.md.
+  searxng:
+    <<: *hardened
+    image: ghcr.io/searxng/searxng:${SEARXNG_VERSION:-2026.12.29-66aa12c6f}
+    user: 977:977   # its own, because the image begins as root
+    environment:
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?see docs/deployment.md}
+    volumes:
+      - ./searxng.yml:/etc/searxng/settings.yml:ro
+    networks: [search]
+    mem_limit: 1g
+    healthcheck:
+      test: [CMD, wget, -qO, /dev/null, "http://127.0.0.1:8080/healthz"]
+      start_period: 30s
+      start_interval: 1s
+
 networks:
   # Without access to the internet, which chat-docs does not need.
   docs:
     internal: true
+  # Only llama-chat reaches SearXNG.
+  search:
 
 volumes:
   data:

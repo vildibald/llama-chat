@@ -69,7 +69,7 @@ test("a tool of the own computer runs once the user allows it", async ({
   expect(computer.exitCode).toBeNull();
   // The two tools count without opening the menu.
   await expect(
-    page.getByRole("button", { name: "Tools, 16 on" }),
+    page.getByRole("button", { name: "Tools, 18 on" }),
   ).toBeVisible();
   await openTools(page);
   await expect(toolsMenu(page).getByLabel("pc-app")).toBeChecked();

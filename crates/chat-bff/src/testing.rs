@@ -16,7 +16,7 @@ pub use provider::ProviderMock;
 
 use crate::{
     config::{
-        Computers, Config, Database, Limits, LlamaLb, Memory, Secret, Security, Server, Skills,
+        Computers, Config, Database, Limits, LlamaLb, Memory, Secret, Security, Server, Skills, Web,
     },
     db::Db,
     server,
@@ -60,6 +60,7 @@ pub fn app_with(db: Db, edit: impl FnOnce(&mut Config)) -> Arc<App> {
         computers: Computers::default(),
         skills: Skills::default(),
         memory: Memory::default(),
+        web: Web::default(),
         limits: Limits::default(),
     };
     edit(&mut config);

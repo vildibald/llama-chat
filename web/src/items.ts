@@ -1,4 +1,4 @@
-import type { AnswerEvent, FileInfo, Question } from "./events.ts";
+import type { AnswerEvent, FileInfo, Question, Source } from "./events.ts";
 
 export const fileUrl = (id: string): string =>
   `/api/files/${encodeURIComponent(id)}`;
@@ -22,6 +22,7 @@ export interface Item {
     videos?: string[];
     /** The one that a tool used. */
     model?: string;
+    sources?: Source[];
     is_error?: boolean;
     /** What the message wants, if it is not for a chat model. */
     media?: { kind: Makes };
@@ -40,6 +41,8 @@ export interface ToolPart {
   videos: string[];
   /** The one that made the files or videos, if the tool uses models. */
   model: string;
+  /** The web pages that the tool has found or read. */
+  sources: Source[];
   failed: boolean;
   /** What the user has to answer before the tool runs. */
   question: Question | null;
@@ -128,12 +131,13 @@ export function toEntries(items: Item[]): Entry[] {
     } else if (item.type === "function_call") {
       parts().push(tool(item.call_id, item.name, item.arguments));
     } else if (item.type === "function_call_output") {
-      const { files, videos, model, is_error } = item.llama_chat ?? {};
+      const { files, videos, model, sources, is_error } = item.llama_chat ?? {};
       finish(parts(), item.call_id ?? "", {
         output: item.output ?? "",
         files: files ?? [],
         videos: videos ?? [],
         model: model ?? "",
+        sources: sources ?? [],
         failed: is_error ?? false,
       });
     }
@@ -155,6 +159,7 @@ function tool(id = "", name = "", input = ""): ToolPart {
     files: [],
     videos: [],
     model: "",
+    sources: [],
     failed: false,
     question: null,
   };
@@ -164,7 +169,10 @@ function tool(id = "", name = "", input = ""): ToolPart {
 function finish(
   parts: Part[],
   id: string,
-  result: Pick<ToolPart, "output" | "files" | "videos" | "model" | "failed">,
+  result: Pick<
+    ToolPart,
+    "output" | "files" | "videos" | "model" | "sources" | "failed"
+  >,
 ): void {
   for (const part of parts) {
     if (part.kind === "tool" && part.id === id && part.output === null) {
@@ -185,7 +193,7 @@ export function pictureWork(entry: Entry | undefined): string {
   return entry.pictures.length > 0 ? EDITING : MAKING;
 }
 
-/** The same for a call of a tool that makes pictures. */
+/** The same for a call of a tool that takes a while. */
 export function toolWork(part: Part): string {
   if (part.kind !== "tool" || part.output !== null) {
     return "";
@@ -193,6 +201,8 @@ export function toolWork(part: Part): string {
   const texts: Record<string, string> = {
     media__make_image: MAKING,
     media__edit_image: EDITING,
+    web__search: "Searching the web…",
+    web__read: "Reading a page…",
   };
   return texts[part.name] ?? "";
 }
@@ -202,8 +212,34 @@ export function noted(part: ToolPart): string {
   if (part.name !== "memory__save" || part.output === null || part.failed) {
     return "";
   }
-  const { text } = JSON.parse(part.arguments) as { text?: unknown };
-  return typeof text === "string" ? text : "";
+  return textIn(part, "text");
+}
+
+function textIn(part: ToolPart, name: string): string {
+  const value = (JSON.parse(part.arguments) as Record<string, unknown>)[name];
+  return typeof value === "string" ? value : "";
+}
+
+/** What a call has done on the web. Null for all else. */
+export function browsed(
+  part: ToolPart,
+): { words: string; pages: (Source & { host: string })[] } | null {
+  const isSearch = part.name === "web__search";
+  if (part.output === null || part.failed) {
+    return null;
+  }
+  if (!isSearch && part.name !== "web__read") {
+    return null;
+  }
+  const pages = part.sources.flatMap((source) => {
+    // Nothing that could run a script.
+    if (!/^https?:\/\//.test(source.url) || !URL.canParse(source.url)) {
+      return [];
+    }
+    const { host } = new URL(source.url);
+    return [{ ...source, host: host.replace(/^www\./, "") }];
+  });
+  return { words: isSearch ? textIn(part, "words") : "", pages };
 }
 
 /** Adds what an event brings to the answer. */
@@ -225,8 +261,9 @@ export function addEvent(parts: Part[], event: AnswerEvent): void {
     ask(parts, event.data.call, null);
   } else if (event.name === "tool_result") {
     const { id, output, files, is_error } = event.data;
-    const { videos = [], model = "" } = event.data;
-    finish(parts, id, { output, files, videos, model, failed: is_error });
+    const { videos = [], model = "", sources = [] } = event.data;
+    const failed = is_error;
+    finish(parts, id, { output, files, videos, model, sources, failed });
   } else if (event.name === "media") {
     parts.push({ kind: "media", ...event.data });
   }

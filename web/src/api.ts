@@ -2,6 +2,7 @@ import {
   readEvents,
   type AnswerEvent,
   type FileInfo,
+  type Search,
   type Summary,
 } from "./events";
 import { fileUrl, type Item } from "./items";
@@ -257,6 +258,9 @@ export async function forgetAllowed(id: number): Promise<void> {
 export async function setYolo(on: boolean): Promise<void> {
   await request(`${COMPUTERS}/yolo`, { method: "PUT", body: { on } });
 }
+
+/** Less than the server waits. */
+const SEARCH_MS = 15_000;
 
 export type Decision = "once" | "always" | "deny";
 
@@ -547,6 +551,28 @@ export async function decide(
 ): Promise<void> {
   const path = `${at(id)}/approvals/${encodeURIComponent(question)}`;
   await request(path, { method: "POST", body: { decision } });
+}
+
+/** Makes a search for the server, which goes on without it if it fails. */
+export async function search(id: string, asked: Search): Promise<void> {
+  let answer = { status: 0, text: "" };
+  try {
+    const response = await fetch(asked.url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify(asked.body),
+      credentials: "omit",
+      signal: AbortSignal.timeout(SEARCH_MS),
+    });
+    answer = { status: response.status, text: await response.text() };
+  } catch {
+    // Offline, blocked or too slow.
+  }
+  const path = `${at(id)}/searches/${encodeURIComponent(asked.id)}`;
+  await request(path, { method: "POST", body: answer });
 }
 
 export async function deleteConversation(id: string): Promise<void> {

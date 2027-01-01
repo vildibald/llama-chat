@@ -15,11 +15,14 @@ use tokio::{
 
 use crate::{
     announcements, auth, chat, computers, conversations, files, media, memory, models, pictures,
-    preferred, skills, state::App, tools, web,
+    preferred, skills, state::App, tools, web, web_search,
 };
 
 /// All routes.
 pub(crate) fn app(app: Arc<App>) -> Router {
+    let browser = app.web.as_ref().and_then(|web| web.browser());
+    let search = browser.and_then(web_search::browser::Browser::origin);
+    let page = web::routes(search.as_deref());
     Router::new()
         .merge(auth::routes(&app))
         .merge(models::routes(&app))
@@ -34,9 +37,10 @@ pub(crate) fn app(app: Arc<App>) -> Router {
         .merge(announcements::routes(&app))
         .merge(preferred::routes(&app))
         .merge(memory::routes(&app))
+        .merge(web_search::browser::routes(&app))
         .with_state(app)
         .route("/healthz", get(|| async { "ok" }))
-        .merge(web::routes())
+        .merge(page)
 }
 
 /// Sends every token at once. By default, the system holds back a small packet until the previous one

@@ -135,6 +135,15 @@ async function answer(
     call("memory__search", { words: text.slice("find ".length) });
     return;
   }
+  // "search a b" looks for these words on the web, and "read a" reads the page at this address.
+  if (text.startsWith("search ")) {
+    call("web__search", { words: text.slice("search ".length) });
+    return;
+  }
+  if (text.startsWith("read ")) {
+    call("web__read", { url: text.slice("read ".length) });
+    return;
+  }
   // "film waves" makes a video of waves.
   if (text.startsWith("film ")) {
     const prompt = text.slice("film ".length);

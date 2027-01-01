@@ -473,6 +473,11 @@ export class Chat {
         this.#stored(event.data.files);
         continue;
       }
+      if (event.name === "search" && this.id !== null) {
+        // The answer may have been stopped in the meantime.
+        void api.search(this.id, event.data).catch(() => undefined);
+        continue;
+      }
       const last = this.entries.at(-1);
       if (last?.role === "assistant") {
         addEvent(last.parts, event);

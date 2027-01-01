@@ -13,6 +13,7 @@ use crate::{
     db::User,
     documents, keys, media, memory,
     state::App,
+    web_search,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -43,6 +44,13 @@ pub struct File {
     pub content: Vec<u8>,
 }
 
+/// A web page that a tool has used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Source {
+    pub title: String,
+    pub url: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Output {
     /// What the model gets to read.
@@ -53,6 +61,8 @@ pub struct Output {
     pub videos: Vec<String>,
     /// The model that made them, for the user.
     pub model: Option<String>,
+    /// For the user, and what makes the addresses in the text known.
+    pub sources: Vec<Source>,
     pub is_error: bool,
 }
 
@@ -136,6 +146,9 @@ pub async fn servers(app: &App, user: &User) -> Vec<Server> {
     servers.push(documents::server());
     if memory::is_on(app, user) {
         servers.push(memory::server());
+    }
+    if app.web.is_some() {
+        servers.push(web_search::server());
     }
     servers
 }

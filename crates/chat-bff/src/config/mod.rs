@@ -11,10 +11,10 @@ use std::{
 
 use axum::http::{HeaderName, HeaderValue};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::Error as _};
 use url::{Host, Url};
 
-use crate::{documents, media, memory, skills};
+use crate::{documents, media, memory, skills, web_search};
 
 pub use secret::Secret;
 pub use yaml::load;
@@ -44,6 +44,8 @@ pub struct Config {
     pub skills: Skills,
     #[serde(default)]
     pub memory: Memory,
+    #[serde(default)]
+    pub web: Web,
     #[serde(default)]
     pub limits: Limits,
 }
@@ -183,6 +185,99 @@ impl Default for Skills {
     }
 }
 
+/// Lets models search the web and read pages, if there is a search service.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Web {
+    /// Empty: none, so that a variable can switch it off.
+    pub searxng_url: String,
+    /// The same.
+    pub exa_api_key: Option<Secret>,
+    pub exa_url: String,
+    /// Lets the browser of the user ask Exa, without a key.
+    #[serde(deserialize_with = "flag")]
+    pub exa_in_browser: bool,
+    pub exa_browser_url: String,
+    /// Hosts with their port whose pages can be read although they are not public.
+    pub private_hosts: Vec<String>,
+}
+
+/// A variable is always text.
+fn flag<'de, D: Deserializer<'de>>(input: D) -> Result<bool, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Flag {
+        Set(bool),
+        Text(String),
+    }
+    match Flag::deserialize(input)? {
+        Flag::Set(is_on) => Ok(is_on),
+        Flag::Text(text) => match text.as_str() {
+            "true" => Ok(true),
+            "false" | "" => Ok(false),
+            _ => Err(D::Error::custom("must be true or false")),
+        },
+    }
+}
+
+impl Default for Web {
+    fn default() -> Self {
+        Self {
+            searxng_url: String::new(),
+            exa_api_key: None,
+            exa_url: "https://api.exa.ai".to_owned(),
+            exa_in_browser: false,
+            exa_browser_url: "https://mcp.exa.ai/mcp".to_owned(),
+            private_hosts: Vec::new(),
+        }
+    }
+}
+
+impl Web {
+    #[must_use]
+    pub fn searxng(&self) -> Option<&str> {
+        Some(self.searxng_url.as_str()).filter(|url| !url.is_empty())
+    }
+
+    #[must_use]
+    pub fn exa(&self) -> Option<&Secret> {
+        let key = self.exa_api_key.as_ref();
+        key.filter(|key| !key.expose().is_empty())
+    }
+
+    #[must_use]
+    pub fn is_on(&self) -> bool {
+        self.searxng().is_some() || self.exa().is_some() || self.exa_in_browser
+    }
+
+    fn problems(&self, out: &mut Vec<String>) {
+        if let Some(url) = self.searxng() {
+            check_http("web.searxng_url", url, out);
+        }
+        if let Some(key) = self.exa() {
+            // The key goes there.
+            check_secure("web.exa_url", &self.exa_url, out);
+            if HeaderValue::from_str(key.expose()).is_err() {
+                out.push("web.exa_api_key: not a valid value".to_owned());
+            }
+        }
+        if self.exa_in_browser {
+            check_secure("web.exa_browser_url", &self.exa_browser_url, out);
+        }
+        for host in &self.private_hosts {
+            let is_host = Url::parse(&format!("http://{host}/")).is_ok_and(|url| {
+                url.path() == "/" && url.username().is_empty() && url.query().is_none()
+            });
+            let port = host.rsplit_once(':').map(|(_, port)| port.parse::<u16>());
+            if !is_host || !matches!(port, Some(Ok(_))) {
+                out.push(format!(
+                    "web.private_hosts: {host:?} must be a host with its port, such as wiki.lan:443"
+                ));
+            }
+        }
+    }
+}
+
 /// Notes about users, and the search in their earlier conversations.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -232,6 +327,7 @@ impl McpServer {
             skills::SERVER,
             documents::SERVER,
             memory::SERVER,
+            web_search::SERVER,
         ]
         .contains(&name)
         {
@@ -277,6 +373,7 @@ impl Config {
         for (name, server) in &self.mcp_servers {
             server.problems(name, &mut out);
         }
+        self.web.problems(&mut out);
         if self.computers.timeout_secs == 0 {
             out.push("computers.timeout_secs: must be at least 1".to_owned());
         }
