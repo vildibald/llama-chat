@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { adjust, UNCHANGED } from "../src/editor/adjust.ts";
 import {
   cutAround,
+  distancesTo,
   markedRect,
   sizeForModel,
   soften,
@@ -36,6 +37,7 @@ import {
 } from "../src/editor/labels.ts";
 import { arrowHead, boundsOf, straighten } from "../src/editor/shapes.ts";
 import { cover, Stroke } from "../src/editor/strokes.ts";
+import { matchTone } from "../src/editor/tone.ts";
 
 const near = (value: number, expected: number, by = 0.01): void =>
   assert.ok(Math.abs(value - expected) <= by, `${value} is not ${expected}`);
@@ -291,14 +293,15 @@ test("the result covers the mark and fades out before the cut-out ends", () => {
   assert.deepEqual(marked, { x: 250, y: 200, width: 100, height: 100 });
   assert.ok(marked);
   const cut = cutAround(marked, picture);
-  const cover = soften(mark, picture, marked, cut);
+  const distances = distancesTo(mark, picture, cut);
+  const cover = soften(distances, marked);
   const at = (x: number, y: number): number =>
     cover[(y - cut.y) * cut.width + x - cut.x] ?? -1;
   assert.equal(at(250, 200), 255);
-  // It grows by 4 pixels and fades over 6.
+  // It grows by 4 pixels and fades over 12.
   assert.equal(at(246, 250), 255);
-  assert.ok(at(243, 250) > 0 && at(243, 250) < 255);
-  assert.equal(at(239, 250), 0);
+  assert.ok(at(240, 250) > 0 && at(240, 250) < 255);
+  assert.equal(at(233, 250), 0);
   assert.equal(at(cut.x, cut.y), 0);
 
   // What may change is transparent, and includes all that is laid back.
@@ -306,14 +309,52 @@ test("the result covers the mark and fades out before the cut-out ends", () => {
   cover.forEach((value, index) =>
     assert.equal(mask[index * 4 + 3], value > 0 ? 0 : 255),
   );
-  // So does what hides the thing from the model.
+  // What hides the thing from the model ends where the result begins to fade, and a mask can go
+  // further than both.
   const plate = toPlate(cover, { red: 1, green: 2, blue: 3 });
   cover.forEach((value, index) =>
     assert.deepEqual(
       [...plate.slice(index * 4, index * 4 + 4)],
-      value > 0 ? [1, 2, 3, 255] : [0, 0, 0, 0],
+      value === 255 ? [1, 2, 3, 255] : [0, 0, 0, 0],
     ),
   );
+  const larger = soften(distances, marked, 20);
+  assert.equal(larger[(250 - cut.y) * cut.width + 226 - cut.x], 255);
+});
+
+test("a result gets the tone of its surroundings", () => {
+  const size = { width: 200, height: 100 };
+  const original = new Uint8ClampedArray(200 * 100 * 4).fill(255);
+  const made = original.slice();
+  const cover = new Uint8Array(200 * 100);
+  for (let at = 0; at < cover.length; at++) {
+    const [x, y] = [at % 200, Math.floor(at / 200)];
+    original.set([100, 100, 100], at * 4);
+    // The model made it all darker and more red, and filled the mark.
+    made.set([110, 90, 90], at * 4);
+    if (x >= 80 && x < 120 && y >= 30 && y < 70) {
+      cover[at] = 255;
+      original.set([0, 0, 255], at * 4);
+      made.set([60, 90, 90], at * 4);
+    }
+    // Something else has changed here, which says nothing about the tone.
+    if (x < 20) {
+      made.set([255, 255, 255], at * 4);
+    }
+  }
+  const before = made.slice();
+  matchTone(made, original, cover, size);
+  const at = (x: number, y: number): number[] => [
+    ...made.slice((y * 200 + x) * 4, (y * 200 + x) * 4 + 4),
+  ];
+  assert.deepEqual(at(100, 50), [50, 100, 100, 255]);
+  assert.deepEqual(at(80, 30), [50, 100, 100, 255]);
+  assert.deepEqual(at(60, 50), [110, 90, 90, 255]);
+
+  // Without surroundings, nothing is known.
+  const alone = before.slice();
+  matchTone(alone, original, cover.slice().fill(255), size);
+  assert.deepEqual(alone, before);
 });
 
 test("the wish of the user comes after the prompt of the eraser", () => {
