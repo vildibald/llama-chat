@@ -613,9 +613,27 @@ test("a mark is taken away with Ctrl, or the button of a pen", async ({
   expect(await marked(60, 50)).toBe(false);
   await stroke("left");
   expect(await marked(60, 50)).toBe(true);
-  // As on Android, where only a pen above the screen has the button.
+  // As with a Samsung pen: a press above the picture switches, and another one switches back.
+  const removes = page.getByLabel("Take away from the mark");
+  const press = async (): Promise<void> => {
+    await pen("mouseMoved", 60, "none", 0);
+    await pen("mouseMoved", 61, "none", 1);
+    await pen("mouseMoved", 60, "none", 0);
+  };
+  await press();
+  await expect(removes).toBeChecked();
+  await expect(page.locator(".tip")).toHaveClass(/away/);
+  await stroke("left");
+  expect(await marked(60, 50)).toBe(false);
+  await press();
+  await expect(removes).not.toBeChecked();
+  await stroke("left");
+  expect(await marked(60, 50)).toBe(true);
+  // Where it can draw with the button held, letting go switches back.
   await stroke("left", 1);
   expect(await marked(60, 50)).toBe(false);
+  await pen("mouseMoved", 60, "none", 0);
+  await expect(removes).not.toBeChecked();
   await expect(clear).toBeEnabled();
 
   // A brush does not care.

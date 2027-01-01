@@ -435,7 +435,7 @@ test("a label takes along what lies below it", () => {
   assert.deepEqual(baked(3), [3]);
 });
 
-test("the button of a pen is known, also where only a hovering pen has it", () => {
+test("the button of a pen switches, or holds while it draws", () => {
   const pen = (button: number, buttons: number, type = "pen"): PenEvent => ({
     pointerType: type,
     pointerId: 1,
@@ -443,36 +443,41 @@ test("the button of a pen is known, also where only a hovering pen has it", () =
     buttons,
   });
   const button = new PenButton();
-  // Windows and others: the button itself, or the eraser at the other end.
-  for (const [held, all] of [
-    [2, 2],
-    [0, 3],
-    [5, 32],
-  ] as const) {
-    assert.equal(button.move(pen(-1, 0)), false);
-    assert.equal(button.down(pen(held, all)), true);
+  const hover = (buttons: number): boolean => button.move(pen(-1, buttons));
+  const stroke = (held = 0, all = 1): boolean => {
+    const takesAway = button.down(pen(held, all));
+    // While it touches, its tip counts as a button.
+    assert.equal(button.move(pen(-1, all)), false);
     button.up(pen(held, 0));
-  }
-  assert.equal(button.move(pen(-1, 0)), false);
-  assert.equal(button.down(pen(0, 1)), false);
-  // While it touches, its tip counts as a button.
-  assert.equal(button.move(pen(-1, 1)), false);
-  button.up(pen(0, 0));
+    return takesAway;
+  };
+  assert.equal(hover(0), false);
+  assert.equal(stroke(), false);
 
-  // Chrome on Android: only above the screen.
-  assert.equal(button.move(pen(-1, 1)), true);
-  assert.equal(button.down(pen(0, 1)), true);
-  assert.equal(button.move(pen(-1, 1)), true);
-  button.up(pen(0, 0));
-  assert.equal(button.down(pen(0, 1)), false);
-  button.up(pen(0, 0));
-  // Let go before it touches.
-  assert.equal(button.move(pen(-1, 1)), true);
-  assert.equal(button.move(pen(-1, 0)), false);
-  assert.equal(button.down(pen(0, 1)), false);
-  button.up(pen(0, 0));
+  // A press above the screen switches once, and letting go changes nothing.
+  assert.equal(hover(1), true);
+  assert.equal(hover(1), false);
+  assert.equal(hover(0), false);
+  assert.equal(stroke(), false);
+  assert.equal(hover(1), true);
+  assert.equal(hover(0), false);
+
+  // Held while it draws, it switches back at the end, and not between strokes.
+  assert.equal(hover(1), true);
+  assert.equal(stroke(), false);
+  assert.equal(hover(1), false);
+  assert.equal(stroke(), false);
+  assert.equal(hover(0), true);
+  assert.equal(hover(0), false);
+
+  // Windows and others: the touch has the button, or the eraser at the other end.
+  assert.equal(stroke(2, 2), true);
+  assert.equal(stroke(0, 3), true);
+  assert.equal(stroke(5, 32), true);
+  assert.equal(stroke(), false);
 
   // Fingers and the right button of a mouse are something else.
+  assert.equal(button.move(pen(-1, 1, "mouse")), false);
   assert.equal(button.down(pen(2, 2, "mouse")), false);
   assert.equal(button.down(pen(0, 1, "touch")), false);
 });

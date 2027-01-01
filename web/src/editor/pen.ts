@@ -9,39 +9,49 @@ const SIDE = { button: 2, buttons: 2 };
 const END = { button: 5, buttons: 32 };
 
 /**
- * Whether the button of a pen is held. Browsers on Android say it only while the pen is above the
- * screen: as soon as it touches, they report the same as without the button. So this remembers it.
+ * The button of a pen. On Android, only a pen above the screen tells about it. A Samsung pen that
+ * touches with its button held tells nothing at all in some browsers, and looks as if without the
+ * button in others. So a press above the screen switches the mode. If the pen then draws while the
+ * button is held, letting go switches back.
  */
 export class PenButton {
   #touching = new Set<number>();
   #isHeld = false;
+  #hasDrawn = false;
 
-  /** A pen that moves. Tells whether its button is held. */
+  /** Tells whether the mode switches now. */
   move(event: PenEvent): boolean {
-    if (event.pointerType === "pen" && !this.#touching.has(event.pointerId)) {
-      // Nothing touches, so any button is one of the pen.
-      this.#isHeld = event.buttons !== 0;
+    if (event.pointerType !== "pen" || this.#touching.has(event.pointerId)) {
+      return false;
     }
-    return this.#isHeld;
+    // Nothing touches, so any button is the one of the pen.
+    const isHeld = event.buttons !== 0;
+    if (isHeld === this.#isHeld) {
+      return false;
+    }
+    this.#isHeld = isHeld;
+    const switches = isHeld || this.#hasDrawn;
+    this.#hasDrawn = false;
+    return switches;
   }
 
-  /** A pen that touches. Tells whether its button is held. */
+  /** Tells whether this stroke takes away in any mode: with a button that the touch itself has. */
   down(event: PenEvent): boolean {
     if (event.pointerType !== "pen") {
       return false;
     }
     this.#touching.add(event.pointerId);
-    this.#isHeld ||= [SIDE, END].some(
+    if (this.#isHeld) {
+      this.#hasDrawn = true;
+      return false;
+    }
+    return [SIDE, END].some(
       ({ button, buttons }) =>
         event.button === button || (event.buttons & buttons) !== 0,
     );
-    return this.#isHeld;
   }
 
-  /** The pen has left. It tells again about its button when it comes back. */
   up(event: PenEvent): void {
-    if (this.#touching.delete(event.pointerId)) {
-      this.#isHeld = false;
-    }
+    this.#touching.delete(event.pointerId);
   }
 }

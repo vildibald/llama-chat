@@ -175,8 +175,8 @@
   function down(event: Pointer): void {
     isPen = event.pointerType === "pen";
     isPenButtonDown = penButton.down(event);
-    // Not the right button, but that of a pen takes away from a mark.
-    if (event.button > 1 && !(isPenButtonDown && isMarking(options.tool))) {
+    // Not the right button, but that of a pen is for the mark.
+    if (event.button > 1 && !(isPen && isMarking(options.tool))) {
       return;
     }
     event.preventDefault();
@@ -209,7 +209,9 @@
   }
 
   function move(event: Pointer): void {
-    isPenButtonDown = penButton.move(event);
+    if (penButton.move(event) && isMarking(options.tool)) {
+      options.removes = !options.removes;
+    }
     const node = event.currentTarget;
     const point = at(event, node);
     hovered = event.pointerType === "touch" ? null : point;

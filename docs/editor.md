@@ -71,10 +71,11 @@ Without a mark, the picture keeps its size. Models work with up to about 2 megap
 These draw the mark away, for the magic eraser too. The tip is then dashed, with a minus:
 
 - **Ctrl**, or Cmd on a Mac, held when a stroke begins,
-- **the button of a pen**, or the eraser at its other end,
-- **Take away from the mark** in the panel, until it is switched off.
+- **the button of a pen**: press it with the pen just above the picture to switch, and again to switch back,
+- the eraser at the other end of a pen,
+- **Take away from the mark** in the panel, which also shows what the button of the pen has switched.
 
-On Android, browsers tell about the button only while the pen is above the screen, so press it before the pen touches. Firefox for Android does not tell about it at all. Chrome and other browsers made from Chromium should.
+The button can also be held while drawing, and letting go switches back. Some browsers on Android do not let a Samsung S Pen draw with its button held, so let go of it there before the pen touches.
 
 ### Magic eraser
 
