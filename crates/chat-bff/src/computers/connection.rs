@@ -63,6 +63,10 @@ impl Connection {
         online.clone()
     }
 
+    pub fn is_desktop(&self) -> bool {
+        self.online().is_some_and(|online| online.is_desktop)
+    }
+
     fn set(&self, online: Online) {
         *self.online.write().unwrap_or_else(PoisonError::into_inner) = Some(online);
     }

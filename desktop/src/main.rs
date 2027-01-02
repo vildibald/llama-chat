@@ -5,12 +5,13 @@
 
 mod commands;
 mod consent;
+mod control;
 mod local;
 mod login;
 mod path;
 mod window;
 
-use std::{env, path::PathBuf, time::Duration};
+use std::{env, path::PathBuf, sync::Arc, time::Duration};
 
 use anyhow::{Context, Result};
 use llama_chat_connect::files::Files;
@@ -21,7 +22,12 @@ use tauri::{
 };
 use tokio::time::timeout;
 
-use crate::{local::Local, login::Logins};
+use crate::{
+    control::{Computer, Control},
+    local::Local,
+    login::Logins,
+    window::StopItem,
+};
 
 /// Ends the app that runs already.
 const QUIT: &str = "--quit";
@@ -49,7 +55,6 @@ fn main() -> Result<()> {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
-        .manage(Local::new(files))
         .manage(Logins::default())
         .invoke_handler(tauri::generate_handler![
             commands::server,
@@ -60,11 +65,22 @@ fn main() -> Result<()> {
             commands::remove_server,
             commands::set_disabled,
             commands::login,
+            commands::set_control,
+            commands::show_window,
+            commands::stop_control,
             commands::change_server,
             commands::close_window,
         ])
         .setup(move |app| {
             let app = app.handle();
+            let files = Arc::new(files);
+            let control = Control::of(Computer {
+                app: app.clone(),
+                #[cfg(target_os = "linux")]
+                files: Arc::clone(&files),
+            });
+            app.manage(Local::new(files, control::start(Arc::clone(&control))));
+            app.manage(control);
             if wants_to_quit(&env::args().collect::<Vec<_>>()) {
                 app.exit(0);
                 return Ok(());
@@ -98,19 +114,31 @@ fn main() -> Result<()> {
 
 fn add_tray(app: &AppHandle) -> Result<()> {
     let open = MenuItem::with_id(app, "open", "Open llama-chat", true, None::<&str>)?;
+    let stop = MenuItem::with_id(
+        app,
+        "stop",
+        "Stop the model on this computer",
+        false,
+        None::<&str>,
+    )?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let icon = app.default_window_icon().context("the icon is missing")?;
     let tray = TrayIconBuilder::with_id(TRAY)
         .icon(icon.clone())
         .tooltip("llama-chat")
-        .menu(&Menu::with_items(app, &[&open, &quit])?)
+        .menu(&Menu::with_items(app, &[&open, &stop, &quit])?)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => window::show(app),
+            "stop" => {
+                let control = Arc::clone(&app.state::<Arc<Control>>());
+                tauri::async_runtime::spawn(async move { control.stop().await });
+            }
             "quit" => app.exit(0),
             _ => {}
         })
         .build(app)?;
     tray.set_visible(false)?;
+    app.manage(StopItem(stop));
     Ok(())
 }
 

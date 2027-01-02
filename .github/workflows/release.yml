@@ -211,8 +211,10 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
+          # libunwind-dev: the runner has the one of LLVM, which apt only replaces if it is asked to.
           sudo apt-get install -y --no-install-recommends \
-            libayatana-appindicator3-dev libwebkit2gtk-4.1-dev librsvg2-dev
+            libayatana-appindicator3-dev libgstreamer1.0-dev libunwind-dev \
+            libgstreamer-plugins-base1.0-dev libwebkit2gtk-4.1-dev librsvg2-dev
       - name: Build the installers
         working-directory: desktop
         run: |

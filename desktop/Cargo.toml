@@ -20,24 +20,45 @@ base64 = "0.22"
 # The folder for downloads.
 dirs = "6"
 getrandom = "0.3"
+futures-util = { version = "0.3", default-features = false }
+# Screenshots for models.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 llama-chat-connect = { path = "../crates/connect" }
 # Whether the server answers.
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+# The server for the control of the desktop, inside of the app.
+rmcp = { version = "3.17", default-features = false, features = ["server", "transport-async-rw"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-# linux-ksni: an icon in the tray without another library.
-tauri = { version = "2.13", features = ["tray-icon", "linux-ksni", "image-png"] }
+# linux-ksni: an icon in the tray without another library. macos-private-api: a window that is
+# transparent, for the border around the screen.
+tauri = { version = "2.13", features = ["tray-icon", "linux-ksni", "image-png", "macos-private-api"] }
 tauri-plugin-dialog = "2.9"
 tauri-plugin-notification = "2.8"
 tauri-plugin-opener = "2.7"
 tauri-plugin-single-instance = "2.5"
-tokio = { version = "1.55", features = ["io-util", "net", "process", "time"] }
-tokio-util = "0.7"
+tokio = { version = "1.55", features = ["io-util", "net", "process", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
 url = "2.5"
+
+# Mouse and keyboard, except on Wayland.
+enigo = "0.6"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The portals, which are the only way on Wayland.
+ashpd = { version = "0.14", features = ["clipboard", "remote_desktop", "screencast"] }
+# Takes the pictures of the screen from PipeWire. WebKitGTK needs it anyway.
+gstreamer = "0.25"
+gstreamer-app = "0.25"
+x11rb = { version = "0.13", features = ["randr", "shape"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+xcap = { version = "0.11", default-features = false }
 
 [dev-dependencies]
 tempfile = "3"
+tokio = { version = "1.55", features = ["macros"] }
 
 [profile.release]
 codegen-units = 1

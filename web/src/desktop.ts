@@ -20,6 +20,15 @@ export interface LocalState {
   computer: string | null;
   problem: string | null;
   servers: LocalServer[];
+  /** Whether models can use the screen, the mouse and the keyboard. An older app does not say it,
+   * and null is until the app knows it. */
+  control?: Control | null;
+}
+
+export interface Control {
+  enabled: boolean;
+  /** Why it is not possible on this computer. */
+  obstacle: string | null;
 }
 
 /** With a command or a URL. */
@@ -86,6 +95,16 @@ export async function setDisabled(
   disabled: boolean,
 ): Promise<void> {
   await call("set_disabled", { name, disabled });
+}
+
+/** False if the user does not allow it. */
+export async function setControl(enabled: boolean): Promise<boolean> {
+  return (await call("set_control", { enabled })) as boolean;
+}
+
+/** The window is hidden while a model controls the computer. An older app does not know this. */
+export async function showWindow(): Promise<void> {
+  await call("show_window").catch(() => undefined);
 }
 
 /** Opens the browser of the user, and waits until they have logged in there. */

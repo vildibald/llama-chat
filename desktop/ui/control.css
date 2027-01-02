@@ -1,0 +1,36 @@
+/* What is on the screen while a model controls it, on Windows and macOS. */
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+.border {
+  box-sizing: border-box;
+  border: 5px solid #e09b1a;
+}
+
+.stop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  padding: 0 6px 0 14px;
+  background: #e09b1a;
+  color: #160e02;
+  font: 600 14px system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+
+.stop button {
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 5px;
+  background: #160e02;
+  color: #fff;
+  font: inherit;
+}

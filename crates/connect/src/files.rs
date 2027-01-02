@@ -288,6 +288,24 @@ impl Files {
         Ok(name)
     }
 
+    /// Reads another file of the folder, if it is there.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be read or is no JSON.
+    pub fn load(&self, name: &str) -> Result<Option<Value>> {
+        read(&self.dir.join(name))
+    }
+
+    /// Writes another file of the folder, which only the user can read.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be written.
+    pub fn save(&self, name: &str, value: &Value) -> Result<()> {
+        self.write(&self.dir.join(name), value)
+    }
+
     fn known(&self) -> Result<Map<String, Value>> {
         let path = self.servers_path();
         match read(&path)?.map(|mut all| all["mcpServers"].take()) {

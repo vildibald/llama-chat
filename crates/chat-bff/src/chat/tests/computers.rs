@@ -6,6 +6,8 @@ use super::*;
 
 const DRAW: &str = "pc-blender__draw";
 
+const CONTROL: &str = "pc-blender__picture";
+
 struct Computer {
     setup: Setup,
     mock: McpMock,
@@ -15,11 +17,31 @@ struct Computer {
 impl Computer {
     /// Ana has a computer with Blender.
     async fn new() -> Self {
-        let setup = Setup::with(Format::Responses, NONE, |config| {
+        let mock = McpMock::start(&["draw"]).await;
+        Self::with(Format::Responses, mock).await
+    }
+
+    /// Its desktop can be controlled, and the model sees pictures.
+    async fn desktop(format: Format) -> Self {
+        let mock = McpMock::start(&["picture", "sleep"]).await;
+        mock.lock().is_desktop = true;
+        let computer = Self::with(format, mock).await;
+        computer.see(&["text", "image"]);
+        computer
+    }
+
+    /// What the model takes.
+    fn see(&self, kinds: &[&str]) {
+        if let Some(models) = &mut self.setup.llama_lb.lock().models {
+            models["data"][1]["input_modalities"] = json!(kinds);
+        }
+    }
+
+    async fn with(format: Format, mock: McpMock) -> Self {
+        let setup = Setup::with(format, NONE, |config| {
             config.computers.enabled = true;
         })
         .await;
-        let mock = McpMock::start(&["draw"]).await;
         let db = &setup.app.app.db;
         let code = db.add_pairing_code(setup.user, now_ms() + 60_000);
         let token = db.pair(&code.await.unwrap(), "pc").await.unwrap().unwrap();
@@ -236,4 +258,142 @@ async fn a_tool_that_is_switched_off_is_not_even_asked_about() {
     let result = answer.next("tool_result").await;
     assert_eq!(result["is_error"], true);
     assert_eq!(computer.calls(), 0);
+}
+
+/// The pictures that the model saw in the results of its calls, and the results.
+fn screens(asked: &Value) -> (usize, Vec<Value>) {
+    let items = asked.as_array().unwrap().iter();
+    let results: Vec<_> = items
+        .filter(|item| item["type"] == "function_call_output" || item["role"] == "tool")
+        .map(|item| {
+            item.get("output")
+                .unwrap_or_else(|| &item["content"])
+                .clone()
+        })
+        .collect();
+    let seen = results.iter().filter(|result| result.is_array()).count();
+    (seen, results)
+}
+
+#[tokio::test]
+async fn the_model_sees_the_desktop_that_it_controls() {
+    let url = "data:image/png;base64,QUJD";
+    for (format, expected) in [
+        (
+            Format::Responses,
+            json!([
+                {"type": "input_text", "text": "Drawn."},
+                {"type": "input_image", "image_url": url, "detail": "auto"},
+            ]),
+        ),
+        (
+            Format::Completions,
+            json!([
+                {"type": "text", "text": "Drawn."},
+                {"type": "image_url", "image_url": {"url": url}},
+            ]),
+        ),
+    ] {
+        let computer = Computer::desktop(format).await;
+        let setup = &computer.setup;
+        for _ in 0..7 {
+            setup.reply(called(format, &[(CONTROL, "{}")]));
+        }
+        setup.reply(said(format, "Done."));
+        let response = setup.post("ana", &json!({"text": "Go"})).await;
+        let mut answer = Answer::new(response);
+        // One question for the whole answer.
+        let question = answer.next("approval").await;
+        assert_eq!(question["whole_answer"], true);
+        assert_eq!(computer.decide("ana", &question, "once").await, 204);
+        let result = answer.next("tool_result").await;
+        assert_eq!(result["files"].as_array().unwrap().len(), 1);
+        answer.next("done").await;
+        assert_eq!(computer.calls(), 7);
+        assert_eq!(computer.mock.lock().ended, 1);
+
+        assert_eq!(screens(&setup.asked(1)), (1, vec![expected]));
+        // Old ones go three at a time.
+        let seen: Vec<_> = (1..8).map(|at| screens(&setup.asked(at)).0).collect();
+        assert_eq!(seen, [1, 2, 3, 4, 5, 3, 4]);
+        let (_, results) = screens(&setup.asked(7));
+        let old = results[0].as_str().unwrap();
+        assert!(old.starts_with("Drawn.\n[You cannot see"), "{old}");
+
+        // The next answer asks again.
+        setup.reply(called(format, &[(CONTROL, "{}")]));
+        setup.reply(said(format, "Done."));
+        let response = setup.post("ana", &json!({"text": "Go"})).await;
+        let mut answer = Answer::new(response);
+        let question = answer.next("approval").await;
+        assert_eq!(computer.decide("ana", &question, "deny").await, 204);
+        answer.next("done").await;
+        assert_eq!(computer.calls(), 7);
+    }
+}
+
+#[tokio::test]
+async fn pictures_of_other_tools_stay_with_the_user() {
+    let mock = McpMock::start(&["picture"]).await;
+    let computer = Computer::with(Format::Responses, mock).await;
+    computer.see(&["text", "image"]);
+    computer.yolo(true).await;
+    let setup = &computer.setup;
+    setup.reply(called(Format::Responses, &[(CONTROL, "{}")]));
+    setup.reply(said(Format::Responses, "Done."));
+    setup.say("Go").await;
+    let (seen, results) = screens(&setup.asked(1));
+    assert_eq!(seen, 0);
+    assert!(results[0].as_str().unwrap().contains("You cannot see it"));
+    assert_eq!(computer.mock.lock().ended, 0);
+}
+
+#[tokio::test]
+async fn a_model_without_eyes_cannot_control_a_desktop() {
+    let computer = Computer::desktop(Format::Responses).await;
+    computer.see(&["text"]);
+    computer.yolo(true).await;
+    let setup = &computer.setup;
+    setup.reply(called(Format::Responses, &[(CONTROL, "{}")]));
+    setup.reply(said(Format::Responses, "Done."));
+    setup.say("Go").await;
+    let body = setup.llama_lb.lock().asked[0].body.clone();
+    assert!(!body["tools"].to_string().contains("pc-blender"), "{body}");
+    assert_eq!(computer.calls(), 0);
+}
+
+#[tokio::test]
+async fn controlling_a_desktop_takes_more_steps() {
+    let computer = Computer::desktop(Format::Responses).await;
+    computer.yolo(true).await;
+    let setup = &computer.setup;
+    for _ in 0..MAX_STEPS {
+        setup.reply(called(Format::Responses, &[(CONTROL, "{}")]));
+    }
+    let events = setup.say("Go").await;
+    let last = ("error".to_owned(), json!({"error": "too-many-steps"}));
+    assert_eq!(events.last(), Some(&last));
+    assert_eq!(computer.calls(), MAX_STEPS);
+    assert_eq!(computer.mock.lock().ended, 1, "also after an error");
+}
+
+#[tokio::test]
+async fn a_desktop_hears_that_the_user_has_left() {
+    let computer = Computer::desktop(Format::Responses).await;
+    computer.yolo(true).await;
+    let setup = &computer.setup;
+    setup.reply(called(Format::Responses, &[("pc-blender__sleep", "{}")]));
+    let response = setup.post("ana", &json!({"text": "Go"})).await;
+    let mut answer = Answer::new(response);
+    answer.next("tool_call").await;
+    let ended = async {
+        while computer.calls() == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        drop(answer);
+        while computer.mock.lock().ended == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    timeout(Duration::from_secs(5), ended).await.unwrap();
 }

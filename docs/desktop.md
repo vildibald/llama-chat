@@ -12,7 +12,7 @@ From the [latest release](https://github.com/vildibald/llama-chat/releases/lates
 |---|---|
 | Debian, Ubuntu (22.04 or newer) | `llama-chat-desktop-linux-x86_64.deb`, or `-arm64`. Install it with `sudo apt install ./FILE` |
 | Fedora, openSUSE | `llama-chat-desktop-linux-x86_64.rpm`, or `-arm64` |
-| Other Linux | `.tar.gz` with only the program. It needs WebKitGTK 4.1 |
+| Other Linux | `.tar.gz` with only the program. It needs WebKitGTK 4.1 and GStreamer |
 | macOS (Apple Silicon) | `llama-chat-desktop-macos-arm64.dmg` |
 | Windows | `llama-chat-desktop-windows-x86_64.msi` |
 
@@ -43,6 +43,29 @@ If the operator [allows it](computers.md#for-the-operator), open the menu **Tool
 Read [what a tool may do](computers.md#what-a-tool-may-do) as well.
 
 The servers are in the same [`servers.json`](computers.md#servers) as those of `llama-chat-connect`, so the app takes over what you have there. Only one of the two can run at a time.
+
+## Control of the computer
+
+Models can also use the computer itself: they see the screen, move the mouse and type. It is off at first. Connect this computer, then switch on **Let models use the screen, mouse and keyboard** in **Your computers**. The app asks whether you want that, and then your system can ask as well. In your conversations, the tool is called `computer`. Only models that see pictures get it.
+
+1. Ask for something, such as "Open the text editor and write a shopping list".
+2. The chat asks once in each answer whether the model may begin. **Always allow** and YOLO mode work as with [other tools](computers.md#what-a-tool-may-do).
+3. The window of llama-chat disappears, and a **golden border** is around the screen as long as the model is in control. After the answer, the window comes back.
+
+To take the control back, press **Stop** on the border, or **Stop the model on this computer** in the menu of the tray icon. The model then cannot begin again in this answer. It also ends with the answer, without a connection, and after 5 minutes in which the model does nothing.
+
+**A model in control can do everything that you can**, in all programs and pages that you are logged in to. Text on the screen, such as in a mail or on a web page, can mislead it. So close what it does not need, stay there, and do not let it work with money or passwords. The app itself refuses changes of its servers during that time, but the model could open llama-chat in a browser. The screenshots go to your llama-chat server and to the model, and are kept with the conversation.
+
+| System | What it needs |
+|---|---|
+| Linux with Wayland | A desktop with the portal for remote control, such as GNOME or KDE, XWayland for the border, and the package `gstreamer1.0-pipewire` (Fedora: `pipewire-gstreamer`). The system asks once. Choose the screen there. In GNOME, also switch on **Allow Remote Interaction** and **Remember This Selection**, and leave **Allow Clipboard Access** on. To choose again, switch the control off and on |
+| Linux with X11 | Nothing else |
+| macOS | **Screen Recording** and **Accessibility** for llama-chat in **System Settings → Privacy & Security**. As the app is not signed with a paid certificate, macOS can ask again after an update |
+| Windows | Nothing else. Windows that run as administrator do not take its clicks |
+
+On Wayland, lines with letters such as `č` or `€` go through the clipboard, as GNOME leaves out those that your keyboard does not have. What you had copied comes back afterwards if it was text.
+
+Only one screen is used: on Wayland the one that you have chosen, otherwise the main one. The rest of a computer with more screens stays out of sight for the model. So far, nobody has tried this on macOS and Windows.
 
 ## Without a window
 

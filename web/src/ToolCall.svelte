@@ -75,7 +75,7 @@
   }
 </script>
 
-{#snippet ask({ id, computer, tool }: Question)}
+{#snippet ask({ id, computer, tool, whole_answer }: Question)}
   <div class="question" role="group" aria-label="Permission for {tool}">
     <p>
       The model wants to use <strong>{tool}</strong> on your computer
@@ -95,7 +95,7 @@
         disabled={decided === id}
         onclick={() => decide(id, "once")}
       >
-        Allow once
+        {whole_answer ? "Allow for this answer" : "Allow once"}
       </button>
       <button disabled={decided === id} onclick={() => decide(id, "always")}>
         Always allow
@@ -104,6 +104,12 @@
         Deny
       </button>
     </div>
+    {#if whole_answer}
+      <p class="hint">
+        Until the answer ends, the model sees the screen and uses the mouse and
+        the keyboard, with everything that you are logged in to.
+      </p>
+    {/if}
     <p class="hint">
       It runs with your rights. “Always allow” is for this tool in all
       conversations, with any arguments.

@@ -16,10 +16,10 @@ use futures_util::{SinkExt, StreamExt};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler, ServiceExt as _,
     model::{
-        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ListToolsResult,
-        PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, CustomNotification,
+        ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
     },
-    service::RequestContext,
+    service::{NotificationContext, RequestContext},
     transport::streamable_http_server::{
         StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
     },
@@ -31,7 +31,10 @@ use tokio_tungstenite::{
     tungstenite::{self, Message, client::IntoClientRequest as _},
 };
 
-use crate::config::{McpServer, Secret};
+use crate::{
+    config::{McpServer, Secret},
+    mcp::{ANSWER_ENDED, DESKTOP},
+};
 
 pub struct McpMock {
     pub config: McpServer,
@@ -45,6 +48,10 @@ pub struct Inner {
     pub changed: &'static str,
     /// Answers nothing but errors.
     pub is_down: bool,
+    /// Says that it controls a desktop.
+    pub is_desktop: bool,
+    /// How many answers that have used the desktop are over.
+    pub ended: usize,
     /// The names and arguments.
     pub calls: Vec<(String, Value)>,
 }
@@ -128,7 +135,22 @@ async fn check(State(inner): State<Arc<Mutex<Inner>>>, request: Request, next: N
 
 impl ServerHandler for Handler {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+        let mut capabilities = ServerCapabilities::builder().enable_tools().build();
+        if self.0.lock().unwrap().is_desktop {
+            let desktop = BTreeMap::from([(DESKTOP.to_owned(), Map::new())]);
+            capabilities.experimental = Some(desktop);
+        }
+        ServerConfig::new(capabilities)
+    }
+
+    #[allow(clippy::unused_async_trait_impl, reason = "the trait wants a future")]
+    async fn on_custom_notification(
+        &self,
+        notification: CustomNotification,
+        _: NotificationContext<RoleServer>,
+    ) {
+        assert_eq!(notification.method, ANSWER_ENDED);
+        self.0.lock().unwrap().ended += 1;
     }
 
     #[allow(clippy::unused_async_trait_impl, reason = "the trait wants a future")]

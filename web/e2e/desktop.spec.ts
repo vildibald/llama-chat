@@ -11,6 +11,7 @@ declare global {
     calls: Calls;
     /** Whether the user allows new servers. */
     allow: boolean;
+    local: LocalState;
   }
 }
 
@@ -21,7 +22,9 @@ function app(): void {
     computer: null,
     problem: null,
     servers: [],
+    control: { enabled: false, obstacle: null },
   };
+  window.local = state;
   const find = (name: string) => state.servers.find((one) => one.name === name);
   window.calls = [];
   window.allow = true;
@@ -79,6 +82,12 @@ function app(): void {
         }
         return null;
       }
+      case "set_control":
+        if (!window.allow) {
+          return false;
+        }
+        state.control = { enabled: given["enabled"] === true, obstacle: null };
+        return true;
       case "login":
         return { code: "made-up", verifier: "made-up" };
       default:
@@ -183,6 +192,42 @@ test("nothing is added without the consent of the user", async ({ page }) => {
   // What the user has written is still there.
   await expect(dialog(page).getByLabel("Command")).toHaveValue("uvx a");
   await expect(servers(page)).toBeHidden();
+});
+
+test("models control the computer only if the user wants it", async ({
+  page,
+}) => {
+  await open(page);
+  const box = dialog(page).getByRole("checkbox", { name: /Let models use/ });
+  await expect(box).not.toBeChecked();
+  await page.evaluate(() => (window.allow = false));
+  await box.click();
+  await expect.poll(() => calls(page)).toHaveLength(1);
+  await expect(box).toBeEnabled();
+  await expect(box).not.toBeChecked();
+
+  await page.evaluate(() => (window.allow = true));
+  await box.click();
+  await expect(box).toBeChecked();
+  expect((await calls(page)).at(-1)).toEqual([
+    "set_control",
+    { enabled: true },
+  ]);
+  await box.click();
+  await expect(box).not.toBeChecked();
+
+  await page.evaluate(() => {
+    window.local.control = { enabled: false, obstacle: "There is no portal" };
+  });
+  await expect(dialog(page)).toContainText("There is no portal");
+  await expect(box).toBeDisabled();
+
+  // An app from before.
+  await page.evaluate(() => {
+    delete window.local.control;
+  });
+  await expect(box).toBeHidden();
+  await expect(dialog(page)).toContainText("Connect this computer");
 });
 
 test("single sign-on goes through the browser of the user", async ({

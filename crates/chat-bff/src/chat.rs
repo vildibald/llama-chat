@@ -8,7 +8,7 @@ mod responses;
 
 use std::{
     collections::HashSet,
-    sync::{Arc, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
 use axum::{
@@ -46,6 +46,8 @@ use crate::{
 
 /// How often the model may call tools before it has to answer.
 const MAX_ROUNDS: usize = 20;
+/// The same for rounds that only control a desktop, where each click is one.
+const MAX_STEPS: usize = 100;
 const MAX_TITLE_CHARS: usize = 60;
 /// What only the web page needs to know about an item.
 pub const EXTRA: &str = "llama_chat";
@@ -319,6 +321,7 @@ async fn send(
         preferred,
         items,
         events: events.clone(),
+        desktops: Mutex::default(),
     };
     let question = new.filter(|_| !uploads.is_empty());
     // On its own, so that what there is of the answer is saved after the browser has left.
@@ -422,9 +425,22 @@ struct Turn {
     preferred: Preferred,
     items: Vec<Value>,
     events: Sender<Event>,
+    /// The desktops that the model has controlled.
+    desktops: Mutex<Vec<Desktop>>,
+}
+
+/// A tool that controls a desktop.
+struct Desktop {
+    tool: Offered,
+    /// The user has allowed it until the answer ends.
+    is_allowed: bool,
 }
 
 impl Turn {
+    fn desktops(&self) -> MutexGuard<'_, Vec<Desktop>> {
+        self.desktops.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The models that the tools for pictures and videos should use.
     fn choices(&self) -> Choices<'_> {
         Choices {
@@ -491,6 +507,15 @@ impl Turn {
 
     /// Lets the model of the conversation answer. Returns the last event.
     async fn run(mut self, format: Format) -> Result<Event, Problem> {
+        let last = self.answer(format).await;
+        let desktops = std::mem::take(&mut *self.desktops());
+        for desktop in desktops {
+            desktop.tool.end_answer().await;
+        }
+        last
+    }
+
+    async fn answer(&mut self, format: Format) -> Result<Event, Problem> {
         let model = media::find(&self.models, &self.conversation.model);
         let can_see = model.is_some_and(|model| media::abilities(model).contains(&Ability::See));
         let seen = if can_see {
@@ -500,9 +525,13 @@ impl Turn {
         };
         let (user, id) = (self.user.id, &self.conversation.id);
         let texts = pictures::texts(&self.app.db, user, id, &self.items).await?;
-        let context = Context { seen, texts };
+        let mut context = Context { seen, texts };
         let mut servers = self.app.tools.servers();
         servers.extend(self.app.computers.servers(user));
+        let desktops = self.app.computers.desktops(user);
+        if !can_see {
+            servers.retain(|server| !desktops.contains(&server.name));
+        }
         servers.extend(media::tools::server(&self.models, self.choices()));
         let messages: Vec<_> = self.items.iter().map(pictures::files_of).collect();
         if documents::is_cut(messages.iter().map(Vec::as_slice)) {
@@ -531,7 +560,12 @@ impl Turn {
             guide.extend(memory::explain(&notes));
         }
         let guide = (!guide.is_empty()).then(|| system_item(&guide.join("\n\n")));
-        for _ in 0..MAX_ROUNDS {
+        let (mut rounds, mut steps) = (0, 0);
+        while rounds < MAX_ROUNDS && steps < MAX_STEPS {
+            if can_see {
+                pictures::update_screens(&self.app.db, user, &self.items, &mut context.seen)
+                    .await?;
+            }
             // A skill that was loaded brings its tools.
             let offer = skills.offer(on.clone(), &off, &pinned, &self.items);
             let mut reader = format.reader();
@@ -547,6 +581,15 @@ impl Turn {
                 items.retain(|item| item["type"] != "function_call");
             }
             let calls: Vec<Call> = items.iter_mut().filter_map(Call::of).collect();
+            let is_step = |call: &Call| {
+                let server = call.name.split("__").next().unwrap_or_default();
+                desktops.iter().any(|desktop| desktop == server)
+            };
+            if calls.iter().all(is_step) {
+                steps += 1;
+            } else {
+                rounds += 1;
+            }
             let results = self.run_tools(&offer, &calls, &context.texts).await;
             items.extend(results);
             self.save(items).await?;
@@ -669,6 +712,7 @@ impl Turn {
                 videos,
                 model,
                 sources,
+                is_seen,
                 is_error,
             } = output;
             // First, so that the browser can load them as soon as it knows of them.
@@ -676,6 +720,9 @@ impl Turn {
             let mut extra = json!({"files": files, "is_error": is_error});
             if !videos.is_empty() {
                 extra["videos"] = json!(videos);
+            }
+            if is_seen {
+                extra["seen"] = true.into();
             }
             if let Some(model) = model {
                 extra["model"] = model.into();
@@ -782,7 +829,7 @@ impl Turn {
                 context.call(&call.name, arguments.clone()).await
             }
             Ok(arguments) => match self.app.computers.find(self.user.id, &call.name) {
-                Some(tool) => self.run_on_computer(call, &tool, arguments.clone()).await,
+                Some(tool) => self.run_on_computer(call, tool, arguments.clone()).await,
                 None => self.app.tools.call(&call.name, arguments.clone()).await,
             },
             Err(error) => Output::error(format!(
@@ -797,17 +844,27 @@ impl Turn {
     async fn run_on_computer(
         &self,
         call: &Call,
-        tool: &Offered,
+        tool: Offered,
         arguments: Map<String, Value>,
     ) -> Output {
         let db = &self.app.db;
-        let is_allowed = match tool.is_allowed(db).await {
-            Ok(is_allowed) => is_allowed,
-            Err(error) => {
-                tracing::error!("{error:#}");
-                false
-            }
-        };
+        let is_same = |desktop: &Desktop| desktop.is_allowed && desktop.tool.is_same(&tool);
+        let is_known = self.desktops().iter().any(is_same);
+        let is_allowed = is_known
+            || match tool.is_allowed(db).await {
+                Ok(is_allowed) => is_allowed,
+                Err(error) => {
+                    tracing::error!("{error:#}");
+                    false
+                }
+            };
+        // What follows is for this answer.
+        if tool.is_desktop() && !self.desktops().iter().any(|one| one.tool.is_same(&tool)) {
+            self.desktops().push(Desktop {
+                tool: tool.clone(),
+                is_allowed: false,
+            });
+        }
         if !is_allowed {
             let computers = &self.app.computers;
             let question = computers.ask(self.user.id, &self.conversation.id);
@@ -827,6 +884,12 @@ impl Turn {
             {
                 // It asks again the next time.
                 tracing::error!("{error:#}");
+            }
+            if decision == Decision::Once {
+                let same = |one: &&mut Desktop| one.tool.is_same(&tool);
+                if let Some(desktop) = self.desktops().iter_mut().find(same) {
+                    desktop.is_allowed = true;
+                }
             }
             self.send("approved", json!({"call": call.id})).await;
         }
@@ -977,7 +1040,11 @@ fn call_item(id: &str, name: &str, arguments: &str) -> Value {
 
 /// The text of a message.
 pub fn text_of(item: &Value) -> String {
-    let parts = item["content"].as_array().into_iter().flatten();
+    text_in(&item["content"])
+}
+
+fn text_in(content: &Value) -> String {
+    let parts = content.as_array().into_iter().flatten();
     parts.filter_map(|part| part["text"].as_str()).collect()
 }
 

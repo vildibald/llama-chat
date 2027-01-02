@@ -12,6 +12,7 @@ use anyhow::Result;
 use tauri::{
     AppHandle, Manager as _, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
     ipc::CapabilityBuilder,
+    menu::MenuItem,
     webview::{DownloadEvent, NewWindowResponse},
 };
 use tauri_plugin_notification::NotificationExt as _;
@@ -21,8 +22,11 @@ use url::Url;
 use crate::{in_background, local::Local};
 
 pub const MAIN: &str = "main";
+/// The button that takes the control back from a model, on Windows and macOS.
+#[cfg(not(target_os = "linux"))]
+pub const STOP: &str = "stop";
 /// What the page of the server may call.
-const PERMISSIONS: [&str; 8] = [
+const PERMISSIONS: [&str; 10] = [
     "allow-state",
     "allow-pair",
     "allow-add-server",
@@ -31,10 +35,15 @@ const PERMISSIONS: [&str; 8] = [
     "allow-login",
     "allow-change-server",
     "allow-close-window",
+    "allow-set-control",
+    "allow-show-window",
 ];
 /// As if the page was left, so it says whether something would be lost.
 const ASK_TO_CLOSE: &str = "window.__TAURI__.core.invoke('close_window', { lost: \
                             !window.dispatchEvent(new Event('beforeunload', { cancelable: true })) })";
+
+/// In the menu of the tray.
+pub struct StopItem(pub MenuItem<Wry>);
 
 /// Whether the page was asked already. If it does not answer, the second try closes the window.
 static IS_CLOSING: AtomicBool = AtomicBool::new(false);
@@ -70,6 +79,7 @@ pub fn show(app: &AppHandle) {
     let _ = app.run_on_main_thread(move || {
         in_background(&handle, false);
         if let Some(window) = handle.get_webview_window(MAIN) {
+            let _ = window.show();
             let _ = window.unminimize();
             let _ = window.set_focus();
             return;
@@ -101,6 +111,13 @@ fn open(app: &AppHandle) -> Result<()> {
         }
     });
     Ok(())
+}
+
+/// Whether the menu in the tray can take the control back from a model.
+pub fn show_stop(app: &AppHandle, is_possible: bool) {
+    if let Some(item) = app.try_state::<StopItem>() {
+        let _ = item.0.set_enabled(is_possible);
+    }
 }
 
 /// The user does not want to close it after all.

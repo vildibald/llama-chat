@@ -29,7 +29,7 @@ You need Rust 1.94 or newer, Node 24 or newer with npm, Python 3.12 or newer and
 - `services/chat-docs`: the MCP server for [Office documents](documents.md), in Python.
 - `web`: the web page, made with Svelte, Vite and TypeScript. `tests` has unit tests, and `e2e` the ones in a browser. Colors come only from `src/colors.css`, which has the golden ones of Rauthy's default theme.
 
-On Linux, the desktop app needs `libayatana-appindicator3-dev`, `libwebkit2gtk-4.1-dev` and `librsvg2-dev` from the packages of Debian and Ubuntu. Without installing them, its `Dockerfile` has all that is necessary.
+On Linux, the desktop app needs `libayatana-appindicator3-dev`, `libgstreamer1.0-dev`, `libgstreamer-plugins-base1.0-dev`, `libwebkit2gtk-4.1-dev` and `librsvg2-dev` from the packages of Debian and Ubuntu. Without installing them, its `Dockerfile` has all that is necessary.
 
 `cargo test` alone leaves out the test that calls chat-docs. `cargo build` alone also works without Node. If the page was never built, the server then answers with a hint instead of the page.
 

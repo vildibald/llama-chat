@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "stop",
+  "description": "The button that takes the control back from a model, on Windows and macOS.",
+  "windows": ["stop"],
+  "permissions": ["allow-stop-control"]
+}

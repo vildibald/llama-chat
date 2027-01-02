@@ -70,6 +70,8 @@ The answer waits as long as the page is open. Closing the page stops the answer,
 
 llama-chat cannot start other programs on your computer. It can only call the tools of the servers that you have added there.
 
+The [desktop app](desktop.md#control-of-the-computer) can also let models use the screen, the mouse and the keyboard. There, the first button is **Allow for this answer**, because a model needs many small steps.
+
 ## Servers
 
 The program keeps them in `servers.json`, in the format of Claude Desktop, so you can copy entries from there:
@@ -98,7 +100,7 @@ The program keeps them in `servers.json`, in the format of Claude Desktop, so yo
 
 ## Limits
 
-5 computers for each user, 10 servers for each computer, and 16 MiB for one result. A call can take `computers.timeout_secs`, 5 minutes by default. Files in results count for the [storage](media.md#storage). As with [all tools](tools.md#what-the-model-sees), the model cannot look at pictures in results, but you see them in the chat.
+5 computers for each user, 10 servers for each computer, and 16 MiB for one result. A call can take `computers.timeout_secs`, 5 minutes by default. Files in results count for the [storage](media.md#storage). As with [all tools](tools.md#what-the-model-sees), the model cannot look at pictures in results, but you see them in the chat. Only the screenshots of the [desktop app](desktop.md#control-of-the-computer) are for the model as well: it sees the newest 3 to 5.
 
 ## API
 
@@ -119,3 +121,5 @@ For the program:
 |---|---|
 | `POST /api/computers/pair` | `code` and the `name` of the computer. Returns its `token` |
 | `GET /api/computers/connect?server=…` | A WebSocket for one server, with the token as `Authorization: Bearer`. The messages are those of MCP as text, and llama-chat is the client |
+
+A server that says `llama-chat/desktop` in the `experimental` part of its capabilities controls a desktop. Its pictures go to the model, one permission is for a whole answer, and it gets the notification `notifications/llama-chat/answer_ended` when the answer is over.
