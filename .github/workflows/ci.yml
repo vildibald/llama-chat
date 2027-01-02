@@ -51,11 +51,17 @@ jobs:
       - run: cargo test --locked -p llama-chat-connect
 
   desktop:
-    name: desktop app
+    name: desktop app (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest, macos-latest]
+        include:
+          - os: ubuntu-22.04
+            bundles: deb,rpm
+          - os: windows-latest
+            bundles: msi
+          - os: macos-latest
+            bundles: dmg
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -69,12 +75,19 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+          sudo apt-get install -y --no-install-recommends \
+            libayatana-appindicator3-dev libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev libwebkit2gtk-4.1-dev librsvg2-dev
       - name: Lint
         run: make lint-desktop
       - name: Test
         run: make test-desktop
+      # A release has its tag before it builds the installers, so problems with them have to show here.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Build the installers
+        run: make desktop DEBUG=1 BUNDLES=${{ matrix.bundles }}
 
   stack:
     name: images and Compose

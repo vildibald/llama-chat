@@ -2507,7 +2507,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "llama-chat-connect"
-version = "0.12.2"
+version = "0.13.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -2528,7 +2528,7 @@ dependencies = [
 
 [[package]]
 name = "llama-chat-desktop"
-version = "0.12.2"
+version = "0.13.1"
 dependencies = [
  "anyhow",
  "ashpd",

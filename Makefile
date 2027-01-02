@@ -79,8 +79,9 @@ run-desktop:
 	$(CARGO) run $(DESKTOP)
 
 # Installers for this system, in desktop/target/release/bundle. BUNDLES: deb,rpm or dmg or msi.
+# DEBUG=1 builds them faster, in desktop/target/debug/bundle.
 desktop:
-	cd desktop && $(TAURI) build $(if $(BUNDLES),--bundles $(BUNDLES)) -- --locked
+	cd desktop && $(TAURI) build $(if $(DEBUG),--debug )$(if $(BUNDLES),--bundles $(BUNDLES)) -- --locked
 
 lint-docs: $(DOCS_DEPS)
 	cd $(DOCS) && $(DOCS_BIN)/ruff format --check && $(DOCS_BIN)/ruff check
