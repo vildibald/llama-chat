@@ -1,4 +1,5 @@
 import base64
+import datetime
 import io
 import json
 import re
@@ -15,11 +16,13 @@ from docx.shared import Inches
 from PIL import Image
 from pptx.util import Inches as SlideInches
 
-from chat_docs import edit, read
+from chat_docs import edit, read, times
 from chat_docs.edit_workbook import check_rows
 from chat_docs.matching import NotPossible
 from chat_docs.references import Move, renamed
 from chat_docs.tools import Refused
+
+from .samples import timesheet
 
 SAMPLES = Path(__file__).parents[1] / "samples"
 EDITORS = {editor.suffix: editor for editor in edit.EDITORS}
@@ -189,6 +192,73 @@ class WorkbookTest(EditTest):
         self.assertTrue(sheet["E1"].font.bold)
         self.assertEqual(sheet["E3"].number_format, "General")
         self.assertEqual(sheet["E4"].number_format, "0.00 €")
+
+    def test_times_stay_times(self):
+        cells = {"A2": "2026-06-01", "B2": "08:30", "C2": "30:15", "C5": "7:59:30", "D2": "1:00"}
+        made = self.change("xlsx", timesheet(), self.set("May", **cells, E2="8:30"))
+        self.assertIn("B2: 8:00 → 8:30; C2: 7:20 → 30:15; C5: empty → 7:59:30", made.outline)
+        sheet = self.open(made)["May"]
+        self.assertEqual(sheet["C2"].value, datetime.timedelta(hours=30, minutes=15))
+        self.assertEqual(sheet["B2"].value, datetime.time(8, 30))
+        self.assertEqual(sheet["A2"].value, datetime.datetime(2026, 6, 1))
+        # The last one was not in the file, but its column has a format.
+        for cell in ("C2", "C5", "D2"):
+            self.assertEqual(sheet[cell].number_format, "[hh]:mm")
+        self.assertEqual(sheet["E2"].value, "8:30")
+        rows = [["2026-05-04", "9:00", "6:00", "2:00"]]
+        new = {"type": "add_rows", "sheet": "May", "after_row": 4, "new_rows": rows}
+        text = read.extract(self.change("xlsx", timesheet(), new).content)
+        self.assertIn("\n5 | 2026-05-04 | 9:00 | 6:00 | 2:00\n", text)
+        self.assertIn("C2:C7 [hh]:mm", text)
+
+    def test_a_day_with_a_time(self):
+        out = io.BytesIO()
+        for is_mac in (False, True):
+            with xlsxwriter.Workbook(out, {"date_1904": is_mac}) as book:
+                look = book.add_format({"num_format": "d.m.yyyy h:mm"})
+                book.add_worksheet("A").write_number("A1", 40000, look)
+            made = self.change("xlsx", out.getvalue(), self.set("A", A1="2026-05-01 08:30"))
+            self.assertIn("1 | 2026-05-01 8:30\n", read.extract(made.content))
+            self.refused("xlsx", out.getvalue(), self.set("A", A1="2026-02-30 08:30"))
+
+    def test_a_new_sheet_with_times(self):
+        columns = [{"header": "Day", "format": "date", "number_format": "dd.mm.yyyy"}]
+        columns += [{"header": "From", "format": "time"}, {"header": "Hours", "format": "duration"}]
+        rows = [["2026-06-01", "8:00", "7:30"], ["2026-06-02", "9:00", "30:00"]]
+        sheet = {"name": "June", "columns": columns, "rows": rows, "totals": ["Hours"]}
+        made = self.change("xlsx", timesheet(), {"type": "add_sheet", "new_sheet": sheet})
+        text = read.extract(made.content).partition('"June"')[2]
+        self.assertIn("A2:A4 dd.mm.yyyy; B2:B4 hh:mm; C2:C4 [hh]:mm", text)
+        self.assertIn("3 | 2026-06-02 | 9:00 | 30:00\n4 |  |  | =SUM(C2:C3)", text)
+        for column, value, reason in [
+            ({"format": "time"}, "24:00", "'24:00' is not a time"),
+            ({"format": "duration"}, 7.5, "7.5 is not a duration"),
+            ({"format": "number", "number_format": '0 "h'}, 1, "is incomplete"),
+            ({"format": "number", "number_format": "[h:mm"}, 1, "is incomplete"),
+            ({"format": "number", "number_format": "0 kg"}, 1, "needs quotes"),
+            ({"format": "number", "number_format": "0;0;0;0;0"}, 1, "more than four"),
+        ]:
+            sheet = {"name": "x", "columns": [{"header": "a", **column}], "rows": [[value]]}
+            edit = {"type": "add_sheet", "new_sheet": sheet}
+            self.assertIn(reason, self.refused("xlsx", timesheet(), edit))
+
+    def test_formats_that_are_right(self):
+        for code in ['0.00 "kg"', "[Red]-0.0;0", "[$-41B]d. mmm yyyy", "[h]:mm:ss", "h:mm AM/PM"]:
+            times.check_code(code)
+            self.assertEqual(times.is_time(code), "h" in code)
+        self.assertEqual(times.show(-0.25), "-6:00")
+        self.assertFalse(times.is_time('0 "hours"'))
+
+    def test_a_new_name(self):
+        file = {"name": "Hours May.xlsx", "content": base64.b64encode(timesheet()).decode()}
+        arguments = {"file": file, "edits": [self.set("May", B2="9:00")]}
+        for name, expected in [
+            ("Hours June", "Hours June"),
+            ("a/b.xlsx", "a b"),
+            (None, "Hours May"),
+        ]:
+            made = edit.run(EDITORS["xlsx"], {**arguments, "new_name": name})
+            self.assertEqual(made.name, f"{expected}.xlsx")
 
     def test_new_rows_move_everything_below(self):
         rows = [["2026-06-01", "Dan", 40, "=C{row}*2"], [None, "Eve", 50, '=C{row}*2&"{row}"']]

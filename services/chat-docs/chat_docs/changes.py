@@ -46,6 +46,16 @@ def check_value(value: Cell) -> None:
         raise ValueError("a cell holds at most 32767 characters")
 
 
+class Changes(Strict):
+    new_name: Annotated[
+        Text | None,
+        Field(
+            max_length=200,
+            description="A name for the new file, such as 'Hours June'. Without it, the name stays",
+        ),
+    ] = None
+
+
 # Workbooks
 
 
@@ -54,8 +64,9 @@ class CellValue(Strict):
     value: Annotated[
         Cell,
         Field(
-            description='A number, a text, a formula such as "=B2*C2", a date as YYYY-MM-DD, or '
-            "null to empty the cell"
+            description='A number, a text, a formula such as "=B2*C2", a date as YYYY-MM-DD, a '
+            "time as 8:30, or null to empty the cell. Dates and times need a cell with such a "
+            "format"
         ),
     ]
     like: Annotated[
@@ -145,7 +156,7 @@ class DeleteSheet(Strict):
     deleted_sheet: SheetName
 
 
-class WorkbookChanges(Strict):
+class WorkbookChanges(Changes):
     """Changes an Excel workbook."""
 
     edits: Annotated[
@@ -233,7 +244,7 @@ class DeleteTableRow(Strict):
     deleted_row: Annotated[Needle, Field(description=f"Such as 'Eva | 12'; {QUOTED}")]
 
 
-class DocumentChanges(Strict):
+class DocumentChanges(Changes):
     """Changes a Word document."""
 
     edits: Annotated[
@@ -342,7 +353,7 @@ class DeleteSlide(Strict):
     deleted_slide: SlideNumber
 
 
-class DeckChanges(Strict):
+class DeckChanges(Changes):
     """Changes a PowerPoint presentation."""
 
     edits: Annotated[

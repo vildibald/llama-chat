@@ -9,7 +9,7 @@ import subprocess
 import sys
 import zipfile
 from collections.abc import Iterable, Iterator
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from io import BytesIO
 from itertools import zip_longest
 from typing import Any
@@ -20,6 +20,8 @@ MAX_MEMORY = 700 << 20
 # What an archive may contain. A small one can hold gigabytes of zeros.
 MAX_UNPACKED = 300 << 20
 MAX_CHARS = 2_000_000
+# How many different areas with number formats are named for each sheet.
+MAX_FORMATS = 20
 CUT = "\n[The rest is missing, because the file is too long.]"
 # The process ends with this when the file is the reason.
 REFUSED = 3
@@ -221,7 +223,8 @@ def paragraph(source) -> str:
 
 def workbook(content: bytes) -> Iterator[str]:
     from openpyxl import load_workbook
-    from openpyxl.utils import get_column_letter
+
+    from .areas import Areas
 
     formulas = load_workbook(BytesIO(content), read_only=True)
     results = load_workbook(BytesIO(content), read_only=True, data_only=True)
@@ -231,42 +234,90 @@ def workbook(content: bytes) -> Iterator[str]:
         values.reset_dimensions()
         hidden = "" if sheet.sheet_state == "visible" else " (hidden)"
         yield f'## Sheet "{sheet.title}"{hidden}\n'
-        width = 0
-        rows = zip_longest(
-            sheet.iter_rows(values_only=True), values.iter_rows(values_only=True), fillvalue=()
-        )
-        for number, (row, result) in enumerate(rows, 1):
-            texts = [cell(*pair) for pair in zip_longest(row, result)]
-            while texts and not texts[-1]:
-                texts.pop()
-            if not texts:
+        formats = Areas()
+        for first, last, code in column_formats(sheet):
+            formats.add_columns(first, last, code)
+        lines, left = [], MAX_CHARS
+        # The formats come first, because models often get only the beginning.
+        for text in table(sheet, values, formats, formulas.epoch):
+            lines.append(text)
+            left -= len(text)
+            if left < 0:
+                break
+        if summary := formats.summary(MAX_FORMATS):
+            yield f"Formats: {summary}\n"
+        yield from lines
+        yield "" if lines else "[Empty]\n"
+
+
+def column_formats(sheet: Any) -> Iterator[tuple[int, int, str]]:
+    """Those of whole columns, which openpyxl leaves out here. New cells get them."""
+    from lxml import etree
+    from openpyxl.styles.numbers import BUILTIN_FORMATS
+
+    book = sheet.parent
+    with sheet._get_source() as source:
+        for _, one in etree.iterparse(
+            source, events=("start",), resolve_entities=False, no_network=True
+        ):
+            name = etree.QName(one).localname
+            if name == "sheetData":
+                return
+            if name != "col" or not one.get("style"):
                 continue
-            if len(texts) > width:
-                # Again when a later row has more, so that formulas can be followed.
-                width = len(texts)
-                yield line(["row", *(get_column_letter(x) for x in range(1, width + 1))])
-            yield line([str(number), *texts])
-        yield "" if width else "[Empty]\n"
+            number = book._cell_styles[int(one.get("style"))].numFmtId
+            own = number - 164
+            code = book._number_formats[own] if own >= 0 else BUILTIN_FORMATS.get(number)
+            if code and code != "General":
+                yield int(one.get("min")), int(one.get("max")), code
 
 
-def cell(value: Any, result: Any) -> str:
+def table(sheet: Any, values: Any, formats: Any, epoch: datetime, **area: int) -> Iterator[str]:
+    """The cells of a sheet or of an area, each line with the number of the row. Collects their
+    formats on the way."""
+    from openpyxl.utils import get_column_letter
+
+    start, left = area.get("min_row", 1), area.get("min_col", 1)
+    width = 0
+    rows = zip_longest(
+        sheet.iter_rows(**area), values.iter_rows(values_only=True, **area), fillvalue=()
+    )
+    for number, (row, result) in enumerate(rows, start):
+        for column, one in enumerate(row, left):
+            # None for a cell that is not in the file.
+            if one.number_format not in (None, "General"):
+                formats.add(column, number, one.number_format)
+        contents = [one.value for one in row]
+        texts = [cell(*pair, epoch) for pair in zip_longest(contents, result)]
+        while texts and not texts[-1]:
+            texts.pop()
+        if not texts:
+            continue
+        if len(texts) > width:
+            # Again when a later row has more, so that formulas can be followed.
+            width = len(texts)
+            yield line(["row", *(get_column_letter(x) for x in range(left, left + width))])
+        yield line([str(number), *texts])
+
+
+def cell(value: Any, result: Any, epoch: datetime) -> str:
     # Formulas for several cells are objects.
     formula = getattr(value, "text", value)
     if isinstance(formula, str) and formula.startswith("=") and formula != result:
         # Programs without a calculator, such as ours, leave the result out.
-        return formula if result is None else f"{plain(result)} ({formula})"
-    return plain(value)
+        return formula if result is None else f"{plain(result, epoch)} ({formula})"
+    return plain(value, epoch)
 
 
-def plain(value: Any) -> str:
+def plain(value: Any, epoch: datetime | None = None) -> str:
     if value is None:
         return ""
     if isinstance(value, float):
         return f"{value:.15g}"
-    if isinstance(value, datetime) and value.time() == time():
-        return value.date().isoformat()
-    if isinstance(value, datetime | date):
-        return value.isoformat(" ") if isinstance(value, datetime) else value.isoformat()
+    if isinstance(value, date | time | timedelta):
+        from .times import readable
+
+        return readable(value, epoch) if epoch else readable(value)
     return " ".join(str(value).split())
 
 

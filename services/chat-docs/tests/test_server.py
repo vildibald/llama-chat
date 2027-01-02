@@ -55,6 +55,7 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
                     [
                         *("create_xlsx", "create_docx", "create_pptx"),
                         *("edit_xlsx", "edit_docx", "edit_pptx"),
+                        *("read_xlsx", "read_docx", "read_pptx"),
                         "read_attachment",
                     ],
                 )
@@ -86,6 +87,12 @@ class ServerTest(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(result.is_error, result.content[0].text)
                 self.assertTrue(result.content[0].text.startswith("Changed Správa.docx:\n- 'Spr"))
                 self.assertEqual(result.content[1].resource.uri, "file:///Spr%C3%A1va.docx")
+                result = await client.call_tool("read_docx", {"file": file})
+                self.assertFalse(result.is_error, result.content[0].text)
+                self.assertIn("\n[Title] Správa o projekte\n", result.content[0].text)
+                result = await client.call_tool("read_xlsx", {"file": file})
+                self.assertTrue(result.is_error)
+                self.assertIn("use the tool read_docx", result.content[0].text)
                 edits = [{**change, "find": "nowhere"}]
                 result = await client.call_tool("edit_docx", {"file": file, "edits": edits})
                 self.assertTrue(result.is_error)

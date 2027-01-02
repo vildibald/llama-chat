@@ -59,6 +59,9 @@ async fn makes_a_file_of_each_kind() -> anyhow::Result<()> {
             "edit_xlsx",
             "edit_docx",
             "edit_pptx",
+            "read_xlsx",
+            "read_docx",
+            "read_pptx",
             "read_attachment"
         ]
     );
@@ -86,6 +89,12 @@ async fn makes_a_file_of_each_kind() -> anyhow::Result<()> {
             _ => json!({"type": "delete_slide", "deleted_slide": 2}),
         };
         let file = json!({"name": format!("a.{kind}"), "content": blob});
+        let arguments = json!({"file": file});
+        let result = client
+            .call(&format!("read_{kind}"), from_value(arguments)?)
+            .await?;
+        assert_ne!(result.is_error, Some(true), "{result:?}");
+        assert!(result.content[0].as_text().is_some());
         let arguments = json!({"file": file, "edits": [edit]});
         let result = client
             .call(&format!("edit_{kind}"), from_value(arguments)?)

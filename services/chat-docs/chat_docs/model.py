@@ -8,6 +8,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
 
+from .times import check_code, parse
+
 MAX_CELLS = 50_000
 # What fits on a slide of the neutral look. Templates are not measured.
 SLIDE_LINES = 12
@@ -71,12 +73,29 @@ Cell = float | Text | None
 class Column(Strict):
     header: Annotated[Text, Field(min_length=1, max_length=255)]
     format: Annotated[
-        Literal["text", "number", "integer", "currency", "percent", "date"],
-        Field(description="percent: 0.05 is 5 %. date: YYYY-MM-DD"),
+        Literal["text", "number", "integer", "currency", "percent", "date", "time", "duration"],
+        Field(
+            description="percent: 0.05 is 5 %. date: YYYY-MM-DD. time: of a day, as 8:30. "
+            "duration: hours and minutes, as 8:30 or 30:00, also for their sums"
+        ),
     ]
     currency: Annotated[
         str, Field(pattern="^[A-Z]{3}$", description="Code, only for the format currency")
     ] = "EUR"
+    number_format: Annotated[
+        Text | None,
+        Field(
+            max_length=200,
+            description="How Excel shows the values, only if it should be different from the usual "
+            "look of the format, such as dd.mm.yyyy or [h]:mm",
+        ),
+    ] = None
+
+    @model_validator(mode="after")
+    def check(self):
+        if self.number_format:
+            check_code(self.number_format)
+        return self
 
 
 class SheetChart(Strict):
@@ -167,6 +186,11 @@ def check_cell(kind: str, cell: Cell) -> Cell:
                 raise ValueError
         except (TypeError, ValueError):
             raise ValueError(f"{cell!r} is not a date from 1900 on, as YYYY-MM-DD") from None
+        return cell
+    if kind in ("time", "duration"):
+        days = parse(cell) if isinstance(cell, str) else None
+        if days is None or (kind == "time" and days >= 1):
+            raise ValueError(f"{cell!r} is not a {kind}. Write hours and minutes, such as '8:30'")
         return cell
     try:
         number = float(cell)

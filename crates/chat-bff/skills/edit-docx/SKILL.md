@@ -1,8 +1,8 @@
 ---
 name: edit-docx
-description: Changes a Word document (.docx) that is there already, attached by the user or made in this conversation. Use it for every correction, addition or removal in such a file. Everything else in it stays, also its look and pictures. Not for a new document.
+description: Changes a Word document (.docx) that is there already, attached by the user or made in this conversation, also to make a new version of it, such as the same letter for someone else. Use it for every correction, addition or removal in such a file. Everything else in it stays, also its look and pictures. Not for a new document.
 metadata:
-  llama-chat-tools: docs__edit_docx
+  llama-chat-tools: docs__edit_docx docs__read_docx
 ---
 
 # Changing Word documents
@@ -23,12 +23,16 @@ Change the file with the tool `docs__edit_docx`. Never make the document anew fo
 
 Put all edits into one call. They run in their order, so a later one finds the text as the earlier ones left it. If one fails, none was done: correct it and send all of them again.
 
+## A new version
+
+For a new version of the whole document, such as the same letter for someone else, change the old one and set `new_name`. Look for every name, date and number of the old version, also in headers and footers. `docs__read_docx` shows headers, footers, comments and the style of each paragraph, if you need them.
+
 ## Care
 
 - Change only what the user wants. Mention other mistakes instead of correcting them.
 - Write in the language and the style of the document.
 - A note such as "characters. Here are the first" means that you have not read everything. Read on before you change the rest.
-- Headers, footers, comments and text in pictures are not in the text that you have.
+- Headers, footers, comments and text in pictures are not in the text that you have. `docs__read_docx` shows all of them except pictures.
 - The tool cannot change pictures, page layout, fonts or colors, and does not mark changes. If the user wants that, say so.
 
 ## Afterwards

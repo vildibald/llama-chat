@@ -19,13 +19,20 @@ use crate::{
 pub const MAX: usize = 4;
 /// The tool of chat-docs. Models do not get it.
 pub const READER: &str = "docs__read_attachment";
-/// The tools of chat-docs that change a file. They need its content, but a model only gives its
-/// number.
-const EDITORS: [&str; 3] = ["docs__edit_xlsx", "docs__edit_docx", "docs__edit_pptx"];
+/// The tools of chat-docs that change a file or show its details. They need its content, but a model
+/// only gives its number.
+const WITH_FILE: [&str; 6] = [
+    "docs__edit_xlsx",
+    "docs__edit_docx",
+    "docs__edit_pptx",
+    "docs__read_xlsx",
+    "docs__read_docx",
+    "docs__read_pptx",
+];
 const FILE: &str = "file";
-/// Of a file that can be changed, as many as a message can have. chat-docs takes requests of 30 MB,
+/// Of a file for these tools, as many as a message can have. chat-docs takes requests of 30 MB,
 /// and base64 makes files longer by a third.
-const MAX_EDITED: usize = 20 << 20;
+const MAX_SENT: usize = 20 << 20;
 /// The name of the built-in tool in the list of servers.
 pub const SERVER: &str = "files";
 const READ: &str = "files__read_file";
@@ -134,13 +141,14 @@ fn among(files: &[FileInfo]) -> impl Iterator<Item = (&FileInfo, usize)> {
     files.iter().filter_map(|file| Some((file, file.chars?)))
 }
 
-/// Whether a file that a tool has made gets a number, so that it can be changed.
+/// Whether a file that a tool has made gets a number, so that it can be read and changed.
 pub fn is_office(file: &FileInfo) -> bool {
     file.mime.starts_with(OFFICE)
 }
 
-pub fn is_editor(tool: &str) -> bool {
-    EDITORS.contains(&tool)
+/// Whether a tool needs the content of a file.
+pub fn takes_file(tool: &str) -> bool {
+    WITH_FILE.contains(&tool)
 }
 
 /// A tool of an MCP server as models get it. None if it is not for them.
@@ -148,7 +156,7 @@ pub fn for_models(mut tool: Tool) -> Option<Tool> {
     if tool.name == READER {
         return None;
     }
-    if is_editor(&tool.name)
+    if takes_file(&tool.name)
         && let Some(file) = tool.parameters["properties"].get_mut(FILE)
     {
         *file = json!({
@@ -159,8 +167,8 @@ pub fn for_models(mut tool: Tool) -> Option<Tool> {
     Some(tool)
 }
 
-/// Runs a tool that changes one of the files of a conversation.
-pub async fn edit(
+/// Runs a tool that changes or shows one of the files of a conversation.
+pub async fn call_with_file(
     (db, user): (&Db, i64),
     tools: &dyn Tools,
     tool: &str,
@@ -178,8 +186,8 @@ pub async fn edit(
             format!("There is no such file. Set file to a number: {names}.")
         });
     };
-    if info.size > MAX_EDITED {
-        return Output::error(format!("{:?} is too large to be changed.", info.name));
+    if info.size > MAX_SENT {
+        return Output::error(format!("{:?} is too large for this tool.", info.name));
     }
     let file = match db.file(user, &info.id).await {
         Ok(Some(file)) => file,
@@ -283,7 +291,8 @@ pub fn call(arguments: &Map<String, Value>, all: &[FileInfo], texts: &Texts) -> 
     let found = number(FILE).and_then(|number| all.get(number.checked_sub(1)?));
     if let Some(file) = found.filter(|file| file.chars.is_none()) {
         return Output::error(format!(
-            "A tool has made {:?}. What is in it follows from the calls of the tool.",
+            "A tool has made {:?}. What is in it follows from the calls of the tool. To look into it, \
+             load the skill read-xlsx, read-docx or read-pptx if there is one.",
             file.name
         ));
     }

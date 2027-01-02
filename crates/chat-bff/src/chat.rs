@@ -743,10 +743,10 @@ impl Turn {
             Ok(arguments) if documents::is_built_in(&call.name) => {
                 documents::call(arguments, &pictures::documents(&self.items), texts)
             }
-            Ok(arguments) if documents::is_editor(&call.name) => {
+            Ok(arguments) if documents::takes_file(&call.name) => {
                 let (owner, tools) = ((&self.app.db, self.user.id), &*self.app.tools);
                 let all = pictures::documents(&self.items);
-                documents::edit(owner, tools, &call.name, arguments.clone(), &all).await
+                documents::call_with_file(owner, tools, &call.name, arguments.clone(), &all).await
             }
             Ok(arguments) if memory::is_built_in(&call.name) => {
                 let (db, id) = (&self.app.db, &self.conversation.id);

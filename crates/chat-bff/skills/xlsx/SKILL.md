@@ -1,6 +1,6 @@
 ---
 name: xlsx
-description: Makes new Excel workbooks (.xlsx) with formulas, sums and charts. Use it whenever the user wants an Excel file or a spreadsheet. Not for a table in the chat. Not for questions about an attached file, whose text you have already. To change a file that is there already, use edit-xlsx if there is such a skill.
+description: Makes new Excel workbooks (.xlsx) with formulas, sums and charts. Use it whenever the user wants an Excel file or a spreadsheet. Not for a table in the chat. Not for questions about an attached file, whose text you have already. To change a file that is there already, or to make a new version of it, such as the timesheet for the next month, use edit-xlsx if there is such a skill.
 metadata:
   llama-chat-tools: docs__create_xlsx
 ---
@@ -18,7 +18,9 @@ Make the workbook with the tool `docs__create_xlsx`. Do not write the table into
 
 - One table for each sheet, with one kind of thing in each row. Put another kind of thing into a sheet of its own.
 - Short headers that say what a column has. A unit belongs into the header or into the format, not into the cells.
-- Choose the format of each column: `currency` for money, `percent` for shares (0.05 is 5 %), `integer` for pieces, `date` for days (YYYY-MM-DD). Use `text` for phone numbers, codes and years.
+- Choose the format of each column: `currency` for money, `percent` for shares (0.05 is 5 %), `integer` for pieces, `date` for days (YYYY-MM-DD), `duration` for hours worked and their sums (`"8:30"`), `time` for times of a day (`"8:30"`). Use `text` for phone numbers, codes and years.
+
+- Set `number_format` only if the user wants another look, or to take over that of an attached file. The line `Formats` at the beginning of each of its sheets has it, such as `[hh]:mm` or `dd.mm.yyyy`.
 
 ## Formulas
 
@@ -35,9 +37,9 @@ Add a chart only if it helps or the user wants one: `column` to compare, `line` 
 
 ## Changes
 
-To change a file that is there already, load the skill `edit-xlsx` and use its tool, which keeps the rest of the file.
+To change a file that is there already, or to make one like it for another month, load the skill `edit-xlsx` and use its tool, which keeps the rest of the file.
 
-Only if there is no such skill, make a new file: send the whole workbook again, with all sheets and rows, and change only what the user wants. Never shorten the rest. Of a file that the user has attached, you only have the text, so say that its own look, pictures and charts are not in the new file. Keep its formulas.
+Only if there is no such skill, make a new file: send the whole workbook again, with all sheets and rows, and change only what the user wants. Never shorten the rest. Of a file that the user has attached, you only have the text, so say that its own look, pictures and charts are not in the new file. Keep its formulas and, with `number_format`, its formats.
 
 ## Afterwards
 

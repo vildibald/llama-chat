@@ -5,6 +5,7 @@ import xlsxwriter
 
 from .model import Column, Sheet, Workbook, is_formula
 from .text import count
+from .times import parse
 
 ACCENT = "#1F4E79"
 SERIES = [ACCENT, "#C55A11", "#5B8C5A", "#8064A2", "#BF9000", "#7F7F7F"]
@@ -15,6 +16,8 @@ FORMATS = {
     "integer": {"num_format": "#,##0"},
     "percent": {"num_format": "0.0%"},
     "date": {"num_format": "yyyy-mm-dd", "align": "left"},
+    "time": {"num_format": "hh:mm"},
+    "duration": {"num_format": "[hh]:mm"},
 }
 HEADER = {"bold": True, "font_color": "#FFFFFF", "bg_color": ACCENT}
 TOTAL = {"bold": True, "top": 1, "bg_color": "#DDEBF7"}
@@ -33,6 +36,11 @@ def render(source: Workbook) -> bytes:
 
 
 def style(column: Column) -> dict:
+    own = {"num_format": column.number_format} if column.number_format else {}
+    return usual_style(column) | own
+
+
+def usual_style(column: Column) -> dict:
     if column.format == "currency":
         symbol = SYMBOLS.get(column.currency, column.currency)
         return {"num_format": f"#,##0.00 [${symbol}]", "valign": "top"}
@@ -66,6 +74,8 @@ def write_sheet(book: xlsxwriter.Workbook, source: Sheet) -> None:
                     sheet.write_formula(y, x, text, cells, UNKNOWN)
                 case str(text) if column.format == "date":
                     sheet.write_datetime(y, x, date.fromisoformat(text), cells)
+                case str(text) if column.format in ("time", "duration"):
+                    sheet.write_number(y, x, parse(text), cells)
                 case str(text):
                     sheet.write_string(y, x, text, cells)
                 case number:

@@ -15,7 +15,7 @@ from starlette.applications import Starlette
 from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 
-from . import edit, read, tools
+from . import details, edit, read, tools
 from .tools import Refused, Tool
 
 # For a file of 20 MB in base64, which llama-chat takes from users. Models write far less.
@@ -39,6 +39,7 @@ def app(all_tools: list[Tool], key: str):
     """The ASGI app. Only `/healthz` works without the key."""
     runs = {tool.name: partial(tools.run, tool) for tool in all_tools}
     runs |= {editor.name: partial(edit.run, editor) for editor in edit.EDITORS}
+    runs |= {reader.name: partial(details.run, reader) for reader in details.READERS}
     # Rendering needs one core, and the libraries do not promise to work in several threads.
     one = anyio.CapacityLimiter(1)
 
@@ -51,7 +52,7 @@ def app(all_tools: list[Tool], key: str):
                     input_schema=tool.schema(),
                     annotations=types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
                 )
-                for tool in [*all_tools, *edit.EDITORS]
+                for tool in [*all_tools, *edit.EDITORS, *details.READERS]
             ]
             + [READ]
         )
@@ -68,7 +69,10 @@ def app(all_tools: list[Tool], key: str):
             return failure(str(refused))
         except Exception:
             log.exception("%s failed", params.name)
-            return failure("The file could not be made because of an error in the server.")
+            return failure("It did not work because of an error in the server.")
+        if isinstance(file, str):
+            log.info("%s: %d characters", params.name, len(file))
+            return types.CallToolResult(content=[types.TextContent(type="text", text=file)])
         log.info("%s: %d bytes", params.name, len(file.content))
         return types.CallToolResult(
             content=[

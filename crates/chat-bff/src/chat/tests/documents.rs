@@ -254,7 +254,9 @@ impl Tools for Office {
         vec![Server {
             name: "docs".into(),
             online: true,
-            tools: ["docs__make", "docs__edit_docx"].map(tool).into(),
+            tools: ["docs__make", "docs__edit_docx", "docs__read_docx"]
+                .map(tool)
+                .into(),
         }]
     }
 
@@ -265,7 +267,14 @@ impl Tools for Office {
             calls.len()
         };
         let kind = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+        let is_reader = name == "docs__read_docx";
         Box::pin(async move {
+            if is_reader {
+                return Output {
+                    text: "[Title] Plan".into(),
+                    ..Output::default()
+                };
+            }
             Output {
                 text: "Done".into(),
                 files: vec![File {
@@ -328,6 +337,29 @@ async fn a_model_changes_files_by_their_number() {
         // Neither the model nor the history gets the content.
         assert!(!asked.contains("UEsx"), "{asked}");
         assert!(!json!(setup.items().await).to_string().contains("UEsx"));
+    }
+}
+
+#[tokio::test]
+async fn a_model_looks_into_a_file_that_a_tool_has_made() {
+    for format in FORMATS {
+        let office = Office::default();
+        let setup = Setup::with_tools(format, Some(office.clone())).await;
+        let load = ("skills__load", r#"{"name":"read-docx"}"#);
+        setup.reply(called(format, &[load, ("docs__make", "{}")]));
+        setup.reply(called(format, &[("docs__read_docx", r#"{"file": 1}"#)]));
+        setup.reply(said(format, "Ok."));
+        setup.say("Make it and look").await;
+        // "PK1" in base64.
+        let file = json!({"file": {"name": "b.docx", "content": "UEsx"}});
+        let calls = office.0.lock().unwrap().clone();
+        assert_eq!(calls[1], ("docs__read_docx".to_owned(), file));
+        let offered = setup.offered(1);
+        assert!(offered.contains(&"docs__read_docx".to_owned()));
+        assert!(!offered.contains(&"docs__edit_docx".to_owned()));
+        let asked = setup.asked(2).to_string();
+        assert!(asked.contains("[Title] Plan"), "{asked}");
+        assert!(!asked.contains("UEsx"), "{asked}");
     }
 }
 

@@ -40,8 +40,8 @@ A message can have 4 files besides its pictures, 20 MB together. The model gets 
 | Type | What the model reads |
 |---|---|
 | Text, Markdown, CSV, JSON, code, HTML | The text as it is, in UTF-8, or in UTF-16 with a byte order mark |
-| `.docx` | Text and tables. No comments, headers, footers and footnotes |
-| `.xlsx` | All sheets as tables, with the results of formulas and the formulas |
+| `.docx` | Text and tables. Comments, headers, footers and footnotes only with the [skill](skills.md) `read-docx` |
+| `.xlsx` | All sheets as tables, with number formats, the results of formulas and the formulas |
 | `.pptx` | Text, tables, the numbers of charts, and notes |
 | `.pdf` | The text of all pages. Tables can come out in another order |
 

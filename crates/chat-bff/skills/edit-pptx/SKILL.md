@@ -1,8 +1,8 @@
 ---
 name: edit-pptx
-description: Changes a PowerPoint presentation (.pptx) that is there already, attached by the user or made in this conversation. Use it to correct texts, tables, charts and notes, and to add, move or delete slides. Everything else stays, also its look and pictures. Not for a new presentation.
+description: Changes a PowerPoint presentation (.pptx) that is there already, attached by the user or made in this conversation, also to make a new version of it, such as the same slides for another quarter. Use it to correct texts, tables, charts and notes, and to add, move or delete slides. Everything else stays, also its look and pictures. Not for a new presentation.
 metadata:
-  llama-chat-tools: docs__edit_pptx
+  llama-chat-tools: docs__edit_pptx docs__read_pptx
 ---
 
 # Changing PowerPoint presentations
@@ -25,6 +25,10 @@ Change the file with the tool `docs__edit_pptx`. Never make the presentation ane
 All numbers of slides are those of the file as it is now, also after an edit that adds, moves or deletes slides. In the next call, count again.
 
 Put all edits into one call. If one fails, none was done: correct it and send all of them again.
+
+## A new version
+
+For a new version of the whole presentation, such as the same slides for another quarter, change the old one and set `new_name`. Look for every name, date and number of the old version, also in notes and charts. `docs__read_pptx` shows the layouts and the place of each text, if you need them.
 
 ## Care
 

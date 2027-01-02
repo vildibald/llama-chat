@@ -70,9 +70,14 @@ fn models_name_a_file_by_its_number() {
         description: String::new(),
         parameters: json!({"type": "object", "properties": {"file": content, "edits": {}}}),
     };
-    let edit = documents::for_models(tool("docs__edit_docx")).unwrap();
-    assert_eq!(edit.parameters["properties"]["file"]["type"], "integer");
-    assert_eq!(edit.parameters["properties"]["edits"], json!({}));
+    for name in ["docs__edit_docx", "docs__read_xlsx"] {
+        let with_file = documents::for_models(tool(name)).unwrap();
+        assert_eq!(
+            with_file.parameters["properties"]["file"]["type"],
+            "integer"
+        );
+        assert_eq!(with_file.parameters["properties"]["edits"], json!({}));
+    }
     let other = tool("docs__edit_pdf");
     assert_eq!(documents::for_models(other.clone()), Some(other));
     assert_eq!(documents::for_models(tool(documents::READER)), None);

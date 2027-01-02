@@ -1,8 +1,8 @@
 ---
 name: edit-xlsx
-description: Changes an Excel workbook (.xlsx) that is there already, attached by the user or made in this conversation. Use it to set cells and formulas, to add or delete rows, and to add, rename or delete sheets. Everything else stays, also its look, charts and pictures. Not for a new workbook.
+description: Changes an Excel workbook (.xlsx) that is there already, attached by the user or made in this conversation, also to make a new version of it, such as the timesheet for the next month. Use it to set cells and formulas, to add or delete rows, and to add, rename or delete sheets. Everything else stays, also its look, charts and pictures. Not for a new workbook.
 metadata:
-  llama-chat-tools: docs__edit_xlsx
+  llama-chat-tools: docs__edit_xlsx docs__read_xlsx
 ---
 
 # Changing Excel workbooks
@@ -23,6 +23,25 @@ Change the file with the tool `docs__edit_xlsx`. Never make the workbook anew fo
 All rows, cells and names of sheets are those of the file as it is now, also after an edit that moves rows. Formulas that refer to moved cells follow them. In a new row, `{row}` is its own number: `"=B{row}*C{row}"`. In the next call, count again.
 
 Put all edits into one call. If one fails, none was done: correct it and send all of them again.
+
+## Formats
+
+A cell has a number format, which the user chose on purpose. Keep it, also if nobody mentions it.
+
+- Before you write, look at the line `Formats` at the beginning of each sheet, such as `C2:C32 [hh]:mm`. If it is missing or ends with "more", call `docs__read_xlsx`.
+- A cell keeps its format when it gets a new value, and new rows get that of the row above. Outside of these areas, name a cell with the right format in `like`.
+- Write what fits to the format: `"8:30"` for hours and times such as `[hh]:mm`, and not 8.5 or "8 h". `"2026-06-01"` for dates, whatever they look like. 0.05 for 5 %.
+- Results have a format, too: a sum of hours needs `[hh]:mm`, or it begins again after 24 hours.
+
+## The same file for another month
+
+For a new version of a file, such as the timesheet for the next month, change the old one. All formats, widths, colors and formulas then stay, and the old file is not touched.
+
+- Set `new_name`, and `rename_sheet` if the name of the sheet has the old month. Look for the month in titles, too.
+- Set the new dates and weekdays. If the month has more or fewer days, use `add_rows` or `delete_rows`, and check that sums still have all rows.
+- If weekends look different, give each day the look of a fitting one with `like`.
+- Empty what was only true for the old month with null, such as the hours worked. Do not invent new ones. Formulas and what is the same each month stay.
+- Say what you have emptied and what the user has to fill in.
 
 ## Formulas
 

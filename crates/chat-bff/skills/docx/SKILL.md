@@ -1,6 +1,6 @@
 ---
 name: docx
-description: Makes new Word documents (.docx) with headings, lists and tables. Use it whenever the user wants a Word file, or a report, letter or other text as a file. Not for a text in the chat. Not for questions about an attached file, whose text you have already. To change a file that is there already, use edit-docx if there is such a skill.
+description: Makes new Word documents (.docx) with headings, lists and tables. Use it whenever the user wants a Word file, or a report, letter or other text as a file. Not for a text in the chat. Not for questions about an attached file, whose text you have already. To change a file that is there already, or to make a new version of it, use edit-docx if there is such a skill.
 metadata:
   llama-chat-tools: docs__create_docx
 ---

@@ -33,6 +33,7 @@ from .package import LINKS, Package
 from .references import Move, renamed, sheets_in
 from .styles import Styles, join_styles
 from .text import count
+from .times import DAY, moment, parse, show
 
 M = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 R = f"{{{LINKS}}}"
@@ -41,7 +42,6 @@ XDR = "{http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing}"
 VML = "{urn:schemas-microsoft-com:office:excel}"
 SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 BOOK = "xl/workbook.xml"
-DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 NUMBER = re.compile(r"-?\d+(\.\d+)?")
 # Stands for the number of a new row in its formula. Larger sheets are refused.
 ITSELF = 900_000
@@ -625,6 +625,11 @@ class Cells:
         ends = [corners(table.get("ref"))[3] for table in self.tables()]
         return max([0, *ends, *(int(one.get("r")) for one in self.data if len(one))])
 
+    def last_column(self) -> int:
+        ends = [corners(table.get("ref"))[2] for table in self.tables()]
+        cells = (split(row[-1].get("r"))[0] for row in self.data if len(row))
+        return max([1, *ends, *cells])
+
     def cell(self, column: int, row: int, make: bool = False) -> Any:
         parent = self.row(row, make)
         if parent is None:
@@ -663,7 +668,21 @@ class Cells:
             return "empty"
         if cell.get("t") == "s":
             return quote(self.book.string(int(value)))
+        if cell.get("t", "n") == "n" and self.book.styles.is_time(int(cell.get("s", 0))):
+            days = float(value)
+            # With the day, if it has one.
+            return show(days) if days < 20_000 else value
         return value
+
+    def look_of_place(self, column: int, row: int) -> int | None:
+        """What a cell that is not in the file looks like, from its row or its column."""
+        parent = self.row(row)
+        if parent is not None and parent.get("customFormat") in ("1", "true"):
+            return int(parent.get("s", 0)) or None
+        for one in self.tree.iter(f"{M}col"):
+            if int(one.get("min")) <= column <= int(one.get("max")):
+                return int(one.get("style", 0)) or None
+        return None
 
     def set(self, column: int, row: int, value: Any, style: int | None, is_new: bool = False):
         """Without a style, the cell keeps its own."""
@@ -683,6 +702,8 @@ class Cells:
             if not was_there:
                 return
         elif not was_there:
+            if style is None:
+                style = self.look_of_place(column, row)
             cell = self.cell(column, row, make=True)
             if style is None and not is_new:
                 left = self.cell(column - 1, row) if column > 1 else None
@@ -695,7 +716,7 @@ class Cells:
         had_number = cell.find(f"{M}v") is not None and cell.get("t", "n") == "n"
         if style is not None:
             cell.set("s", str(style))
-        is_day = self.book.styles.is_date(int(cell.get("s", 0)))
+        look = int(cell.get("s", 0))
         for child in list(cell):
             cell.remove(child)
         for key in ("t", "cm", "vm"):
@@ -707,11 +728,8 @@ class Cells:
             formula = WRITER._prepare_formula(value, True)
             etree.SubElement(cell, f"{M}f").text = formula
             return
-        if isinstance(value, str) and is_day and DAY.fullmatch(value):
-            try:
-                value = to_excel(date.fromisoformat(value), self.book.epoch)
-            except ValueError:
-                raise NotPossible(f"{value!r} is not a date.") from None
+        if isinstance(value, str) and (number := self.as_date(value, look)) is not None:
+            value = number
         elif isinstance(value, str) and had_number and NUMBER.fullmatch(value):
             value = float(value)
         if isinstance(value, str):
@@ -720,6 +738,20 @@ class Cells:
             short = f"{value:.15g}"
             text = short if float(short) == value else repr(value)
             etree.SubElement(cell, f"{M}v").text = text
+
+    def as_date(self, text: str, style: int) -> float | None:
+        """The number for a day or a time, if the format of the cell is made for it."""
+        styles, epoch = self.book.styles, self.book.epoch
+        try:
+            if DAY.fullmatch(text):
+                is_day = styles.is_date(style)
+                return to_excel(date.fromisoformat(text), epoch) if is_day else None
+            if styles.is_time(style):
+                time = parse(text)
+                return moment(text, epoch) if time is None else time
+        except ValueError:
+            raise NotPossible(f"{text!r} is not a date.") from None
+        return None
 
     def spell_out(self) -> None:
         """Gives every cell its own formula, where several share one."""

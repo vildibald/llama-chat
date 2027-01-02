@@ -11,6 +11,8 @@ from pypdf import PdfReader, PdfWriter
 from chat_docs import read
 from chat_docs.read import Unreadable
 
+from .samples import timesheet
+
 SAMPLES = Path(__file__).parents[1] / "samples"
 
 
@@ -98,7 +100,8 @@ class ReadTest(unittest.TestCase):
 
     def test_workbooks(self):
         text = read.read((SAMPLES / "sample.xlsx").read_bytes())
-        self.assertIn('## Sheet "Predaj"\n\nrow | A | B | C | D | E | F\n1 | Dátum |', text)
+        self.assertIn('## Sheet "Predaj"\n\nFormats: A2:A6 yyyy-mm-dd; C2:C6 #,##0; D2:D6, ', text)
+        self.assertIn("; E2:E6 0.0%\n\nrow | A | B | C | D | E | F\n1 | Dátum |", text)
         # Our files have no results.
         self.assertIn("| 45 | 129 | 0 | =C3*D3*(1-E3)", text)
         self.assertIn("5 | 2026-04-30 | =nie je vzorec |", text)
@@ -118,9 +121,26 @@ class ReadTest(unittest.TestCase):
             book.add_worksheet("B").hide()
         self.assertEqual(
             read.read(out.getvalue()),
-            '## Sheet "A"\n\nrow | A | B | C | D\n1 |  | 0.3 | True | a b\n'
-            '5 | 0.6 (=B1*2) | 2026-01-02 03:04:00\n\n## Sheet "B" (hidden)\n\n[Empty]\n',
+            '## Sheet "A"\n\nFormats: B5 yyyy-mm-dd hh:mm\n\n'
+            "row | A | B | C | D\n1 |  | 0.3 | True | a b\n"
+            '5 | 0.6 (=B1*2) | 2026-01-02 3:04\n\n## Sheet "B" (hidden)\n\n[Empty]\n',
         )
+
+    def test_times_and_their_formats(self):
+        text = read.read(timesheet())
+        self.assertEqual(
+            text,
+            '## Sheet "May"\n\nFormats: D:D, C2:C6 [hh]:mm; A2:A4 dd.mm.yyyy; B2:B4 hh:mm\n\n'
+            "row | A | B | C\n1 | Day | From | Hours\n2 | 2026-05-01 | 8:00 | 7:20\n"
+            "3 | 2026-05-02 | 8:00 | 30:00\n4 | 2026-05-03 | 8:00 | 8:30:15\n"
+            "6 |  |  | 45:50 (=SUM(C2:C5))\n",
+        )
+        many = BytesIO()
+        with xlsxwriter.Workbook(many) as book:
+            sheet = book.add_worksheet("A")
+            for row in range(0, 60, 2):
+                sheet.write_number(row, 0, 1, book.add_format({"num_format": "0.0"}))
+        self.assertIn(", A39 0.0; and 10 more\n", read.read(many.getvalue()))
 
     def test_decks(self):
         text = read.read((SAMPLES / "sample.pptx").read_bytes())

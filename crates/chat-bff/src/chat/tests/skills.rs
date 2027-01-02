@@ -188,6 +188,9 @@ async fn lists_the_skills() {
         ("edit-pptx", false),
         ("edit-xlsx", false),
         ("pptx", false),
+        ("read-docx", false),
+        ("read-pptx", false),
+        ("read-xlsx", false),
         ("tone", true),
         ("xlsx", false),
     ];

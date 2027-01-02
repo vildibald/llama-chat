@@ -6,6 +6,8 @@ from typing import Any
 from lxml import etree
 from openpyxl.styles.numbers import BUILTIN_FORMATS, is_date_format
 
+from .times import is_time
+
 M = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 # The order of what a file can leave out.
 ORDER = ["numFmts", "fonts", "fills", "borders", "cellStyleXfs", "cellXfs"]
@@ -54,6 +56,11 @@ class Styles:
         number = self.format_of(style)
         # Built in, but different in each language.
         return 27 <= number <= 36 or 50 <= number <= 58 or bool(is_date_format(self.code(number)))
+
+    def is_time(self, style: int) -> bool:
+        number = self.format_of(style)
+        # Built in, but different in each language.
+        return number in (32, 33, 34, 35, 55, 56) or is_time(self.code(number))
 
     def general(self, style: int) -> int:
         """The same look, but with plain numbers."""

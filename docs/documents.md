@@ -10,8 +10,11 @@
 | `edit_xlsx` | Sets cells, adds and deletes rows, adds, renames and deletes sheets |
 | `edit_docx` | Replaces text, rewrites, inserts and deletes paragraphs, lists and tables, and changes rows of tables |
 | `edit_pptx` | Replaces text, items, notes, rows of tables and the numbers of charts, and adds, moves and deletes slides |
+| `read_xlsx` | Shows number formats, colors, widths, joined and hidden cells, filters, rules, comments and names |
+| `read_docx` | Shows styles, page sizes, headers, footers, comments and notes |
+| `read_pptx` | Shows layouts, and the place and size of everything on a slide |
 
-The model gets these tools together with the [skills](skills.md) `xlsx`, `docx` and `pptx` for new files, and `edit-xlsx`, `edit-docx` and `edit-pptx` for changes.
+The model gets these tools together with the [skills](skills.md) `xlsx`, `docx` and `pptx` for new files, and `edit-xlsx`, `edit-docx` and `edit-pptx` for changes. `read-xlsx`, `read-docx` and `read-pptx` are for a closer look at a file, also at one that the model has made.
 
 ## Changing a file
 
@@ -24,6 +27,14 @@ Attach a file, or take one that the model has made in the conversation, and say 
 - **Refused:** files with macros, a digital signature or a password, templates, and workbooks in the strict format. So are changes that would lose something, such as a new text for a paragraph with a picture, a link or a comment, deleted rows with comments, or new rows in a sheet with a pivot table or buttons.
 - **Not possible:** new pictures, other fonts, colors or page layouts, tracked changes, and charts in a sheet that is there. Text in headers, footers and notes only changes when a text is replaced everywhere.
 - The numbers of a chart on a slide are replaced together with its small workbook, so other things in that one are lost.
+
+- **For another month:** the timesheet for the next month, or a similar new version of a file, is a changed copy with a new name. Formats, widths and formulas stay, and the hours of the old month are emptied.
+
+## Number formats
+
+The model sees the formats of each sheet together with its text, such as `C2:C32 [hh]:mm`. Values that it writes get the format of their cell, row or column, so `8:30` in such a cell is a time with which formulas can calculate. New sheets have formats for times of a day and for durations, and can take over those of an attached file.
+
+Files that were attached with version 0.12.1 or older have a text without formats. Attach them again.
 
 ## Preview
 
@@ -89,6 +100,7 @@ There is no template for workbooks.
 |---|---|
 | Request | 30 MiB |
 | Reading or changing a file | 30 seconds, 700 MiB of memory, 300 MiB unpacked, 2 million characters |
+| Looking at a file | 40,000 characters at once |
 | Changes | 200 edits at once, in files up to 20 MB |
 | Workbook | 20 sheets, 50,000 cells |
 | Document | 1,000 blocks, 10,000 cells in tables |
@@ -98,7 +110,7 @@ Files are made and read one at a time. The largest take a few seconds.
 
 llama-chat calls the tool `read_attachment` when a user attaches a file. Models do not see it.
 
-The tools that change a file take it as `file`, with its `name` and the `content` in base64. Models do not see that either: they give the number of a file in the conversation, and llama-chat puts in the file. That needs the name `docs` for the server.
+The tools that change or show a file take it as `file`, with its `name` and the `content` in base64. Models do not see that either: they give the number of a file in the conversation, and llama-chat puts in the file. That needs the name `docs` for the server.
 
 Wrong input is refused before a file is made, with a list of what to correct, so the model can try again.
 

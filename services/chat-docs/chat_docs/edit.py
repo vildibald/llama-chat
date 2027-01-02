@@ -77,19 +77,24 @@ class Editor:
         return json.dumps({"edits": EXAMPLES[self.suffix]}, ensure_ascii=False)
 
     def schema(self) -> dict[str, Any]:
-        schema = self.model.model_json_schema()
-        without(schema, "discriminator")
-        file = {
-            "type": "object",
-            "required": ["name", "content"],
-            "properties": {
-                "name": {"type": "string"},
-                "content": {"type": "string", "description": "The file in base64"},
-            },
-        }
-        schema["properties"] = {"file": file} | schema["properties"]
-        schema["required"] = ["file", *schema["required"]]
-        return schema
+        return with_file(self.model)
+
+
+def with_file(model: type[BaseModel]) -> dict[str, Any]:
+    """The schema of a tool that takes a file."""
+    schema = model.model_json_schema()
+    without(schema, "discriminator")
+    file = {
+        "type": "object",
+        "required": ["name", "content"],
+        "properties": {
+            "name": {"type": "string"},
+            "content": {"type": "string", "description": "The file in base64"},
+        },
+    }
+    schema["properties"] = {"file": file} | schema["properties"]
+    schema["required"] = ["file", *schema.get("required", [])]
+    return schema
 
 
 KEEPS = " Everything else in it stays as it is, and the user gets a new file."
@@ -119,7 +124,7 @@ def run(editor: Editor, arguments: dict[str, Any]) -> File:
     name, content = the_file(arguments.pop("file", None))
     arguments = unpack(arguments)
     try:
-        editor.model.model_validate(arguments)
+        wanted = editor.model.model_validate(arguments)
     except ValidationError as error:
         raise Refused(
             f"{explain(error)}\nThe form of right arguments, besides file: {editor.example()}"
@@ -131,7 +136,8 @@ def run(editor: Editor, arguments: dict[str, Any]) -> File:
         raise Refused(f"No file was made, and no edit was done. {reason}") from None
     first, _, changed = out.partition(b"\n")
     stem = name.rsplit("/")[-1].rsplit("\\")[-1].rpartition(".")
-    name = f"{file_name(stem[0] or stem[2])}.{editor.suffix}"
+    stem = (wanted.new_name or "").strip().removesuffix(f".{editor.suffix}") or stem[0] or stem[2]
+    name = f"{file_name(stem)}.{editor.suffix}"
     lines = json.loads(first)
     if len(lines) > MAX_LINES:
         lines = [*lines[:MAX_LINES], f"and {len(lines) - MAX_LINES} more changes"]
