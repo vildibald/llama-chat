@@ -32,8 +32,11 @@ class LlamaChatConnect < Formula
 
   on_macos do
     depends_on arch: :arm64
-    url "https://github.com/vildibald/llama-chat/releases/download/v$version/llama-chat-connect-macos-arm64"
-    sha256 "$connect_mac"
+
+    on_arm do
+      url "https://github.com/vildibald/llama-chat/releases/download/v$version/llama-chat-connect-macos-arm64"
+      sha256 "$connect_mac"
+    end
   end
 
   on_linux do
