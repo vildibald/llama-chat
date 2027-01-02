@@ -1,6 +1,7 @@
 import { SvelteMap } from "svelte/reactivity";
 
 import * as api from "./api";
+import { showWindow } from "./desktop";
 import type { AnswerEvent, FileInfo, Summary } from "./events";
 import {
   addEvent,
@@ -498,6 +499,9 @@ export class Chat {
         // The answer may have been stopped in the meantime.
         void api.search(this.id, event.data).catch(() => undefined);
         continue;
+      }
+      if (event.name === "approval") {
+        void showWindow();
       }
       const last = this.entries.at(-1);
       if (last?.role === "assistant") {

@@ -21,6 +21,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use tokio::time::timeout;
 
 use self::{approvals::Waiting, connection::Connection};
 use crate::{
@@ -36,6 +37,7 @@ pub use approvals::Decision;
 
 /// How long a code for a new computer works.
 const CODE_MS: i64 = 10 * 60 * 1000;
+const GOODBYE: Duration = Duration::from_secs(2);
 
 type Body<T> = Result<Json<T>, JsonRejection>;
 
@@ -50,6 +52,7 @@ pub struct Computers {
 }
 
 /// A tool of a user, as it is at the moment.
+#[derive(Clone)]
 pub struct Offered {
     connection: Arc<Connection>,
     online: Online,
@@ -109,6 +112,12 @@ impl Computers {
         })
     }
 
+    /// The names of the servers of a user that control a desktop.
+    pub fn desktops(&self, user: i64) -> Vec<String> {
+        let desktops = self.of(user).into_iter().filter(|one| one.is_desktop());
+        desktops.map(|one| one.name.clone()).collect()
+    }
+
     fn disconnect(&self, computer: i64) {
         let connections = lock(&self.connections);
         for connection in connections.iter().filter(|one| one.computer == computer) {
@@ -120,7 +129,33 @@ impl Computers {
 impl Offered {
     /// What the user has to know to decide.
     pub fn shown(&self) -> Value {
-        json!({"computer": self.connection.computer_name, "tool": self.found.tool.title})
+        let mut shown =
+            json!({"computer": self.connection.computer_name, "tool": self.found.tool.title});
+        if self.is_desktop() {
+            shown["whole_answer"] = true.into();
+        }
+        shown
+    }
+
+    /// Whether it controls the desktop. Then, the user allows it for a whole answer, because nobody
+    /// wants to allow each click.
+    pub const fn is_desktop(&self) -> bool {
+        self.online.is_desktop
+    }
+
+    /// Whether it is the same tool of the same computer.
+    pub fn is_same(&self, other: &Self) -> bool {
+        self.connection.computer == other.connection.computer
+            && self.definition() == other.definition()
+    }
+
+    /// Tells a desktop that the answer which has used it is over.
+    pub async fn end_answer(&self) {
+        let ended = timeout(GOODBYE, self.online.end_answer()).await;
+        if !matches!(ended, Ok(Ok(()))) {
+            // It also ends when it hears nothing more.
+            tracing::debug!("{} did not hear the end", self.connection.name);
+        }
     }
 
     /// Of all that tells the user and the model what the tool does.

@@ -62,7 +62,7 @@ The answer is a stream of server-sent events, with JSON as data:
 | `text`, `reasoning` | `delta`: the next piece |
 | `question` | The first one, if new files came with the message. `files` has all of them as they are stored. Documents have `chars`, the length of their text |
 | `tool_call` | `id`, `name` and `arguments`, as the model wrote them. The tool runs now, or asks first |
-| `approval` | A tool on a [computer of the user](computers.md#what-a-tool-may-do) asks whether it may run. `id` is that of the question, `call` that of the call, and `computer` and `tool` are names for the user. The answer goes on after the decision |
+| `approval` | A tool on a [computer of the user](computers.md#what-a-tool-may-do) asks whether it may run. `id` is that of the question, `call` that of the call, and `computer` and `tool` are names for the user. With `"whole_answer": true`, `once` is for all calls of this tool in the answer. The answer goes on after the decision |
 | `search` | The page makes a [search](web.md#exa-in-the-browser) for the server: a POST of `body` as JSON to `url`. It sends the `status` and `text` of the answer to `/api/conversations/{id}/searches/{id of the event}`, with status 0 if there was none. Without that, the answer goes on after 20 seconds |
 | `approved` | The tool of `call` runs now |
 | `tool_result` | `id`, `output`, `is_error` and `files`, each with `id`, `name`, `mime` and `size`. `videos`, if there are any, has the ids of [videos](media.md#videos) that are being made, and `model` is the one that made them, for the [tools for images and videos](media.md) |
@@ -75,7 +75,7 @@ The answer is a stream of server-sent events, with JSON as data:
 | `model-busy` | All slots of llama-lb are in use |
 | `model-failed` | The model gave an error or broke off, for example because the conversation is too long for it |
 | `model-not-found` | llama-lb does not have the model, or the user may not use it |
-| `too-many-steps` | The model has called tools 20 times in a row without an answer |
+| `too-many-steps` | The model has called tools 20 times in a row without an answer, or 100 times for the [control of a computer](desktop.md#control-of-the-computer) |
 | `stopped` | The server is stopping |
 | `not-logged-in`, `not-found`, `unavailable` | As for other requests. `not-found`: the user has deleted the conversation |
 

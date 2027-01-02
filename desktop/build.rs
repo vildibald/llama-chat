@@ -14,6 +14,10 @@ fn main() {
         "login",
         "change_server",
         "close_window",
+        "set_control",
+        "show_window",
+        // Of the button on the screen.
+        "stop_control",
     ]);
     let attributes = tauri_build::Attributes::new().app_manifest(commands);
     tauri_build::try_build(attributes).expect("building the app");

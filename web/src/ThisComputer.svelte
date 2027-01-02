@@ -100,6 +100,15 @@
     });
   }
 
+  async function toggleControl(
+    box: HTMLInputElement,
+    enabled: boolean,
+  ): Promise<void> {
+    await run(() => desktop.setControl(enabled));
+    // The user can have said no to the app.
+    box.checked = local?.control?.enabled ?? false;
+  }
+
   async function remove(name: string): Promise<void> {
     removing = "";
     await run(() => desktop.removeServer(name));
@@ -127,6 +136,27 @@
       <button class="primary" disabled={busy} onclick={connect}>
         Connect this computer
       </button>
+    {/if}
+    {#if local.control}
+      {const { enabled, obstacle } = $derived(local.control)}
+      <label class="control">
+        <input
+          type="checkbox"
+          checked={enabled}
+          disabled={busy || (obstacle !== null && !enabled)}
+          aria-describedby="about-control"
+          onchange={(event) => toggleControl(event.currentTarget, !enabled)}
+        />
+        Let models use the screen, mouse and keyboard
+      </label>
+      <p class="help" id="about-control">
+        {#if obstacle !== null}
+          Not possible here: {obstacle}.
+        {:else}
+          You are asked in each answer. A golden border shows when a model is in
+          control, and this window is hidden until it has finished.
+        {/if}
+      </p>
     {/if}
     {#if local.servers.length > 0}
       <ul aria-label="MCP servers on this computer">
@@ -276,6 +306,15 @@
     cursor: pointer;
   }
 
+  .control {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 0.75rem;
+    cursor: pointer;
+  }
+
+  .control input,
   li input {
     flex: none;
     margin: 0;

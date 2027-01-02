@@ -32,6 +32,10 @@ const LONGEST_WAIT: Duration = Duration::from_millis(if cfg!(test) { 50 } else {
 pub const REFRESH: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 60_000 });
 /// The limit of `OpenAI`, which some engines have as well.
 const MAX_NAME: usize = 64;
+/// The experimental capability of a server that controls a desktop, and what it hears after an
+/// answer that has used it. The desktop app has both, see desktop/src/control.
+pub const DESKTOP: &str = "llama-chat/desktop";
+pub const ANSWER_ENDED: &str = "notifications/llama-chat/answer_ended";
 
 pub struct McpTools {
     /// By name.
@@ -50,14 +54,22 @@ struct Connection {
 
 type Called<'a> = Pin<Box<dyn Future<Output = Result<model::CallToolResult, Error>> + Send + 'a>>;
 
+type Told<'a> = Pin<Box<dyn Future<Output = Result<(), Error>> + Send + 'a>>;
+
 /// What is left of a [`Client`] when only calls matter.
 trait Caller: Send + Sync {
     fn call(&self, tool: String, arguments: Map<String, Value>) -> Called<'_>;
+
+    fn notify(&self, method: &'static str) -> Told<'_>;
 }
 
 impl Caller for Client {
     fn call(&self, tool: String, arguments: Map<String, Value>) -> Called<'_> {
         Box::pin(self.call(tool, arguments))
+    }
+
+    fn notify(&self, method: &'static str) -> Told<'_> {
+        Box::pin(self.notify(method))
     }
 }
 
@@ -65,6 +77,8 @@ impl Caller for Client {
 pub struct Online {
     client: Arc<dyn Caller>,
     pub tools: Vec<Found>,
+    /// It controls the desktop of a computer, so the model has to see its pictures.
+    pub is_desktop: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +94,7 @@ impl Online {
         Ok(Self {
             client: Arc::<Client>::clone(client),
             tools: named(server, client.tools().await?),
+            is_desktop: client.has_experimental(DESKTOP),
         })
     }
 
@@ -95,7 +110,12 @@ impl Online {
         doubt: &Notify,
     ) -> Output {
         let called = self.client.call(found.original.clone(), arguments).await;
-        read(&found.tool.name, called, doubt)
+        read(&found.tool.name, called, self.is_desktop, doubt)
+    }
+
+    /// Tells a server that controls a desktop that the model is done with it.
+    pub async fn end_answer(&self) -> Result<(), Error> {
+        self.client.notify(ANSWER_ENDED).await
     }
 }
 
@@ -241,9 +261,14 @@ impl Connection {
     }
 }
 
-fn read(tool: &str, called: Result<model::CallToolResult, Error>, doubt: &Notify) -> Output {
+fn read(
+    tool: &str,
+    called: Result<model::CallToolResult, Error>,
+    is_seen: bool,
+    doubt: &Notify,
+) -> Output {
     let error = match called {
-        Ok(result) => return output::read(result),
+        Ok(result) => return output::read(result, is_seen),
         Err(error) => error,
     };
     if let Some(reason) = error.refusal() {

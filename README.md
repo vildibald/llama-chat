@@ -8,7 +8,7 @@ A chat for self-hosted models behind [llama-lb](https://github.com/vildibald/lla
 - Makes, edits and shows images, and makes videos
 - Reads text, PDF and Office files, and makes and changes Excel, Word and PowerPoint files
 - Uses the tools of your MCP servers, and of [apps on your computer](docs/computers.md) such as Blender
-- Has a [desktop app](docs/desktop.md) for Linux, macOS and Windows
+- Has a [desktop app](docs/desktop.md) for Linux, macOS and Windows, in which models can also use your screen, mouse and keyboard
 - Login with Rauthy or with the password of llama-lb
 
 ## Install

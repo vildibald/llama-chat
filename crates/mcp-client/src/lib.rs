@@ -5,7 +5,10 @@ use std::{collections::HashMap, time::Duration};
 use http::{HeaderName, HeaderValue};
 use rmcp::{
     RoleClient, ServiceExt,
-    model::{CallToolRequestParams, CallToolResult, JsonObject, Tool},
+    model::{
+        CallToolRequestParams, CallToolResult, ClientNotification, CustomNotification, JsonObject,
+        Tool,
+    },
     service::{ClientInitializeError, RunningService, ServiceError},
     transport::{
         IntoTransport, StreamableHttpClientTransport,
@@ -131,6 +134,26 @@ impl Client {
     ) -> Result<CallToolResult, Error> {
         let params = CallToolRequestParams::new(tool.into()).with_arguments(arguments);
         self.limit(self.service.peer().call_tool(params)).await
+    }
+
+    /// Whether the server has an experimental capability.
+    #[must_use]
+    pub fn has_experimental(&self, name: &str) -> bool {
+        let info = self.service.peer().peer_info();
+        let experimental = info.and_then(|info| info.capabilities.experimental.clone());
+        experimental.is_some_and(|all| all.contains_key(name))
+    }
+
+    /// Sends a notification that is not a part of MCP. Only for servers that expect it.
+    ///
+    /// # Errors
+    ///
+    /// If the server is gone or takes too long.
+    pub async fn notify(&self, method: &str) -> Result<(), Error> {
+        let notification = CustomNotification::new(method, None);
+        let notification = ClientNotification::CustomNotification(notification);
+        self.limit(self.service.peer().send_notification(notification))
+            .await
     }
 
     async fn limit<T>(

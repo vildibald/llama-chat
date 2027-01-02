@@ -3,15 +3,20 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use mcp_client::model::{CallToolResult, ContentBlock, ResourceContents};
 
-use crate::tools::{File, Output};
+use crate::{
+    media,
+    tools::{File, Output},
+};
 
 /// More would leave no room for the conversation in most models.
 const MAX_CHARS: usize = 100_000;
 const MAX_NAME_CHARS: usize = 100;
 const UNKNOWN: &str = "application/octet-stream";
 
-pub fn read(result: CallToolResult) -> Output {
+/// With `is_seen`, the model gets to see the pictures.
+pub fn read(result: CallToolResult, is_seen: bool) -> Output {
     let mut reader = Reader {
+        is_seen,
         parts: Vec::new(),
         files: Vec::new(),
         left: MAX_CHARS,
@@ -24,7 +29,7 @@ pub fn read(result: CallToolResult) -> Output {
     if let Some(data) = result.structured_content.filter(|_| !has_content) {
         reader.text(&data.to_string());
     }
-    if reader.parts.is_empty() {
+    if reader.parts.is_empty() && reader.files.is_empty() {
         reader
             .parts
             .push("The tool has finished without a result.".to_owned());
@@ -33,11 +38,13 @@ pub fn read(result: CallToolResult) -> Output {
         text: reader.parts.join("\n"),
         files: reader.files,
         is_error: result.is_error == Some(true),
+        is_seen,
         ..Output::default()
     }
 }
 
 struct Reader {
+    is_seen: bool,
     parts: Vec<String>,
     files: Vec<File>,
     /// How many characters may follow.
@@ -107,10 +114,12 @@ impl Reader {
             )
         });
         // Otherwise, models describe what they have not seen.
-        self.parts.push(format!(
-            "[The user got the {kind} {name:?} ({mime}, {} bytes) with this result. You cannot see it.]",
-            content.len()
-        ));
+        if !(self.is_seen && media::is_picture(&mime)) {
+            self.parts.push(format!(
+                "[The user got the {kind} {name:?} ({mime}, {} bytes) with this result. You cannot see it.]",
+                content.len()
+            ));
+        }
         self.files.push(File {
             name,
             mime,
@@ -187,7 +196,7 @@ mod tests {
     use super::*;
 
     fn success(content: Vec<ContentBlock>) -> Output {
-        read(CallToolResult::success(content))
+        read(CallToolResult::success(content), false)
     }
 
     #[test]
@@ -231,13 +240,26 @@ mod tests {
     }
 
     #[test]
+    fn pictures_that_the_model_sees_need_no_note() {
+        let blocks = || {
+            vec![
+                ContentBlock::text("Done."),
+                ContentBlock::image("QUJD", "image/jpeg"),
+            ]
+        };
+        let output = read(CallToolResult::success(blocks()), true);
+        assert_eq!((output.text.as_str(), output.files.len()), ("Done.", 1));
+        assert!(output.is_seen && !success(blocks()).is_seen);
+    }
+
+    #[test]
     fn a_result_always_has_text() {
         let output = success(vec![]);
         assert_eq!(output.text, "The tool has finished without a result.");
         let mut result = CallToolResult::success(vec![]);
         result.structured_content = Some(json!({"sum": 3}));
-        assert_eq!(read(result).text, r#"{"sum":3}"#);
-        let output = read(CallToolResult::error(vec![ContentBlock::text("no")]));
+        assert_eq!(read(result, false).text, r#"{"sum":3}"#);
+        let output = read(CallToolResult::error(vec![ContentBlock::text("no")]), false);
         assert_eq!(output, Output::error("no"));
     }
 

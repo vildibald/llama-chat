@@ -10,25 +10,34 @@ use std::{
     },
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use llama_chat_connect::{
     files::{Files, How},
     pair::{self, NameTaken},
-    relay::{Relay, Status},
+    relay::{Relay, Source, Start, Status},
 };
 use serde::Serialize;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OnceCell};
 use url::Url;
 
-use crate::path;
+use crate::{
+    control::{self, Allowed},
+    path,
+};
 
 /// Of [`State`]. The server can be older or newer than the app.
 const VERSION: u32 = 1;
 /// How many other names a computer tries.
 const NAMES: u32 = 9;
+/// The server that controls the desktop.
+const CONTROL: &str = "desktop";
 
 pub struct Local {
-    files: Files,
+    files: Arc<Files>,
+    /// The server inside of the app, which controls the desktop.
+    control: Start,
+    /// Why it cannot run on this computer.
+    obstacle: OnceCell<Option<String>>,
     /// Held during changes, so that there is only one at a time.
     connected: Mutex<Option<Connected>>,
     /// The same, for a look without waiting.
@@ -52,6 +61,15 @@ pub struct State {
     computer: Option<String>,
     problem: Option<String>,
     servers: Vec<Server>,
+    control: Option<Desktop>,
+}
+
+/// Whether models can control this computer.
+#[derive(Serialize)]
+struct Desktop {
+    enabled: bool,
+    /// Why it is not possible.
+    obstacle: Option<String>,
 }
 
 impl State {
@@ -96,9 +114,11 @@ fn server(name: String, how: &How, disabled: bool, status: Option<&Status>) -> S
 }
 
 impl Local {
-    pub fn new(files: Files) -> Self {
+    pub fn new(files: Arc<Files>, control: Start) -> Self {
         Self {
             files,
+            control,
+            obstacle: OnceCell::new(),
             connected: Mutex::default(),
             relay: RwLock::default(),
             is_needed: AtomicBool::new(false),
@@ -147,7 +167,19 @@ impl Local {
         if !self.is_paired() {
             return Ok(());
         }
-        let servers = self.files.enabled()?;
+        let configured = self.files.enabled()?.into_iter();
+        let mut servers: BTreeMap<_, Source> =
+            configured.map(|(name, how)| (name, how.into())).collect();
+        if Allowed::load(&self.files).enabled {
+            let inside = Source::Inside(Start::clone(&self.control));
+            if servers.insert(CONTROL.to_owned(), inside).is_some() {
+                bail!(
+                    "The app needs the name {CONTROL:?} for the control of this computer. Give \
+                     your server another one in {}",
+                    self.files.servers_path().display()
+                );
+            }
+        }
         let is_needed = !servers.is_empty();
         if is_needed && connected.is_none() {
             let lock = self.files.lock()?;
@@ -235,7 +267,35 @@ impl Local {
         Ok(())
     }
 
+    /// Lets models control this computer, or not any more.
+    pub async fn set_control(&self, is_enabled: bool) -> Result<()> {
+        let change = self.connected.lock().await;
+        let mut allowed = Allowed::load(&self.files);
+        allowed.enabled = is_enabled;
+        allowed.save(&self.files)?;
+        drop(change);
+        self.start().await;
+        Ok(())
+    }
+
+    /// The system asks again which screen it is.
+    pub fn forget_screen(&self) -> Result<()> {
+        Allowed::forget_screen(&self.files)
+    }
+
+    /// Finds out whether this computer can be controlled.
+    pub async fn look(&self) {
+        let obstacle = self.obstacle.get_or_init(async || {
+            let checked = control::check().await;
+            checked.err().map(|error| format!("{error:#}"))
+        });
+        obstacle.await;
+    }
+
     pub fn has(&self, name: &str) -> Result<bool> {
+        if name == CONTROL {
+            return Ok(true);
+        }
         let entries = self.files.entries()?;
         Ok(entries.iter().any(|entry| entry.name == name))
     }
@@ -263,6 +323,10 @@ impl Local {
             computer: login.map(|login| login.name),
             problem,
             servers: servers.collect(),
+            control: self.obstacle.get().map(|obstacle| Desktop {
+                enabled: Allowed::load(&self.files).enabled,
+                obstacle: obstacle.clone(),
+            }),
         }
     }
 }
@@ -276,7 +340,10 @@ mod tests {
 
     fn local() -> (tempfile::TempDir, Local) {
         let dir = tempfile::tempdir().unwrap();
-        let local = Local::new(Files::new(dir.path().to_owned()));
+        let local = Local::new(
+            Arc::new(Files::new(dir.path().to_owned())),
+            Arc::new(|_| {}),
+        );
         (dir, local)
     }
 
@@ -331,6 +398,31 @@ mod tests {
 
         block_on(local.remove("one")).unwrap();
         assert!(!local.is_needed(), "only a disabled one is left");
+        block_on(local.stop());
+    }
+
+    #[test]
+    fn the_control_of_the_desktop_is_a_server_as_well() {
+        let (_dir, local) = local();
+        save_login(&local, "http://127.0.0.1:1/");
+        assert!(local.has("desktop").unwrap(), "the name is taken");
+        block_on(async {
+            local.start().await;
+            assert!(!local.is_needed(), "nobody has allowed it");
+            local.set_control(true).await.unwrap();
+        });
+        assert!(local.is_needed());
+        let state = serde_json::to_value(local.state()).unwrap();
+        assert_eq!(state["servers"], serde_json::json!([]));
+        let how = How::address("http://a/mcp".to_owned());
+        block_on(local.add("desktop", &how)).unwrap();
+        let problem = local.state().problem.unwrap();
+        assert!(problem.contains("another one"), "{problem}");
+        block_on(async {
+            local.remove("desktop").await.unwrap();
+            local.set_control(false).await.unwrap();
+        });
+        assert!(!local.is_needed() && !local.state().has_problem());
         block_on(local.stop());
     }
 

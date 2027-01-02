@@ -5,10 +5,11 @@
   "build": { "frontendDist": "ui" },
   "app": {
     "withGlobalTauri": true,
+    "macOSPrivateApi": true,
     "windows": [],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; object-src 'none'",
-      "capabilities": ["start"]
+      "capabilities": ["start", "stop"]
     }
   },
   "bundle": {
@@ -21,9 +22,10 @@
     "linux": {
       "deb": {
         "desktopTemplate": "llama-chat.desktop",
-        "recommends": ["gstreamer1.0-plugins-good", "gstreamer1.0-libav"]
+        "depends": ["libgstreamer1.0-0", "libgstreamer-plugins-base1.0-0"],
+        "recommends": ["gstreamer1.0-plugins-good", "gstreamer1.0-libav", "gstreamer1.0-pipewire"]
       },
-      "rpm": { "desktopTemplate": "llama-chat.desktop" }
+      "rpm": { "desktopTemplate": "llama-chat.desktop", "recommends": ["pipewire-gstreamer"] }
     },
     "macOS": { "signingIdentity": "-", "minimumSystemVersion": "12.0" }
   }

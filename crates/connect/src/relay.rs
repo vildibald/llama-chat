@@ -17,11 +17,12 @@ use rmcp::{
     RoleClient,
     model::ClientJsonRpcMessage,
     transport::{
-        StreamableHttpClientTransport, TokioChildProcess, Transport,
+        IntoTransport, StreamableHttpClientTransport, TokioChildProcess, Transport,
         streamable_http_client::StreamableHttpClientTransportConfig,
     },
 };
 use tokio::{
+    io::{DuplexStream, duplex},
     net::TcpStream,
     process::Command,
     signal,
@@ -41,6 +42,8 @@ type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// Of a message of a server. llama-chat takes a little more.
 const MAX_MESSAGE: usize = 16 << 20;
+/// Of the connection to a server inside of this program.
+const BUFFER: usize = 1 << 16;
 const CONNECT: Duration = Duration::from_secs(30);
 /// llama-chat sends something every 30 seconds.
 const SILENCE: Duration = Duration::from_secs(90);
@@ -81,6 +84,33 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Starts a server inside of this program, which gets one end of its connection. It has to end when
+/// the other one is gone.
+pub type Start = Arc<dyn Fn(DuplexStream) + Send + Sync>;
+
+/// Where a server comes from.
+#[derive(Clone)]
+pub enum Source {
+    Configured(How),
+    Inside(Start),
+}
+
+impl PartialEq for Source {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Configured(a), Self::Configured(b)) => a == b,
+            (Self::Inside(a), Self::Inside(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl From<How> for Source {
+    fn from(how: How) -> Self {
+        Self::Configured(how)
+    }
+}
+
 /// Says how a server is doing.
 #[derive(Clone)]
 struct Report {
@@ -97,7 +127,7 @@ impl Report {
 }
 
 struct Running {
-    how: How,
+    source: Source,
     stop: CancellationToken,
     status: Arc<Mutex<Status>>,
     task: JoinHandle<()>,
@@ -125,12 +155,12 @@ impl Relay {
     }
 
     /// Makes these the servers. Those that stay the same are not disturbed. Needs a runtime.
-    pub fn set(&self, mut wanted: BTreeMap<String, How>) {
+    pub fn set(&self, mut wanted: BTreeMap<String, Source>) {
         let mut servers = lock(&self.servers);
         let mut ending = BTreeMap::new();
         let old = std::mem::take(&mut *servers);
         for (name, running) in old {
-            if wanted.get(&name) == Some(&running.how) {
+            if wanted.get(&name) == Some(&running.source) {
                 wanted.remove(&name);
                 servers.insert(name, running);
             } else {
@@ -138,7 +168,7 @@ impl Relay {
                 ending.insert(name, running.task);
             }
         }
-        for (name, how) in wanted {
+        for (name, source) in wanted {
             let stop = CancellationToken::new();
             let status = Arc::new(Mutex::new(Status::Starting));
             let report = Report {
@@ -147,7 +177,7 @@ impl Relay {
                 path: self.path.clone(),
             };
             let before = ending.remove(&name);
-            let work = keep(self.login.clone(), report, how.clone(), stop.clone());
+            let work = keep(self.login.clone(), report, source.clone(), stop.clone());
             let task = self.tasks.spawn(async {
                 // Two of the same app can disturb each other.
                 if let Some(before) = before {
@@ -156,7 +186,7 @@ impl Relay {
                 work.await;
             });
             let running = Running {
-                how,
+                source,
                 stop,
                 status,
                 task,
@@ -193,7 +223,12 @@ impl Relay {
 pub async fn run(login: Login, servers: BTreeMap<String, How>) -> Result<()> {
     println!("Connecting {:?} to {}", login.name, login.url);
     let relay = Relay::new(login, env::var_os("PATH"));
-    relay.set(servers);
+    relay.set(
+        servers
+            .into_iter()
+            .map(|(name, how)| (name, how.into()))
+            .collect(),
+    );
     tokio::select! {
         () = relay.ended() => bail!("nothing is connected any more"),
         () = asked_to_stop() => {}
@@ -216,7 +251,7 @@ async fn asked_to_stop() {
 }
 
 /// Connects a server again and again.
-async fn keep(login: Login, report: Report, how: How, stop: CancellationToken) {
+async fn keep(login: Login, report: Report, source: Source, stop: CancellationToken) {
     let mut wait = FIRST_WAIT;
     while !stop.is_cancelled() {
         let begin = Instant::now();
@@ -225,7 +260,16 @@ async fn keep(login: Login, report: Report, how: How, stop: CancellationToken) {
             () = stop.cancelled() => return,
         };
         let error = match connected {
-            Ok(socket) => serve(&report, &how, socket, &stop).await,
+            Ok(socket) => match &source {
+                Source::Configured(how) => serve(&report, how, socket, &stop).await,
+                Source::Inside(start) => {
+                    let (here, there) = duplex(BUFFER);
+                    start(there);
+                    report.say(Status::Connected);
+                    let mut server = IntoTransport::<RoleClient, _, _>::into_transport(here);
+                    pass_on(&mut server, socket, &stop).await
+                }
+            },
             Err(Refused::ForGood(reason)) => {
                 report.say(Status::Refused(reason));
                 return;
@@ -401,9 +445,9 @@ mod tests {
         Relay::new(login, None)
     }
 
-    fn servers(all: &[(&str, &str)]) -> BTreeMap<String, How> {
+    fn servers(all: &[(&str, &str)]) -> BTreeMap<String, Source> {
         let all = all.iter();
-        all.map(|(name, url)| ((*name).to_owned(), How::address((*url).to_owned())))
+        all.map(|(name, url)| ((*name).to_owned(), How::address((*url).to_owned()).into()))
             .collect()
     }
 

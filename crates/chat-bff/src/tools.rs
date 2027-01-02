@@ -63,6 +63,8 @@ pub struct Output {
     pub model: Option<String>,
     /// For the user, and what makes the addresses in the text known.
     pub sources: Vec<Source>,
+    /// The model gets to see the pictures in the files, which are of its own actions.
+    pub is_seen: bool,
     pub is_error: bool,
 }
 

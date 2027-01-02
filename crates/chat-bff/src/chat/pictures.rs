@@ -12,12 +12,16 @@ use crate::{
     db::{Db, FileInfo},
     documents::{self, Texts},
     media,
+    tools::File,
 };
 
 /// Together they have to fit into a request to llama-lb, which has 32 MB by default. base64 makes
 /// them longer by a third.
 const MAX_SEEN: usize = 10;
 const MAX_BYTES: usize = 20 << 20;
+/// How many screenshots the model sees at least, if there are so many. At most, it is almost twice
+/// as many.
+const MIN_SCREENS: usize = 3;
 
 /// The pictures that the model can look at, by their id, as URLs with the content.
 pub type Seen = HashMap<String, String>;
@@ -80,15 +84,44 @@ pub async fn load(db: &Db, user: i64, items: &[Value]) -> Result<Seen> {
         }
         if let Some(file) = db.file(user, &info.id).await? {
             left -= info.size;
-            let url = format!(
-                "data:{};base64,{}",
-                file.mime,
-                STANDARD.encode(file.content)
-            );
-            seen.insert(info.id, url);
+            seen.insert(info.id, data_url(&file));
         }
     }
     Ok(seen)
+}
+
+/// Loads the newest pictures of the desktops that the model controls, and forgets the others.
+pub async fn update_screens(db: &Db, user: i64, items: &[Value], seen: &mut Seen) -> Result<()> {
+    let screens = items.iter().filter(|item| is_screen(item));
+    let screens: Vec<_> = screens
+        .flat_map(files_of)
+        .filter(|file| media::is_picture(&file.mime))
+        .collect();
+    // Some at a time, because the engine reads everything after the first change again.
+    let old = screens.len().saturating_sub(MIN_SCREENS) / MIN_SCREENS * MIN_SCREENS;
+    for (at, info) in screens.iter().enumerate() {
+        if at < old {
+            seen.remove(&info.id);
+        } else if !seen.contains_key(&info.id)
+            && let Some(file) = db.file(user, &info.id).await?
+        {
+            seen.insert(info.id.clone(), data_url(&file));
+        }
+    }
+    Ok(())
+}
+
+/// Whether it is the result of a tool that controls a desktop.
+fn is_screen(item: &Value) -> bool {
+    item["type"] == "function_call_output" && item[EXTRA]["seen"] == true
+}
+
+fn data_url(file: &File) -> String {
+    format!(
+        "data:{};base64,{}",
+        file.mime,
+        STANDARD.encode(&file.content)
+    )
 }
 
 /// Replaces what only the web page understands with notes, pictures and the texts of documents.
@@ -99,6 +132,7 @@ pub fn explain(
     documents: &[FileInfo],
     texts: &Texts,
 ) {
+    let is_screen = is_screen(item);
     let Some(extra) = item.as_object_mut().and_then(|item| item.remove(EXTRA)) else {
         return;
     };
@@ -107,7 +141,16 @@ pub fn explain(
     let numbered = files
         .iter()
         .filter_map(|file| Some((number(file)? + 1, file)));
-    if item["type"] == "function_call_output" {
+    if is_screen {
+        let text = item["output"].as_str().unwrap_or_default();
+        let shown: Vec<_> = files.iter().filter_map(|file| seen.get(&file.id)).collect();
+        if files.len() > shown.len() {
+            let note = "[You cannot see the screenshot of this step any more.]";
+            item["output"] = format!("{text}\n{note}").trim_start().into();
+        } else if !shown.is_empty() {
+            item["output"] = with_pictures(text, shown);
+        }
+    } else if item["type"] == "function_call_output" {
         let mut output = item["output"].as_str().unwrap_or_default().to_owned();
         for (number, file) in numbered {
             let _ = write!(output, "\n[{:?} is picture {number}.]", file.name);
@@ -140,11 +183,7 @@ pub fn explain(
             }
             text.push_str(&document);
         }
-        let pictures = pictures.into_iter().flatten();
-        let pictures =
-            pictures.map(|url| json!({"type": "input_image", "image_url": url, "detail": "auto"}));
-        let text = json!({"type": "input_text", "text": text});
-        item["content"] = std::iter::once(text).chain(pictures).collect();
+        item["content"] = with_pictures(&text, pictures.into_iter().flatten());
     } else {
         let model = extra["model"].as_str().unwrap_or_default();
         let made: Vec<_> = numbered
@@ -158,4 +197,12 @@ pub fn explain(
         let note = format!("[The model {model} made {made} for this message.]");
         item["content"][0]["text"] = note.into();
     }
+}
+
+fn with_pictures<'a>(text: &str, urls: impl IntoIterator<Item = &'a String>) -> Value {
+    let text = json!({"type": "input_text", "text": text});
+    let pictures = urls.into_iter();
+    let pictures =
+        pictures.map(|url| json!({"type": "input_image", "image_url": url, "detail": "auto"}));
+    std::iter::once(text).chain(pictures).collect()
 }

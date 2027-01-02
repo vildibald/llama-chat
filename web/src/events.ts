@@ -20,6 +20,8 @@ export interface Question {
   computer: string;
   /** Its name there. */
   tool: string;
+  /** Whether "once" is for all its calls in this answer. */
+  whole_answer?: boolean;
 }
 
 /** What the page asks a search service for the server. */

@@ -9,6 +9,8 @@
 #[path = "../examples/test_server.rs"]
 mod test_server;
 
+use test_server::TestServer;
+
 use std::{
     path::PathBuf,
     process::{Output, Stdio},
@@ -27,7 +29,12 @@ use axum::{
     routing::{get, post},
 };
 use futures_util::{SinkExt, StreamExt};
+use llama_chat_connect::{
+    files::Login,
+    relay::{Relay, Source, Start},
+};
 use mcp_client::{Client, model::JsonObject};
+use rmcp::ServiceExt as _;
 use rmcp::transport::streamable_http_server::{
     StreamableHttpService, session::local::LocalSessionManager,
 };
@@ -290,4 +297,33 @@ async fn says_why_it_cannot_pair_or_run() {
         let said = String::from_utf8(output.stderr).unwrap();
         assert!(said.contains(expected), "{arguments:?}: {said}");
     }
+}
+
+#[tokio::test]
+async fn a_server_can_be_a_part_of_the_program() {
+    let setup = Setup::new().await;
+    let login = Login {
+        url: setup.url.clone(),
+        token: "secret".to_owned(),
+        name: "my-pc".to_owned(),
+    };
+    let relay = Relay::new(login, None);
+    let (ended, mut end) = mpsc::channel(1);
+    let start: Start = Arc::new(move |connection| {
+        let ended = ended.clone();
+        tokio::spawn(async move {
+            let server = TestServer.serve(connection).await.unwrap();
+            let _ = server.waiting().await;
+            let _ = ended.send(()).await;
+        });
+    });
+    let servers = [("inside".to_owned(), Source::Inside(start))];
+    relay.set(servers.into());
+    let connected = async { setup.connections.lock().await.recv().await };
+    let (name, client) = timeout(PATIENCE, connected).await.unwrap().unwrap();
+    assert_eq!(name, "inside");
+    let result = client.call("echo", JsonObject::new()).await.unwrap();
+    assert_eq!(result.is_error, Some(false));
+    timeout(PATIENCE, relay.stop()).await.unwrap();
+    timeout(PATIENCE, end.recv()).await.unwrap().unwrap();
 }

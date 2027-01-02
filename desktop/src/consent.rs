@@ -8,6 +8,12 @@ use llama_chat_connect::files::How;
 /// What does not fit into a window is not shown to the end, so it is refused.
 const MAX: usize = 1500;
 
+pub const CONTROL: &str = "Models in llama-chat can then see your screen and use your mouse and \
+    keyboard, with everything that you are logged in to. A text on the screen can mislead them.\n\n\
+    The chat asks you for each answer, except for what you always allow there. A golden border shows \
+    when a model is in control, with a button that stops it.\n\nYour system can ask you as well. \
+    There, choose the screen, and switch on that models may interact with it.";
+
 /// None if nobody could read all of it.
 pub fn question(name: &str, how: &How) -> Option<String> {
     let text = match how {

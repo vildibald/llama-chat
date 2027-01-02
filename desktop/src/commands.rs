@@ -1,6 +1,6 @@
 //! What pages can ask for. Each command has to be granted to a page, see `window.rs`.
 
-use std::{collections::BTreeMap, time::Duration};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use llama_chat_connect::{
     files::{How, plain_name},
@@ -14,6 +14,7 @@ use url::Url;
 
 use crate::{
     consent,
+    control::{self, Control},
     local::{Local, State},
     login::{Login, Logins, Made},
     window,
@@ -85,6 +86,7 @@ pub async fn choose_server(app: AppHandle, address: String) -> Result<String, Pr
 /// Forgets the server. The app starts again, because what the old one may do cannot be taken back.
 #[tauri::command]
 pub async fn change_server(app: AppHandle) -> Result<(), String> {
+    only_the_user(&app)?;
     let local = app.state::<Local>();
     local.set_address(None).map_err(|error| say(&error))?;
     local.stop().await;
@@ -93,6 +95,7 @@ pub async fn change_server(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn state(local: Managed<'_, Local>) -> Result<State, String> {
+    local.look().await;
     let state = local.state();
     if state.has_problem() {
         // It can be over, such as another program that has ended.
@@ -103,8 +106,67 @@ pub async fn state(local: Managed<'_, Local>) -> Result<State, String> {
 }
 
 #[tauri::command]
-pub async fn pair(local: Managed<'_, Local>, code: String) -> Result<(), String> {
+pub async fn pair(app: AppHandle, local: Managed<'_, Local>, code: String) -> Result<(), String> {
+    only_the_user(&app)?;
     local.pair(&code).await.map_err(|error| say(&error))
+}
+
+/// A model could press the buttons itself as long as it controls the computer.
+fn only_the_user(app: &AppHandle) -> Result<(), String> {
+    if app.state::<Arc<Control>>().is_active() {
+        return Err("This is not possible while a model controls this computer.".to_owned());
+    }
+    Ok(())
+}
+
+/// Lets models control this computer, or not any more. Returns whether the user wants it so, in a
+/// window that no page can reach.
+#[tauri::command]
+pub async fn set_control(
+    app: AppHandle,
+    window: WebviewWindow,
+    enabled: bool,
+) -> Result<bool, String> {
+    only_the_user(&app)?;
+    let local = app.state::<Local>();
+    if enabled {
+        control::check().await.map_err(|error| say(&error))?;
+        let question = app
+            .dialog()
+            .message(consent::CONTROL)
+            .title("Let models use this computer?")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Allow".to_owned(),
+                "Cancel".to_owned(),
+            ))
+            .parent(&window);
+        let is_allowed = tauri::async_runtime::spawn_blocking(move || question.blocking_show());
+        if !is_allowed.await.unwrap_or(false) {
+            return Ok(false);
+        }
+        local.forget_screen().map_err(|error| say(&error))?;
+        let control = Arc::clone(&app.state::<Arc<Control>>());
+        control.prepare().await.map_err(|error| say(&error))?;
+    }
+    let set = local.set_control(enabled).await;
+    set.map_err(|error| say(&error))?;
+    Ok(true)
+}
+
+/// Brings the window back when a model controls the computer, and the user has to allow another tool.
+#[tauri::command]
+#[allow(clippy::needless_pass_by_value, reason = "commands get it like this")]
+pub fn show_window(app: AppHandle) {
+    if app.state::<Arc<Control>>().is_active() {
+        window::show(&app);
+    }
+}
+
+#[tauri::command]
+pub async fn stop_control(control: Managed<'_, Arc<Control>>) -> Result<(), String> {
+    control.stop().await;
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -145,6 +207,7 @@ pub async fn add_server(
     local: Managed<'_, Local>,
     server: New,
 ) -> Result<bool, String> {
+    only_the_user(&app)?;
     let name = plain_name(&server.name);
     if name.is_empty() {
         return Err("A name needs letters or digits.".to_owned());
@@ -181,10 +244,12 @@ pub async fn remove_server(local: Managed<'_, Local>, name: String) -> Result<()
 
 #[tauri::command]
 pub async fn set_disabled(
+    app: AppHandle,
     local: Managed<'_, Local>,
     name: String,
     disabled: bool,
 ) -> Result<(), String> {
+    only_the_user(&app)?;
     let set = local.set_disabled(&name, disabled).await;
     set.map_err(|error| say(&error))
 }

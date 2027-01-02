@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use super::{End, Piece, Reader, call_item, reasoning_item, text_item, text_of};
+use super::{End, Piece, Reader, call_item, reasoning_item, text_in, text_item};
 use crate::{db::random_id, tools::Tool};
 
 pub const PATH: &str = "/v1/chat/completions";
@@ -30,7 +30,7 @@ fn messages(history: &[Value]) -> Vec<Value> {
     for item in history {
         match item["type"].as_str().unwrap_or_default() {
             "message" => {
-                messages.push(json!({"role": item["role"], "content": content(item)}));
+                messages.push(json!({"role": item["role"], "content": content(&item["content"])}));
             }
             "function_call" => {
                 // All calls of one answer belong into one message, together with its text.
@@ -55,7 +55,7 @@ fn messages(history: &[Value]) -> Vec<Value> {
                 }
             }
             "function_call_output" => messages.push(json!({
-                "role": "tool", "tool_call_id": item["call_id"], "content": item["output"],
+                "role": "tool", "tool_call_id": item["call_id"], "content": content(&item["output"]),
             })),
             // There is no common field for reasoning.
             _ => {}
@@ -65,9 +65,12 @@ fn messages(history: &[Value]) -> Vec<Value> {
 }
 
 /// Only text, unless there are pictures: some engines know nothing else.
-fn content(item: &Value) -> Value {
-    let text = text_of(item);
-    let parts = item["content"].as_array().into_iter().flatten();
+fn content(content: &Value) -> Value {
+    let Some(parts) = content.as_array() else {
+        return content.clone();
+    };
+    let text = text_in(content);
+    let parts = parts.iter();
     let pictures = parts.filter(|part| part["type"] == "input_image");
     let pictures: Vec<_> = pictures
         .map(|part| json!({"type": "image_url", "image_url": {"url": part["image_url"]}}))
