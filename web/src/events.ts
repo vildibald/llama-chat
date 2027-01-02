@@ -67,6 +67,8 @@ export interface Summary {
   /** Empty before the first message. */
   title: string;
   model: string;
+  /** How much it should think. Empty: the default of the model. */
+  effort: string;
   /** The one for the tools for pictures. Empty: the chat model chooses. */
   image_model: string;
   /** The same for videos. */

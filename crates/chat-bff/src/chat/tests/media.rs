@@ -796,6 +796,7 @@ fn a_choice_counts_only_for_its_kind() {
     let offered = |image, video| {
         let chosen = Models {
             chat: "m",
+            effort: "",
             image,
             video,
         };

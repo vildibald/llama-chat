@@ -9,8 +9,11 @@ use crate::tools::Tool;
 
 pub const PATH: &str = "/v1/responses";
 
-pub fn body(model: &str, history: &[Value], tools: &[Tool]) -> Value {
+pub fn body(model: &str, effort: Option<&str>, history: &[Value], tools: &[Tool]) -> Value {
     let mut body = json!({"model": model, "input": history, "stream": true, "store": false});
+    if let Some(effort) = effort {
+        body["reasoning"] = json!({"effort": effort});
+    }
     if !tools.is_empty() {
         let tools = tools.iter().map(|tool| {
             json!({

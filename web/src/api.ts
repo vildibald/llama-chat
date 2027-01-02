@@ -506,7 +506,7 @@ export async function getConversations(after?: string): Promise<Page> {
 export async function createConversation(
   body: Pick<
     Summary,
-    "model" | "image_model" | "video_model" | "tools_off" | "skills"
+    "model" | "effort" | "image_model" | "video_model" | "tools_off" | "skills"
   >,
 ): Promise<Summary> {
   const sent: Sent = { method: "POST", body };
@@ -527,6 +527,7 @@ export async function changeConversation(
   body: {
     title?: string;
     model?: string;
+    effort?: string;
     image_model?: string;
     video_model?: string;
     tools_off?: string[];

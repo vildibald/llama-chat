@@ -14,6 +14,8 @@ pub struct Conversation {
     /// Empty until the user or the first message sets one.
     pub title: String,
     pub model: String,
+    /// How much it should think. Empty: the default of the model.
+    pub effort: String,
     /// The one that the tools for pictures should use. Empty: the chat model chooses.
     pub image_model: String,
     /// The same for videos.
@@ -29,10 +31,11 @@ pub struct Conversation {
     pub updated_at: i64,
 }
 
-/// Those of a conversation, by what they are for.
+/// Those of a conversation, by what they are for, and the effort of the one for the chat.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Models<'a> {
     pub chat: &'a str,
+    pub effort: &'a str,
     pub image: &'a str,
     pub video: &'a str,
 }
@@ -51,6 +54,7 @@ impl Conversation {
     pub(crate) fn models(&self) -> Models<'_> {
         Models {
             chat: &self.model,
+            effort: &self.effort,
             image: &self.image_model,
             video: &self.video_model,
         }
@@ -62,6 +66,7 @@ impl Conversation {
 pub struct Change<'a> {
     pub title: Option<&'a str>,
     pub model: Option<&'a str>,
+    pub effort: Option<&'a str>,
     pub image_model: Option<&'a str>,
     pub video_model: Option<&'a str>,
     pub tools_off: Option<&'a [String]>,
@@ -85,16 +90,17 @@ impl Db {
         skills: &[String],
     ) -> Result<Conversation> {
         sqlx::query_as(
-            "INSERT INTO conversations (id, user_id, title, model, image_model, video_model, tools_off, skills,
+            "INSERT INTO conversations (id, user_id, title, model, effort, image_model, video_model, tools_off, skills,
              created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)
-             RETURNING id, title, model, image_model, video_model, tools_off, skills, created_at,
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10)
+             RETURNING id, title, model, effort, image_model, video_model, tools_off, skills, created_at,
                  updated_at",
         )
         .bind(random_id())
         .bind(user)
         .bind(title)
         .bind(models.chat)
+        .bind(models.effort)
         .bind(models.image)
         .bind(models.video)
         .bind(Json(tools_off))
@@ -118,7 +124,7 @@ impl Db {
         };
         let after = after.unwrap_or(&first);
         sqlx::query_as(
-            "SELECT id, title, model, image_model, video_model, tools_off, skills, created_at, updated_at
+            "SELECT id, title, model, effort, image_model, video_model, tools_off, skills, created_at, updated_at
              FROM conversations
              WHERE user_id = ? AND (updated_at, id) < (?, ?)
              ORDER BY updated_at DESC, id DESC LIMIT ?",
@@ -134,7 +140,7 @@ impl Db {
 
     pub(crate) async fn conversation(&self, user: i64, id: &str) -> Result<Option<Conversation>> {
         sqlx::query_as(
-            "SELECT id, title, model, image_model, video_model, tools_off, skills, created_at, updated_at
+            "SELECT id, title, model, effort, image_model, video_model, tools_off, skills, created_at, updated_at
              FROM conversations
              WHERE user_id = ? AND id = ?",
         )
@@ -171,14 +177,16 @@ impl Db {
     ) -> Result<Option<Conversation>> {
         sqlx::query_as(
             "UPDATE conversations SET title = coalesce(?, title), model = coalesce(?, model),
+             effort = coalesce(?, effort),
              image_model = coalesce(?, image_model), video_model = coalesce(?, video_model),
              tools_off = coalesce(?, tools_off), skills = coalesce(?, skills)
              WHERE user_id = ? AND id = ?
-             RETURNING id, title, model, image_model, video_model, tools_off, skills, created_at,
+             RETURNING id, title, model, effort, image_model, video_model, tools_off, skills, created_at,
                  updated_at",
         )
         .bind(change.title)
         .bind(change.model)
+        .bind(change.effort)
         .bind(change.image_model)
         .bind(change.video_model)
         .bind(change.tools_off.map(Json))

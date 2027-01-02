@@ -15,6 +15,7 @@ interface Part {
 
 interface Question {
   model: string;
+  reasoning_effort?: string;
   messages: { role: string; content: string | Part[] }[];
   tools?: { function: { name: string } }[];
 }
@@ -166,6 +167,8 @@ async function answer(
     const guide =
       first?.role === "system" ? ` Told: ${JSON.stringify(first.content)}` : "";
     words = [`has ${names?.join(" ") ?? "nothing"}.${guide}`];
+  } else if (text === "effort") {
+    words = [`effort ${question.reasoning_effort ?? "unset"}`];
   } else if (text.startsWith("look")) {
     const seen = parts.filter((part) => part.type === "image_url").length;
     words = [`sees ${seen}: ${text}`];
@@ -218,6 +221,10 @@ createServer((request, response) => {
         input_modalities: id === "beta" ? ["text"] : ["text", "image"],
         output_modalities: [output],
         api: ["openai"],
+        ...(id === "beta" && {
+          reasoning_efforts: ["none", "low", "high"],
+          default_reasoning_effort: "high",
+        }),
         ...(can && {
           capabilities: Object.fromEntries(can.map((name) => [name, true])),
         }),

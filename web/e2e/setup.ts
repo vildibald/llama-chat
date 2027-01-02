@@ -42,6 +42,7 @@ export async function openModels(page: Page) {
   const kind = (name: string) => page.getByRole("group", { name });
   return {
     chat: kind("Chat model"),
+    effort: kind("Effort"),
     image: kind("Image model"),
     video: kind("Video model"),
   };

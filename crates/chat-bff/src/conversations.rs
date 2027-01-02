@@ -22,7 +22,7 @@ const PAGE: u32 = 50;
 const MAX_TITLE_CHARS: usize = 200;
 const MAX_TOOLS_OFF: usize = 1000;
 const MAX_SKILLS: usize = 20;
-/// Of the name of a tool or a skill.
+/// Of the name of a tool, a skill or an effort.
 const MAX_NAME_BYTES: usize = 64;
 
 type Body<T> = Result<Json<T>, JsonRejection>;
@@ -36,6 +36,8 @@ struct ListQuery {
 #[serde(deny_unknown_fields)]
 struct New {
     model: String,
+    #[serde(default)]
+    effort: String,
     #[serde(default)]
     image_model: String,
     #[serde(default)]
@@ -51,6 +53,8 @@ struct New {
 #[serde(deny_unknown_fields)]
 struct Change {
     model: Option<String>,
+    /// Empty: the default of the model.
+    effort: Option<String>,
     /// Empty: the chat model chooses.
     image_model: Option<String>,
     video_model: Option<String>,
@@ -114,6 +118,7 @@ async fn create(
     let title = new.title.as_deref().map(check_title).transpose()?;
     let models = Models {
         chat: check_model(&new.model)?,
+        effort: check_effort(&new.effort)?,
         image: &new.image_model,
         video: &new.video_model,
     };
@@ -150,6 +155,7 @@ async fn change(
     let Json(change) = body.map_err(|_| Failure::BadRequest)?;
     let title = change.title.as_deref().map(check_title).transpose()?;
     let model = change.model.as_deref().map(check_model).transpose()?;
+    let effort = change.effort.as_deref().map(check_effort).transpose()?;
     let off = change
         .tools_off
         .map(|names| check_names(names, MAX_TOOLS_OFF));
@@ -159,6 +165,7 @@ async fn change(
     let change = db::Change {
         title,
         model,
+        effort,
         image_model: change.image_model.as_deref(),
         video_model: change.video_model.as_deref(),
         tools_off: off.as_deref(),
@@ -190,6 +197,13 @@ pub fn check_title(title: &str) -> Result<&str, Failure> {
 fn check_model(model: &str) -> Result<&str, Failure> {
     (!model.is_empty())
         .then_some(model)
+        .ok_or(Failure::BadRequest)
+}
+
+/// Which ones the model has can change, so that is looked up when a message is sent.
+fn check_effort(effort: &str) -> Result<&str, Failure> {
+    (effort.len() <= MAX_NAME_BYTES)
+        .then_some(effort)
         .ok_or(Failure::BadRequest)
 }
 
@@ -304,6 +318,16 @@ mod tests {
             assert_eq!(status, 400);
         }
 
+        assert_eq!(chat["effort"], "");
+        for effort in ["high", ""] {
+            let body = json!({"effort": effort});
+            let (_, changed) = setup.ask("ana", Method::PATCH, &path, body).await;
+            assert_eq!(changed["effort"], effort);
+        }
+        let body = json!({"effort": "x".repeat(65)});
+        let (status, _) = setup.ask("ana", Method::PATCH, &path, body).await;
+        assert_eq!(status, 400);
+
         assert_eq!(chat["skills"], json!([]));
         let body = json!({"skills": ["xlsx", "gone", "xlsx"]});
         let (_, changed) = setup.ask("ana", Method::PATCH, &path, body).await;
@@ -321,11 +345,12 @@ mod tests {
         let new = setup
             .create(
                 "ana",
-                json!({"model": "m1", "image_model": "painter", "video_model": "filmer",
+                json!({"model": "m1", "effort": "low", "image_model": "painter", "video_model": "filmer",
                     "skills": ["docx"]}),
             )
             .await;
         assert_eq!(new["skills"], json!(["docx"]));
+        assert_eq!(new["effort"], "low");
         assert_eq!(new["image_model"], "painter");
         assert_eq!(new["video_model"], "filmer");
         let new = format!("/{}", new["id"].as_str().unwrap());
