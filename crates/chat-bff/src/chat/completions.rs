@@ -9,8 +9,11 @@ use crate::{db::random_id, tools::Tool};
 
 pub const PATH: &str = "/v1/chat/completions";
 
-pub fn body(model: &str, history: &[Value], tools: &[Tool]) -> Value {
+pub fn body(model: &str, effort: Option<&str>, history: &[Value], tools: &[Tool]) -> Value {
     let mut body = json!({"model": model, "messages": messages(history), "stream": true});
+    if let Some(effort) = effort {
+        body["reasoning_effort"] = effort.into();
+    }
     if !tools.is_empty() {
         let tools = tools.iter().map(|tool| {
             json!({"type": "function", "function": {

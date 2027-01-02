@@ -819,6 +819,46 @@ fn chooses_the_format() {
     }
 }
 
+#[tokio::test]
+async fn the_model_thinks_as_much_as_chosen() {
+    let all = json!(["none", "low", "high"]);
+    for format in [Format::Responses, Format::Completions] {
+        let setup = Setup::new(format).await;
+        for (chosen, efforts, default, expected) in [
+            ("low", &all, json!("high"), json!("low")),
+            // The conversation had another model before.
+            ("max", &all, json!("high"), json!("high")),
+            ("", &all, json!("high"), json!("high")),
+            ("", &all, Value::Null, Value::Null),
+            ("low", &Value::Null, Value::Null, Value::Null),
+        ] {
+            {
+                let mut inner = setup.llama_lb.lock();
+                let model = &mut inner.models.as_mut().unwrap()["data"][1];
+                model["reasoning_efforts"] = efforts.clone();
+                model["default_reasoning_effort"] = default;
+                inner.asked.clear();
+            }
+            let change = Change {
+                effort: Some(chosen),
+                ..Change::default()
+            };
+            setup.change(change).await;
+            setup.reply(said(format, "Good"));
+            setup.say("Hi").await;
+            let body = setup.llama_lb.lock().asked[0].body.clone();
+            let sent = match format {
+                Format::Responses => &body["reasoning"]["effort"],
+                Format::Completions => &body["reasoning_effort"],
+            };
+            assert_eq!(*sent, expected, "{chosen} {efforts}");
+            let fields = ["reasoning", "reasoning_effort"];
+            let count = fields.iter().filter(|name| body.get(**name).is_some());
+            assert_eq!(count.count(), usize::from(!expected.is_null()));
+        }
+    }
+}
+
 #[test]
 fn reads_the_differences_between_engines() {
     // No id, no position, and reasoning under another name together with text.

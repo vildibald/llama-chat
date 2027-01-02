@@ -28,6 +28,7 @@ import { prepare, release, type Attachment } from "./pictures";
 import { route } from "./route.svelte";
 
 const LAST_MODEL = "llama-chat-model";
+const LAST_EFFORT = "llama-chat-effort";
 const LAST_TOOL_MODEL: Record<Makes, string> = {
   image: "llama-chat-image-model",
   video: "llama-chat-video-model",
@@ -50,6 +51,8 @@ export class Chat {
   id = $state<string | null>(null);
   title = $state("");
   model = $state("");
+  /** How much it should think. Empty, or unknown to the model: its default. */
+  effort = $state("");
   /** Those for the tools for pictures and videos. Empty: the chat model chooses. */
   toolModels = $state<Record<Makes, string>>({ image: "", video: "" });
   /** The names of the servers and tools that are switched off. */
@@ -86,10 +89,11 @@ export class Chat {
     this.id = id;
     this.loading = true;
     try {
-      const { title, model, tools_off, skills, items, ...models } =
+      const { title, model, effort, tools_off, skills, items, ...models } =
         await api.getConversation(id);
       this.title = title;
       this.model = model;
+      this.effort = effort;
       this.toolModels = {
         image: models.image_model,
         video: models.video_model,
@@ -295,6 +299,22 @@ export class Chat {
     }
   }
 
+  /** Chooses how much the model thinks, from the next message on. */
+  async setEffort(effort: string): Promise<void> {
+    const before = this.effort;
+    this.effort = effort;
+    localStorage.setItem(LAST_EFFORT, effort);
+    if (this.id === null) {
+      return;
+    }
+    try {
+      await api.changeConversation(this.id, { effort });
+    } catch (error) {
+      this.effort = before;
+      this.fail(error);
+    }
+  }
+
   /** Chooses the model for the tools for pictures or videos, from the next message on. */
   async setToolModel(kind: Makes, name: string): Promise<void> {
     const before = this.toolModels[kind];
@@ -430,6 +450,7 @@ export class Chat {
   async #create(): Promise<string> {
     const created = await api.createConversation({
       model: this.model,
+      effort: this.effort,
       image_model: this.toolModels.image,
       video_model: this.toolModels.video,
       tools_off: this.toolsOff,
@@ -565,6 +586,7 @@ export class Chats {
       this.next = page.next;
       if (!this.open.model && this.open.id === null) {
         this.open.model = this.#usualModel();
+        this.open.effort = localStorage.getItem(LAST_EFFORT) ?? "";
         this.open.toolModels = this.#usualToolModels();
       }
     } catch (error) {
@@ -647,6 +669,7 @@ export class Chats {
     this.open = running ?? new Chat(this);
     if (id === null) {
       this.open.model = this.#usualModel();
+      this.open.effort = localStorage.getItem(LAST_EFFORT) ?? "";
       this.open.toolModels = this.#usualToolModels();
     } else if (!running) {
       void this.open.load(id);

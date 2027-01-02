@@ -7,6 +7,9 @@ export interface Model {
   can: Ability[];
   /** For which of that an admin prefers it. */
   preferred: Ability[];
+  /** How much it can think, if an admin of llama-lb has set that. */
+  reasoning_efforts?: string[];
+  default_reasoning_effort?: string;
 }
 
 /** The model for each work that an admin prefers. Empty: none. */
@@ -23,6 +26,18 @@ export interface Choice {
   id: string;
   /** What it cannot do, if others can do more, and whether an admin prefers it. */
   note: string;
+}
+
+/** How much a model can think. Empty if there is nothing to choose. */
+export function efforts(models: Model[], model: string): Choice[] {
+  const found = models.find(({ id }) => id === model);
+  const levels = found?.reasoning_efforts ?? [];
+  return levels.length === 0
+    ? []
+    : [
+        { id: "", note: found?.default_reasoning_effort ?? "" },
+        ...levels.map((id) => ({ id, note: "" })),
+      ];
 }
 
 /** Those for the tools for pictures. */

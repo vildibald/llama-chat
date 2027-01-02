@@ -46,6 +46,54 @@ test("a conversation from login to logout", async ({ page, user }) => {
   expect(text).not.toMatch(/sk-llb|llb-token|18080/);
 });
 
+test("the user chooses how much the model thinks", async ({ page }) => {
+  const { chat, effort } = await openModels(page);
+  // Alpha has nothing to choose.
+  await expect(effort).toHaveCount(0);
+  await chat.getByLabel("beta").check();
+  await expect(effort.locator("label")).toHaveText([
+    /Automatic\s*high/,
+    "none",
+    "low",
+    "high",
+  ]);
+  await expect(effort.getByLabel("Automatic")).toBeChecked();
+  await say(page, "effort");
+  await expect(answers(page)).toContainText("effort high");
+  await expect(stop(page)).toBeHidden();
+
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === "PATCH",
+  );
+  await openModels(page);
+  await effort.getByLabel("low").check();
+  expect((await saved).status()).toBe(200);
+  const models = page.getByRole("button", { name: "Models, " });
+  await expect(models).toHaveAccessibleName("Models, beta, effort low");
+  await page.reload();
+  await expect(models).toHaveAccessibleName("Models, beta, effort low");
+  await say(page, "effort");
+  await expect(answers(page).last()).toContainText("effort low");
+  await expect(stop(page)).toBeHidden();
+
+  // The choice waits while the conversation has a model without it.
+  await openModels(page);
+  await chat.getByLabel("alpha").check();
+  await expect(models).toHaveAccessibleName("Models, alpha");
+  await say(page, "effort");
+  await expect(answers(page).last()).toContainText("effort unset");
+  await expect(stop(page)).toBeHidden();
+  await openModels(page);
+  await chat.getByLabel("beta").check();
+  await expect(effort.getByLabel("low")).toBeChecked();
+
+  // New conversations begin with the last choice.
+  await page.getByRole("link", { name: "New chat" }).click();
+  await expect(models).toHaveAccessibleName("Models, beta, effort low");
+  await say(page, "effort");
+  await expect(answers(page)).toContainText("effort low");
+});
+
 test("stops an answer and goes on", async ({ page }) => {
   await say(page, "slow story");
   await expect(answers(page)).toContainText("word5");

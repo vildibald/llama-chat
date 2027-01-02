@@ -1,7 +1,13 @@
 <script lang="ts">
   import Menu from "./Menu.svelte";
   import type { Chats } from "./chats.svelte";
-  import { chatModels, imageModels, videoModels, type Choice } from "./models";
+  import {
+    chatModels,
+    efforts,
+    imageModels,
+    videoModels,
+    type Choice,
+  } from "./models";
 
   let { chats }: { chats: Chats } = $props();
   const chat = $derived(chats.open);
@@ -12,6 +18,12 @@
     choices: Choice[];
     choose: (name: string) => Promise<void>;
   }
+
+  const levels = $derived(efforts(chats.models, chat.model));
+  /** Empty if the model does not have the chosen one. The server then takes the default too. */
+  const effort = $derived(
+    levels.some(({ id }) => id === chat.effort) ? chat.effort : "",
+  );
 
   const sections = $derived.by((): Section[] => {
     const { image, video } = chat.toolModels;
@@ -36,6 +48,16 @@
         choices: chatModels(chats.models).map((id) => ({ id, note: "" })),
         choose: (name) => chat.setModel(name),
       },
+      ...(levels.length > 0
+        ? [
+            {
+              title: "Effort",
+              chosen: effort,
+              choices: levels,
+              choose: (name: string) => chat.setEffort(name),
+            },
+          ]
+        : []),
       ...forTools
         .filter(({ choices, chosen }) => choices.length > 1 || chosen)
         .map((section) => ({
@@ -57,8 +79,8 @@
 
 <Menu
   name="Models"
-  text={chat.model || "No model"}
-  label={chat.model || "none"}
+  text={(chat.model || "No model") + (effort && ` · ${effort}`)}
+  label={(chat.model || "none") + (effort && `, effort ${effort}`)}
   disabled={chat.answering}
 >
   {#each sections as section (section.title)}

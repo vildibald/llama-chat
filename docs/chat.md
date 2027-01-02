@@ -25,6 +25,14 @@ For new pictures and [other files](#files), the body is a form with this JSON as
 
 With `{}`, the model answers the last message again, or goes on after its last call. That is for a retry after an error, and is refused if there is an answer already. `{"again": true}` first removes everything after the last message of the user, and then answers it, with the same `media` as before. The old answer is gone, also if the new one fails.
 
+## Effort
+
+Under **Models**, users choose how much the chat model of a conversation thinks. The levels are the `reasoning_efforts` that the configuration of llama-lb has for the model. Without any, there is nothing to choose.
+
+With **Automatic**, or if the model does not have the chosen level, it gets its `default_reasoning_effort`. Without one, no level is sent, and the engine decides. Titles of conversations and names of pictures are always found without a level, because they should not take long.
+
+This needs a llama-lb that lists both in `/v1/models`, which 0.15.2 and older do not.
+
 ## Files
 
 A message can have 4 files besides its pictures, 20 MB together. The model gets their text, so this works with every chat model.

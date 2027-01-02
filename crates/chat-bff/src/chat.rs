@@ -99,10 +99,22 @@ impl Format {
         })
     }
 
-    fn request(self, model: &str, history: &[Value], tools: &[Tool]) -> (&'static str, Value) {
+    fn request(
+        self,
+        model: &str,
+        effort: Option<&str>,
+        history: &[Value],
+        tools: &[Tool],
+    ) -> (&'static str, Value) {
         match self {
-            Self::Responses => (responses::PATH, responses::body(model, history, tools)),
-            Self::Completions => (completions::PATH, completions::body(model, history, tools)),
+            Self::Responses => (
+                responses::PATH,
+                responses::body(model, effort, history, tools),
+            ),
+            Self::Completions => (
+                completions::PATH,
+                completions::body(model, effort, history, tools),
+            ),
         }
     }
 
@@ -112,6 +124,16 @@ impl Format {
             Self::Completions => Box::<completions::Completions>::default(),
         }
     }
+}
+
+/// How much a model in the list of llama-lb should think: as the user has chosen, if it can, or its
+/// default. None leaves it to the engine, also with versions of llama-lb that do not list efforts.
+fn effort<'a>(model: &'a Value, chosen: &'a str) -> Option<&'a str> {
+    let known = model["reasoning_efforts"].as_array();
+    if known.is_some_and(|all| all.iter().any(|effort| effort == chosen)) {
+        return Some(chosen);
+    }
+    model["default_reasoning_effort"].as_str()
 }
 
 #[derive(Default, Deserialize)]
@@ -567,9 +589,11 @@ impl Turn {
         reader: &mut dyn Reader,
     ) -> Result<End, Problem> {
         let model = &self.conversation.model;
+        let found = media::find(&self.models, model);
+        let effort = found.and_then(|found| effort(found, &self.conversation.effort));
         let history = history(&self.items, context);
         let history: Vec<_> = guide.cloned().into_iter().chain(history).collect();
-        let (path, body) = format.request(model, &history, tools);
+        let (path, body) = format.request(model, effort, &history, tools);
         let asked = self
             .app
             .llama_lb

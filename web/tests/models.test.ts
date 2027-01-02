@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   chatModels,
   editorModels,
+  efforts,
   imageModels,
   namer,
   obstacle,
@@ -20,6 +21,33 @@ const models: Model[] = [
 
 test("only some models can answer", () => {
   assert.deepEqual(chatModels(models), ["eyes", "blind"]);
+});
+
+test("only some models have efforts", () => {
+  const all: Model[] = [
+    ...models,
+    { id: "a", can: ["chat"], preferred: [], reasoning_efforts: ["low"] },
+    {
+      id: "b",
+      can: ["chat"],
+      preferred: [],
+      reasoning_efforts: ["none", "high"],
+      default_reasoning_effort: "high",
+    },
+  ];
+  const found = (id: string) =>
+    efforts(all, id).map(({ id, note }) => [id, note]);
+  assert.deepEqual(found("eyes"), []);
+  assert.deepEqual(found("gone"), []);
+  assert.deepEqual(found("a"), [
+    ["", ""],
+    ["low", ""],
+  ]);
+  assert.deepEqual(found("b"), [
+    ["", "high"],
+    ["none", ""],
+    ["high", ""],
+  ]);
 });
 
 test("finds a model for names", () => {

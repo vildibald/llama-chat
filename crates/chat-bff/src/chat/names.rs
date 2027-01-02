@@ -128,7 +128,8 @@ pub async fn find(
     if !abilities.is_some_and(|abilities| abilities.contains(&needed)) {
         return Err(Failure::ModelNotFound);
     }
-    let (path, body) = format.request(model, &[system_item(RULES), content.item()], &[]);
+    // Without an effort, because a high one would take longer than the patience.
+    let (path, body) = format.request(model, None, &[system_item(RULES), content.item()], &[]);
     let answer = async {
         let response = app.llama_lb.ask(&key, path, id, &body).await?;
         let body = read_up_to(response, MAX_ANSWER).await;

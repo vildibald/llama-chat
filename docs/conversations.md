@@ -19,13 +19,13 @@ For the web page, with its session cookie. Every request that changes something 
 | Request | Meaning |
 |---|---|
 | `GET /api/conversations` | The conversations of the user, the most recently active first. 50 at a time: `next` is the value of `?after=` for the next page, or null |
-| `POST /api/conversations` | Creates one, from `model` and optionally `title`, `image_model`, `video_model`, `tools_off` and `skills` |
+| `POST /api/conversations` | Creates one, from `model` and optionally `title`, `effort`, `image_model`, `video_model`, `tools_off` and `skills` |
 | `GET /api/conversations/{id}` | One with its `items` |
 | `POST /api/conversations/{id}/messages` | Sends a message to the model, see [chat.md](chat.md) |
 | `POST /api/conversations/{id}/name` | Lets the model find a title, if the conversation still has its first one. The answer is the conversation with the title that it has then |
-| `PATCH /api/conversations/{id}` | Changes `title`, `model`, `image_model`, `video_model`, `tools_off`, `skills` or several of them |
+| `PATCH /api/conversations/{id}` | Changes `title`, `model`, `effort`, `image_model`, `video_model`, `tools_off`, `skills` or several of them |
 | `DELETE /api/conversations/{id}` | Deletes one with everything in it |
 
-A title has at most 200 characters, and is empty until someone sets it or sends the first message. Items are messages, tool calls and their results, in the format of the input items of the Responses API. What only the page needs is in `llama_chat`, see [chat.md](chat.md). `image_model` and `video_model` are those for the [tools for pictures and videos](media.md), and empty if the chat model chooses. `tools_off` has the names of [servers and tools](tools.md) that are switched off, and `skills` those of [skills](skills.md) that are always loaded. Times are Unix milliseconds.
+A title has at most 200 characters, and is empty until someone sets it or sends the first message. Items are messages, tool calls and their results, in the format of the input items of the Responses API. What only the page needs is in `llama_chat`, see [chat.md](chat.md). `effort` is how much the chat model [thinks](chat.md#effort), and empty for its default. `image_model` and `video_model` are those for the [tools for pictures and videos](media.md), and empty if the chat model chooses. `tools_off` has the names of [servers and tools](tools.md) that are switched off, and `skills` those of [skills](skills.md) that are always loaded. Times are Unix milliseconds.
 
 Errors look like `{"error": "not-found"}`. A conversation of another user is also just `not-found`.
