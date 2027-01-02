@@ -175,6 +175,8 @@ jobs:
   desktop:
     needs: prepare
     strategy:
+      # Shows the problems of all systems at once.
+      fail-fast: false
       matrix:
         include:
           - name: linux-x86_64
@@ -209,7 +211,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev
+          sudo apt-get install -y --no-install-recommends \
+            libayatana-appindicator3-dev libwebkit2gtk-4.1-dev librsvg2-dev
       - name: Build the installers
         working-directory: desktop
         run: |
