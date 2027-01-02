@@ -7,8 +7,8 @@ use tokio::sync::Mutex;
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use crate::{
-    computers::Computers, config::Config, crypto::Keys, db::Db, llama_lb::LlamaLb, mcp::McpTools,
-    oidc::Provider, skills::Skills, tools::Tools, web_search::Web,
+    auth::AppLogins, computers::Computers, config::Config, crypto::Keys, db::Db, llama_lb::LlamaLb,
+    mcp::McpTools, oidc::Provider, skills::Skills, tools::Tools, web_search::Web,
 };
 
 pub struct App {
@@ -17,6 +17,8 @@ pub struct App {
     pub llama_lb: LlamaLb,
     /// Unset: users log in with their password of llama-lb.
     pub oidc: Option<Provider>,
+    /// The logins that the desktop app has not fetched yet.
+    pub waiting_logins: AppLogins,
     pub session_secs: i64,
     /// In bytes, for pictures, videos and files of one user. Unset: no limit.
     storage_limit: Option<i64>,
@@ -49,6 +51,7 @@ impl App {
             keys: Keys::derive(&config.security.secret)?,
             llama_lb: LlamaLb::new(&config.llama_lb.url)?,
             oidc: Provider::from_config(config)?,
+            waiting_logins: AppLogins::default(),
             session_secs: i64::from(config.security.session_hours) * 3600,
             storage_limit: match config.limits.storage_mb_per_user {
                 0 => None,

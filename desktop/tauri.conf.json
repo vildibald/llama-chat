@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "llama-chat",
+  "identifier": "io.github.vildibald.llama-chat",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; base-uri 'none'; object-src 'none'",
+      "capabilities": ["start"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "category": "Utility",
+    "shortDescription": "Chat for self-hosted models",
+    "homepage": "https://github.com/vildibald/llama-chat",
+    "license": "MIT",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.png", "icons/icon.icns", "icons/icon.ico"],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "llama-chat.desktop",
+        "recommends": ["gstreamer1.0-plugins-good", "gstreamer1.0-libav"]
+      },
+      "rpm": { "desktopTemplate": "llama-chat.desktop" }
+    },
+    "macOS": { "signingIdentity": "-", "minimumSystemVersion": "12.0" }
+  }
+}

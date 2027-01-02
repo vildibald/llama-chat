@@ -1,15 +1,14 @@
 //! Connects the MCP servers on this computer to llama-chat, see docs/computers.md.
 
-mod files;
-mod pair;
-mod relay;
-
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 
-use crate::files::{Files, How};
+use llama_chat_connect::{
+    files::{Files, How},
+    pair, relay,
+};
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -56,13 +55,10 @@ struct Add {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    let dir = match cli.dir {
-        Some(dir) => dir,
-        None => dirs::config_dir()
-            .context("this system has no folder for settings, choose one with --dir")?
-            .join("llama-chat-connect"),
+    let files = match cli.dir {
+        Some(dir) => Files::new(dir),
+        None => Files::usual().context("choose a folder with --dir")?,
     };
-    let files = Files::new(dir);
     match cli.command {
         Command::Pair { url, code, name } => {
             let login = pair::pair(&url, &code, name).await?;
@@ -83,7 +79,9 @@ async fn main() -> Result<()> {
         }
         Command::Run => {
             let login = files.login()?;
-            relay::run(login, files.servers()?).await?;
+            let servers = files.servers()?;
+            let _lock = files.lock()?;
+            relay::run(login, servers).await?;
         }
     }
     Ok(())

@@ -1,3 +1,4 @@
+import type { Made } from "./desktop";
 import {
   readEvents,
   type AnswerEvent,
@@ -62,6 +63,7 @@ const texts: Record<string, string> = {
   "too-many-notes": "There is no room for more notes. Delete some first.",
   "too-many-pictures": "A message can have 4 pictures.",
   connection: "The connection broke off.",
+  "no-browser": "Your browser could not be opened.",
   "not-logged-in": "Your session has ended. Log in again.",
 };
 
@@ -298,6 +300,11 @@ export async function getVideo(id: string): Promise<Video> {
 
 export async function cancelVideo(id: string): Promise<void> {
   await request(videoAt(id), { method: "DELETE" });
+}
+
+/** Takes the session that the browser of the user has begun for the desktop app. */
+export async function fetchLogin(body: Made): Promise<void> {
+  await request("/auth/app", { method: "POST", body });
 }
 
 export async function login(username: string, password: string): Promise<void> {

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "start",
+  "description": "The page that asks for the server. What the server may do is granted in src/window.rs.",
+  "windows": ["main"],
+  "permissions": ["allow-server", "allow-choose-server"]
+}

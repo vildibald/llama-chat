@@ -1,5 +1,7 @@
 //! Changes the code that llama-chat shows into a token for this computer.
 
+use std::{error::Error, fmt};
+
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -12,8 +14,29 @@ struct Paired {
     token: String,
 }
 
+/// The user has a computer with this name. The code still works.
+#[derive(Debug)]
+pub struct NameTaken(pub String);
+
+impl fmt::Display for NameTaken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self(name) = self;
+        write!(
+            f,
+            "You already have a computer with the name {name:?}. Remove it in llama-chat, or choose \
+             another name with --name."
+        )
+    }
+}
+
+impl Error for NameTaken {}
+
 /// The address of llama-chat without a path. Without TLS, others could read the token on the way.
-fn check(url: &str) -> Result<Url> {
+///
+/// # Errors
+///
+/// When it is not an address, or others could read along.
+pub fn check(url: &str) -> Result<Url> {
     let mut url = Url::parse(url).with_context(|| format!("{url:?} is not an address"))?;
     let is_local = match url.host() {
         Some(Host::Domain(name)) => name == "localhost",
@@ -30,10 +53,18 @@ fn check(url: &str) -> Result<Url> {
     Ok(url)
 }
 
+/// What this computer calls itself.
+#[must_use]
+pub fn own_name() -> String {
+    gethostname::gethostname().to_string_lossy().into_owned()
+}
+
+/// # Errors
+///
+/// When llama-chat cannot be reached or does not accept the code. [`NameTaken`] is one of them.
 pub async fn pair(url: &str, code: &str, name: Option<String>) -> Result<Login> {
     let url = check(url)?;
-    let name = name.unwrap_or_else(|| gethostname::gethostname().to_string_lossy().into_owned());
-    let name = match plain_name(&name) {
+    let name = match plain_name(&name.unwrap_or_else(own_name)) {
         name if name.is_empty() => "computer".to_owned(),
         name => name,
     };
@@ -61,10 +92,7 @@ pub async fn pair(url: &str, code: &str, name: Option<String>) -> Result<Login> 
             "The code does not work. Each one works once and for 10 minutes, so get a new one in \
              llama-chat."
         ),
-        Some("computer-exists") => bail!(
-            "You already have a computer with the name {name:?}. Remove it in llama-chat, or choose \
-             another name with --name."
-        ),
+        Some("computer-exists") => Err(NameTaken(name).into()),
         Some("too-many-computers") => {
             bail!("You have too many computers. Remove one in llama-chat.")
         }

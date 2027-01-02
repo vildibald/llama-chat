@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="stylesheet" href="style.css" />
+    <title>llama-chat</title>
+  </head>
+  <body>
+    <main>
+      <h1>llama-chat</h1>
+      <p id="status" role="status">Connecting…</p>
+      <p id="problem" role="alert" hidden></p>
+      <form id="form" hidden>
+        <label>
+          Address of your llama-chat
+          <input id="address" required autocomplete="off" spellcheck="false" placeholder="https://chat.example.com" />
+        </label>
+        <button>Connect</button>
+      </form>
+    </main>
+    <script src="main.js"></script>
+  </body>
+</html>

@@ -3,7 +3,10 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
-    fmt::Display,
+    env,
+    ffi::OsString,
+    fmt::{self, Display},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -15,12 +18,14 @@ use rmcp::{
     model::ClientJsonRpcMessage,
     transport::{
         StreamableHttpClientTransport, TokioChildProcess, Transport,
-        streamable_http_client::StreamableHttpClientTransportConfig, which_command,
+        streamable_http_client::StreamableHttpClientTransportConfig,
     },
 };
 use tokio::{
     net::TcpStream,
+    process::Command,
     signal,
+    task::JoinHandle,
     time::{sleep, timeout},
 };
 use tokio_tungstenite::{
@@ -50,23 +55,151 @@ enum Refused {
     Now(anyhow::Error),
 }
 
+/// How a server is doing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Status {
+    Starting,
+    Connected,
+    /// The next attempt comes by itself. Why, and the seconds until then.
+    Waiting(String, u64),
+    /// It is not tried again.
+    Refused(&'static str),
+}
+
+impl Display for Status {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Starting => write!(f, "starting"),
+            Self::Connected => write!(f, "connected"),
+            Self::Waiting(reason, secs) => write!(f, "{reason}. Trying again in {secs} s"),
+            Self::Refused(reason) => write!(f, "{reason}"),
+        }
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Says how a server is doing.
+#[derive(Clone)]
+struct Report {
+    name: String,
+    status: Arc<Mutex<Status>>,
+    path: Option<OsString>,
+}
+
+impl Report {
+    fn say(&self, status: Status) {
+        println!("{}: {status}", self.name);
+        *lock(&self.status) = status;
+    }
+}
+
+struct Running {
+    how: How,
+    stop: CancellationToken,
+    status: Arc<Mutex<Status>>,
+    task: JoinHandle<()>,
+}
+
+/// The servers that are connected, or try to be.
+pub struct Relay {
+    login: Login,
+    /// Where programs are.
+    path: Option<OsString>,
+    servers: Mutex<BTreeMap<String, Running>>,
+    tasks: TaskTracker,
+}
+
+impl Relay {
+    /// Programs are looked up in `path`, in the format of the variable `PATH`.
+    #[must_use]
+    pub fn new(login: Login, path: Option<OsString>) -> Self {
+        Self {
+            login,
+            path,
+            servers: Mutex::default(),
+            tasks: TaskTracker::new(),
+        }
+    }
+
+    /// Makes these the servers. Those that stay the same are not disturbed. Needs a runtime.
+    pub fn set(&self, mut wanted: BTreeMap<String, How>) {
+        let mut servers = lock(&self.servers);
+        let mut ending = BTreeMap::new();
+        let old = std::mem::take(&mut *servers);
+        for (name, running) in old {
+            if wanted.get(&name) == Some(&running.how) {
+                wanted.remove(&name);
+                servers.insert(name, running);
+            } else {
+                running.stop.cancel();
+                ending.insert(name, running.task);
+            }
+        }
+        for (name, how) in wanted {
+            let stop = CancellationToken::new();
+            let status = Arc::new(Mutex::new(Status::Starting));
+            let report = Report {
+                name: name.clone(),
+                status: Arc::clone(&status),
+                path: self.path.clone(),
+            };
+            let before = ending.remove(&name);
+            let work = keep(self.login.clone(), report, how.clone(), stop.clone());
+            let task = self.tasks.spawn(async {
+                // Two of the same app can disturb each other.
+                if let Some(before) = before {
+                    let _ = before.await;
+                }
+                work.await;
+            });
+            let running = Running {
+                how,
+                stop,
+                status,
+                task,
+            };
+            servers.insert(name, running);
+        }
+    }
+
+    pub fn status(&self) -> BTreeMap<String, Status> {
+        lock(&self.servers)
+            .iter()
+            .map(|(name, running)| (name.clone(), lock(&running.status).clone()))
+            .collect()
+    }
+
+    /// Returns when nothing runs any more, which is never as long as [`Self::set`] can add some.
+    async fn ended(&self) {
+        self.tasks.close();
+        self.tasks.wait().await;
+    }
+
+    /// Ends all servers properly.
+    pub async fn stop(&self) {
+        self.set(BTreeMap::new());
+        self.ended().await;
+    }
+}
+
 /// Runs until the user ends it, or no server can be connected any more.
+///
+/// # Errors
+///
+/// When no server can be connected any more.
 pub async fn run(login: Login, servers: BTreeMap<String, How>) -> Result<()> {
     println!("Connecting {:?} to {}", login.name, login.url);
-    let stop = CancellationToken::new();
-    let tasks = TaskTracker::new();
-    for (name, how) in servers {
-        tasks.spawn(keep(login.clone(), name, how, stop.clone()));
-    }
-    tasks.close();
+    let relay = Relay::new(login, env::var_os("PATH"));
+    relay.set(servers);
     tokio::select! {
-        () = tasks.wait() => bail!("nothing is connected any more"),
+        () = relay.ended() => bail!("nothing is connected any more"),
         () = asked_to_stop() => {}
     }
     println!("Stopping");
-    stop.cancel();
-    // The servers end properly.
-    tasks.wait().await;
+    relay.stop().await;
     Ok(())
 }
 
@@ -82,23 +215,19 @@ async fn asked_to_stop() {
     let _ = signal::ctrl_c().await;
 }
 
-fn say(name: &str, what: impl Display) {
-    println!("{name}: {what}");
-}
-
 /// Connects a server again and again.
-async fn keep(login: Login, name: String, how: How, stop: CancellationToken) {
+async fn keep(login: Login, report: Report, how: How, stop: CancellationToken) {
     let mut wait = FIRST_WAIT;
     while !stop.is_cancelled() {
         let begin = Instant::now();
         let connected = tokio::select! {
-            connected = connect(&login, &name) => connected,
+            connected = connect(&login, &report.name) => connected,
             () = stop.cancelled() => return,
         };
         let error = match connected {
-            Ok(socket) => serve(&name, &how, socket, &stop).await,
+            Ok(socket) => serve(&report, &how, socket, &stop).await,
             Err(Refused::ForGood(reason)) => {
-                say(&name, reason);
+                report.say(Status::Refused(reason));
                 return;
             }
             Err(Refused::Now(error)) => Err(error),
@@ -110,14 +239,12 @@ async fn keep(login: Login, name: String, how: How, stop: CancellationToken) {
             wait = FIRST_WAIT;
         }
         let reason = error.map_or_else(|error| format!("{error:#}"), |()| "disconnected".into());
-        say(
-            &name,
-            format!("{reason}. Trying again in {} s", wait.as_secs()),
-        );
+        report.say(Status::Waiting(reason, wait.as_secs()));
         tokio::select! {
             () = sleep(wait) => {}
             () = stop.cancelled() => return,
         }
+        *lock(&report.status) = Status::Starting;
         wait = (wait * 2).min(LONGEST_WAIT);
     }
 }
@@ -166,19 +293,33 @@ async fn connect(login: &Login, server: &str) -> Result<Socket, Refused> {
     }
 }
 
-async fn serve(name: &str, how: &How, socket: Socket, stop: &CancellationToken) -> Result<()> {
+async fn serve(report: &Report, how: &How, socket: Socket, stop: &CancellationToken) -> Result<()> {
     match how {
-        How::Command { command, args, env } => {
-            let found = which_command(command)
+        How::Command {
+            command,
+            args,
+            env: variables,
+        } => {
+            let here = env::current_dir().unwrap_or_default();
+            let found = which::which_in(command, report.path.as_ref(), here)
                 .with_context(|| format!("the program {command:?} was not found"))?;
-            let mut program = found;
-            program.args(args).envs(env);
+            let mut program = Command::new(found);
+            if let Some(path) = &report.path {
+                program.env("PATH", path);
+            }
+            program.args(args).envs(variables);
+            // An app without a terminal would open one for each server.
+            #[cfg(windows)]
+            if !std::io::IsTerminal::is_terminal(&std::io::stderr()) {
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                program.creation_flags(CREATE_NO_WINDOW);
+            }
             // What it says about itself goes to the terminal.
             let (mut server, _) = TokioChildProcess::builder(program)
                 .max_line_length(MAX_MESSAGE)
                 .spawn()
                 .with_context(|| format!("cannot start {command:?}"))?;
-            say(name, "connected");
+            report.say(Status::Connected);
             let end = pass_on(&mut server, socket, stop).await;
             server.graceful_shutdown().await.context("stopping it")?;
             end
@@ -193,7 +334,7 @@ async fn serve(name: &str, how: &How, socket: Socket, stop: &CancellationToken) 
             let config =
                 StreamableHttpClientTransportConfig::with_uri(url.as_str()).custom_headers(custom);
             let mut server = StreamableHttpClientTransport::from_config(config);
-            say(name, "connected");
+            report.say(Status::Connected);
             let end = pass_on(&mut server, socket, stop).await;
             let _ = server.close().await;
             end
@@ -244,4 +385,67 @@ where
     };
     let _ = timeout(Duration::from_secs(1), to_chat.close()).await;
     end
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Nothing listens there, so all servers wait for the next attempt.
+    fn relay() -> Relay {
+        let login = Login {
+            url: "http://127.0.0.1:1/".into(),
+            token: "t".into(),
+            name: "pc".into(),
+        };
+        Relay::new(login, None)
+    }
+
+    fn servers(all: &[(&str, &str)]) -> BTreeMap<String, How> {
+        let all = all.iter();
+        all.map(|(name, url)| ((*name).to_owned(), How::address((*url).to_owned())))
+            .collect()
+    }
+
+    fn token(relay: &Relay, name: &str) -> CancellationToken {
+        lock(&relay.servers)[name].stop.clone()
+    }
+
+    #[tokio::test]
+    async fn only_changed_servers_start_again() {
+        let relay = relay();
+        relay.set(servers(&[
+            ("a", "http://a"),
+            ("b", "http://b"),
+            ("c", "http://c"),
+        ]));
+        let [a, b, c] = ["a", "b", "c"].map(|name| token(&relay, name));
+        relay.set(servers(&[("a", "http://a"), ("b", "http://other")]));
+        assert!(!a.is_cancelled() && b.is_cancelled() && c.is_cancelled());
+        assert!(!token(&relay, "b").is_cancelled());
+        assert_eq!(relay.status().into_keys().collect::<Vec<_>>(), ["a", "b"]);
+        timeout(Duration::from_secs(5), relay.stop()).await.unwrap();
+        assert!(a.is_cancelled() && relay.status().is_empty());
+    }
+
+    #[tokio::test]
+    async fn says_why_a_server_waits() {
+        let relay = relay();
+        relay.set(servers(&[("a", "http://a")]));
+        let waits = async {
+            loop {
+                if let Status::Waiting(reason, _) = &relay.status()["a"] {
+                    break reason.clone();
+                }
+                sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let reason = timeout(Duration::from_secs(5), waits).await.unwrap();
+        assert!(reason.contains("cannot reach llama-chat"), "{reason}");
+        // After stopping, it can begin again.
+        relay.stop().await;
+        relay.set(servers(&[("a", "http://a")]));
+        assert_eq!(relay.status().len(), 1);
+        relay.stop().await;
+    }
 }

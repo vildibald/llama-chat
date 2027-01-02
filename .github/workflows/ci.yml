@@ -50,6 +50,31 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked -p llama-chat-connect
 
+  desktop:
+    name: desktop app
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - name: Libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev
+      - name: Lint
+        run: make lint-desktop
+      - name: Test
+        run: make test-desktop
+
   stack:
     name: images and Compose
     runs-on: ubuntu-latest

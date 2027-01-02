@@ -1,0 +1,48 @@
+/* The colors of web/src/colors.css. */
+body {
+  margin: 0;
+  font: 15px/1.5 system-ui, sans-serif;
+}
+
+main {
+  display: grid;
+  gap: 1rem;
+  align-content: center;
+  justify-content: center;
+  grid-template-columns: minmax(0, 24rem);
+  min-height: 100vh;
+  padding: 1rem;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+h1,
+p {
+  margin: 0;
+}
+
+form:not([hidden]) {
+  display: grid;
+  gap: 1rem;
+}
+
+label {
+  display: grid;
+  gap: 0.25rem;
+  text-align: start;
+}
+
+input,
+button {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid GrayText;
+  border-radius: 6px;
+  font: inherit;
+}
+
+button {
+  border-color: #cc7400;
+  background: #cc7400;
+  color: #000;
+  cursor: pointer;
+}

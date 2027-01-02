@@ -56,6 +56,26 @@ pub struct Pending {
     nonce: String,
     verifier: String,
     exp: i64,
+    /// Set if the desktop app waits for the end.
+    #[serde(default)]
+    pub app: Option<ForApp>,
+}
+
+/// The desktop app on the computer of the browser. It shows no passkeys, so the browser logs in for
+/// it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ForApp {
+    /// The SHA-256 of a secret that only the app knows, as in PKCE.
+    pub challenge: String,
+    /// Where it listens on 127.0.0.1.
+    pub port: u16,
+}
+
+impl ForApp {
+    pub fn is_valid(&self) -> bool {
+        let is_known = |byte: u8| byte.is_ascii_alphanumeric() || b"-_".contains(&byte);
+        self.challenge.len() == 43 && self.challenge.bytes().all(is_known) && self.port >= 1024
+    }
 }
 
 /// What the provider sends back with the browser.
@@ -94,13 +114,14 @@ impl Provider {
     }
 
     /// Begins a login: where to send the browser, and what it has to bring back.
-    pub async fn begin(&self) -> Result<(Url, Pending)> {
+    pub async fn begin(&self, app: Option<ForApp>) -> Result<(Url, Pending)> {
         let mut url = self.metadata().await?.authorization_endpoint;
         let pending = Pending {
             state: random_id(),
             nonce: random_id(),
             verifier: random_id(),
             exp: now_ms() / 1000 + LOGIN_SECS,
+            app,
         };
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(&pending.verifier));
         url.query_pairs_mut()

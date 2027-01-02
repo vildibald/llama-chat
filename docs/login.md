@@ -40,6 +40,10 @@ llama-chat and llama-lb must use the same provider, and llama-lb must be a versi
 
 Both servers must be able to reach the public address of Rauthy. Users need the role `llama-lb:admin` or `llama-lb:standard` there, as for llama-lb itself. A user who is new to llama-lb is added at the first login.
 
+### The desktop app
+
+Its window has no passkeys, so the [app](desktop.md) lets the browser of the user log in. It opens `/auth/oidc/login` there with a `challenge`, the SHA-256 of a secret that only the app knows, and the `port` where it listens on this computer. After the login, llama-chat sends the browser to `http://127.0.0.1:PORT` with a code, and gives the browser itself no session. The app changes the code and its secret into a session with `POST /auth/app`. A code works once and for one minute. The client in Rauthy stays as it is.
+
 ## Passwords
 
 llama-lb blocks an address for 15 minutes after 5 failed logins. llama-chat passes the address of the client on, but llama-lb believes it only if the address of llama-chat is in its `server.trusted_proxies`. Otherwise all users of llama-chat share one limit.

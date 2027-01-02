@@ -17,6 +17,8 @@ A reverse proxy has to let WebSockets through. Caddy does by default, and nginx 
 
 ## Connecting a computer
 
+The [desktop app](desktop.md) does all of this without a terminal. With the program:
+
 1. Open the menu **Tools** in llama-chat and choose **Connect a computer**. **Show the steps** has the link to the program for your system and all commands to copy, with a code that works once and for 10 minutes.
 2. Download the program and connect the computer. The commands here call it `llama-chat-connect`, but the name of the download ends with the system, such as `llama-chat-connect-linux-x86_64`:
 
@@ -38,7 +40,7 @@ A reverse proxy has to let WebSockets through. Caddy does by default, and nginx 
 
 The tools are now in the menu **Tools**, with names such as `my-pc-blender`. The first start can take a while if the command has to download something. **Your computers** in the same menu shows what is connected. **Ask again** there takes back what you have always allowed, and **Remove** ends the connection of a computer for good.
 
-The program is not signed. On **Windows**, SmartScreen warns at the first start: choose **More info** and **Run anyway**. On **Linux and macOS**, run `chmod +x` on it first. If **macOS** still refuses, run `xattr -d com.apple.quarantine` on it. `SHA256SUMS` of the [release](https://github.com/vildibald/llama-chat/releases) tells whether a download is right.
+The program is not signed. On **Windows**, SmartScreen warns at the first start: choose **More info** and **Run anyway**. With [Homebrew](https://brew.sh), `brew install vildibald/tap/llama-chat-connect` installs it on Linux and macOS as `llama-chat-connect`. Otherwise, on **Linux and macOS**, run `chmod +x` on it first. If **macOS** still refuses, run `xattr -d com.apple.quarantine` on it. `SHA256SUMS` of the [release](https://github.com/vildibald/llama-chat/releases) tells whether a download is right.
 
 ### Blender
 

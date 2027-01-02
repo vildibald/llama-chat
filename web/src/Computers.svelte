@@ -1,8 +1,16 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import ThisComputer from "./ThisComputer.svelte";
   import * as api from "./api";
   import type { Chats } from "./chats.svelte";
-  import { guessSystem, stepsFor, systems, type System } from "./computers";
+  import { isDesktop } from "./desktop";
+  import {
+    DESKTOP,
+    guessSystem,
+    stepsFor,
+    systems,
+    type System,
+  } from "./computers";
 
   let { chats, onclose }: { chats: Chats; onclose: () => void } = $props();
 
@@ -90,7 +98,13 @@
   {#if problem}
     <p role="alert">{problem}</p>
   {/if}
+  {#if isDesktop}
+    <ThisComputer {chats} />
+  {/if}
   {#if chats.computers.computers.length > 0}
+    {#if isDesktop}
+      <h3>All computers</h3>
+    {/if}
     <ul aria-label="Computers">
       {#each chats.computers.computers as computer (computer.id)}
         <li>
@@ -135,7 +149,13 @@
       {/each}
     </ul>
   {/if}
-  <h3>Connect a computer</h3>
+  <h3>Connect {isDesktop ? "another" : "a"} computer</h3>
+  {#if !isDesktop}
+    <p class="help">
+      The <a href={DESKTOP} target="_blank" rel="noopener"> desktop app </a> does
+      this without a terminal.
+    </p>
+  {/if}
   {#if code === ""}
     <p class="help">You need a terminal on that computer.</p>
     <button

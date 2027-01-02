@@ -3,6 +3,10 @@
 const RELEASE =
   "https://github.com/vildibald/llama-chat/releases/latest/download";
 
+/** How to get the app that does all this itself. */
+export const DESKTOP =
+  "https://github.com/vildibald/llama-chat/blob/main/docs/desktop.md";
+
 export type System = "linux" | "linux-arm" | "windows" | "macos";
 
 /** The name for the user, and the end of the file. */

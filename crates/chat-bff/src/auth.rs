@@ -1,23 +1,29 @@
 //! Login, logout, and the checks that requests to the API have to pass.
 
-use std::{net::SocketAddr, sync::Arc};
+use std::{
+    collections::HashMap,
+    net::SocketAddr,
+    sync::{Arc, Mutex, PoisonError},
+};
 
 use axum::{
     Extension, Json, Router,
-    extract::{ConnectInfo, Query, Request, State},
+    extract::{ConnectInfo, Query, Request, State, rejection::QueryRejection},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
     response::{AppendHeaders, IntoResponse, Response},
     routing::{get, post},
 };
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::{
     config::Secret,
     db::{User, now_ms, random_id},
     keys,
-    oidc::{Callback, LOGIN_SECS, Pending, Provider},
+    oidc::{Callback, ForApp, LOGIN_SECS, Pending, Provider},
     state::App,
 };
 
@@ -156,10 +162,59 @@ pub struct Session {
     id: String,
 }
 
+/// What the desktop app adds to the address of the login.
+#[derive(Deserialize)]
+struct AppWaits {
+    challenge: Option<String>,
+    port: Option<u16>,
+}
+
 #[derive(Deserialize)]
 struct Login {
     username: String,
     password: Secret,
+}
+
+/// How long the desktop app may take to fetch a login.
+const FETCH_MS: i64 = 60 * 1000;
+
+/// Logins that a browser has made for the desktop app, by the SHA-256 of their code.
+#[derive(Default)]
+pub struct AppLogins(Mutex<HashMap<Vec<u8>, AppLogin>>);
+
+struct AppLogin {
+    challenge: String,
+    /// The cookie of the session.
+    session: String,
+    expires_at: i64,
+}
+
+impl AppLogins {
+    /// Returns the code to fetch it with.
+    fn add(&self, challenge: String, session: String) -> String {
+        let code = random_id();
+        let now = now_ms();
+        let login = AppLogin {
+            challenge,
+            session,
+            expires_at: now + FETCH_MS,
+        };
+        let mut logins = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        logins.retain(|_, login| login.expires_at > now);
+        logins.insert(Sha256::digest(&code).to_vec(), login);
+        drop(logins);
+        code
+    }
+
+    /// The cookie of the session. A code works once, also if the verifier is wrong.
+    fn take(&self, code: &str, verifier: &str) -> Option<String> {
+        let mut logins = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let login = logins.remove(&Sha256::digest(code).to_vec());
+        drop(logins);
+        let login = login.filter(|login| login.expires_at > now_ms())?;
+        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier));
+        (challenge == login.challenge).then_some(login.session)
+    }
 }
 
 pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
@@ -175,6 +230,7 @@ pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
         .route("/auth/login", post(login))
         .route("/auth/oidc/login", get(oidc_login))
         .route("/auth/callback", get(oidc_callback))
+        .route("/auth/app", post(app_login))
         .merge(protected)
         .layer(middleware::from_fn(guard))
 }
@@ -267,13 +323,30 @@ fn forwarded_for(headers: &HeaderMap, peer: SocketAddr) -> String {
     known.chain([peer.as_str()]).collect::<Vec<_>>().join(", ")
 }
 
-/// Sends the browser to the provider.
-async fn oidc_login(State(app): State<Arc<App>>) -> Response {
+/// Sends the browser to the provider. With a challenge and a port, it logs in for the desktop app.
+async fn oidc_login(
+    State(app): State<Arc<App>>,
+    for_app: Result<Query<AppWaits>, QueryRejection>,
+) -> Response {
     let Some(provider) = &app.oidc else {
         return StatusCode::NOT_FOUND.into_response();
     };
+    let for_app = match for_app {
+        Ok(Query(AppWaits {
+            challenge: None,
+            port: None,
+        })) => None,
+        Ok(Query(AppWaits {
+            challenge: Some(challenge),
+            port: Some(port),
+        })) => Some(ForApp { challenge, port }),
+        _ => return Failure::BadRequest.into_response(),
+    };
+    if for_app.as_ref().is_some_and(|waits| !waits.is_valid()) {
+        return Failure::BadRequest.into_response();
+    }
     let begun = async {
-        let (url, pending) = provider.begin().await?;
+        let (url, pending) = provider.begin(for_app).await?;
         anyhow::Ok((url, pending.seal(&app.keys)?))
     };
     match begun.await {
@@ -294,10 +367,41 @@ async fn oidc_callback(
     let Some(provider) = &app.oidc else {
         return StatusCode::NOT_FOUND.into_response();
     };
-    match finish(&app, provider, callback, &headers).await {
-        Ok(session) => redirect("/", &[session, pending_cookie("", 0)]),
-        Err(failure) => failed(&failure),
-    }
+    let pending = cookie(&headers, PENDING_COOKIE);
+    let Some(pending) = pending.and_then(|sealed| Pending::open(sealed, &app.keys)) else {
+        return failed(&Failure::Expired);
+    };
+    let session = finish(&app, provider, callback, &pending).await;
+    let Some(ForApp { challenge, port }) = pending.app else {
+        return match session {
+            Ok(session) => redirect("/", &[session, pending_cookie("", 0)]),
+            Err(failure) => failed(&failure),
+        };
+    };
+    // Always to this computer, so a link of someone else cannot bring them the login. The browser
+    // itself gets no session.
+    let (name, value) = match session {
+        Ok(session) => ("code", app.waiting_logins.add(challenge, session)),
+        Err(failure) => ("error", failure.code().to_owned()),
+    };
+    let to = format!("http://127.0.0.1:{port}/?{name}={value}");
+    redirect(&to, &[pending_cookie("", 0)])
+}
+
+#[derive(Deserialize)]
+struct Fetched {
+    code: String,
+    verifier: String,
+}
+
+/// Gives the desktop app the session that a browser has begun for it.
+async fn app_login(
+    State(app): State<Arc<App>>,
+    Json(Fetched { code, verifier }): Json<Fetched>,
+) -> Result<Response, Failure> {
+    let session = app.waiting_logins.take(&code, &verifier);
+    let session = session.ok_or(Failure::Expired)?;
+    Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, session)]).into_response())
 }
 
 /// The cookie of the new session.
@@ -305,12 +409,9 @@ async fn finish(
     app: &Arc<App>,
     provider: &Provider,
     callback: Callback,
-    headers: &HeaderMap,
+    pending: &Pending,
 ) -> Result<String, Failure> {
-    let pending = cookie(headers, PENDING_COOKIE)
-        .and_then(|sealed| Pending::open(sealed, &app.keys))
-        .ok_or(Failure::Expired)?;
-    let id_token = provider.finish(&pending, callback).await.map_err(|error| {
+    let id_token = provider.finish(pending, callback).await.map_err(|error| {
         tracing::error!("single sign-on failed: {error:#}");
         Failure::Failed
     })?;

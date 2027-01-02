@@ -5,12 +5,15 @@ PYTHON ?= python3
 # npm writes this file at the end of an installation.
 WEB_DEPS := web/node_modules/.package-lock.json
 
+DESKTOP := --manifest-path desktop/Cargo.toml
+TAURI := npx --yes @tauri-apps/cli@2.13.1
+
 DOCS := services/chat-docs
 # Relative to $(DOCS), where these programs run.
 DOCS_BIN := .venv/bin
 DOCS_DEPS := $(DOCS)/.venv/installed
 
-.PHONY: all lint fmt test test-e2e test-web test-stack build web run-dev lint-web lint-docs test-docs run-docs samples pictures
+.PHONY: all lint fmt test test-e2e test-web test-stack build web run-dev lint-web lint-docs test-docs run-docs samples pictures desktop run-desktop lint-desktop test-desktop
 
 all: lint test build
 
@@ -62,6 +65,22 @@ run-dev: web
 	@mkdir -p data
 	LLAMA_CHAT_SECRET=$${LLAMA_CHAT_SECRET:-$$(printf 'local-development-only-0123456789' | base64)} \
 	LLAMA_CHAT_DB=data/dev.sqlite $(CARGO) run -p chat-bff -- --config config.example.yaml serve
+
+# The desktop app. Apart from the rest, because on Linux it needs libraries that the server does not:
+# see docs/building.md.
+lint-desktop:
+	$(CARGO) fmt $(DESKTOP) -- --check
+	$(CARGO) clippy $(DESKTOP) --locked --all-targets -- -D warnings
+
+test-desktop:
+	$(CARGO) test $(DESKTOP) --locked
+
+run-desktop:
+	$(CARGO) run $(DESKTOP)
+
+# Installers for this system, in desktop/target/release/bundle. BUNDLES: deb,rpm or dmg or msi.
+desktop:
+	cd desktop && $(TAURI) build $(if $(BUNDLES),--bundles $(BUNDLES)) -- --locked
 
 lint-docs: $(DOCS_DEPS)
 	cd $(DOCS) && $(DOCS_BIN)/ruff format --check && $(DOCS_BIN)/ruff check

@@ -532,3 +532,85 @@ async fn the_browser_never_sees_a_key_or_a_token() {
         }
     }
 }
+
+/// Logs in with a browser for the desktop app. Returns where the browser goes in the end.
+async fn login_for_app(setup: &Setup, verifier: &str) -> String {
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier));
+    let path = format!("/auth/oidc/login?challenge={challenge}&port=4321");
+    let response = setup.get(&path, "").send().await.unwrap();
+    assert_eq!(response.status(), 303);
+    let pending = set_cookie(&response, PENDING_COOKIE).unwrap();
+    let parameters = setup.provider.authorize(location(&response));
+    let mut url = url::Url::parse(&format!("{}/auth/callback", setup.url)).unwrap();
+    url.query_pairs_mut().extend_pairs(&parameters);
+    let request = setup.http.get(url);
+    let request = request.header("cookie", format!("{PENDING_COOKIE}={pending}"));
+    let response = request.send().await.unwrap();
+    assert_eq!(response.status(), 303);
+    assert_eq!(set_cookie(&response, SESSION_COOKIE), None);
+    location(&response).to_owned()
+}
+
+async fn fetch(setup: &Setup, code: &str, verifier: &str) -> Response {
+    let body = json!({"code": code, "verifier": verifier});
+    let request = setup.post("/auth/app", "").json(&body);
+    request.send().await.unwrap()
+}
+
+#[tokio::test]
+async fn a_browser_logs_in_for_the_desktop_app() {
+    let setup = Setup::sso().await;
+    let verifier = random_id();
+    let to = login_for_app(&setup, &verifier).await;
+    let code = to.strip_prefix("http://127.0.0.1:4321/?code=").unwrap();
+    let response = fetch(&setup, code, &verifier).await;
+    assert_eq!(response.status(), 204);
+    let session = set_cookie(&response, SESSION_COOKIE).unwrap();
+    assert_eq!(setup.model(&session).await, "model-of-k1");
+    let again = failure(fetch(&setup, code, &verifier).await).await;
+    assert_eq!(again, (401, "expired".to_owned()));
+}
+
+#[tokio::test]
+async fn only_the_app_that_began_gets_the_login() {
+    let setup = Setup::sso().await;
+    let verifier = random_id();
+    let to = login_for_app(&setup, &verifier).await;
+    let code = to.rsplit_once('=').unwrap().1;
+    for verifier in [random_id(), verifier] {
+        let response = fetch(&setup, code, &verifier).await;
+        assert_eq!(set_cookie(&response, SESSION_COOKIE), None);
+        assert_eq!(failure(response).await, (401, "expired".to_owned()));
+    }
+    let logins = AppLogins::default();
+    let code = logins.add("c".to_owned(), "s".to_owned());
+    for login in logins.0.lock().unwrap().values_mut() {
+        login.expires_at = now_ms();
+    }
+    assert_eq!(logins.take(&code, "v"), None);
+}
+
+#[tokio::test]
+async fn the_desktop_app_learns_why_a_login_failed() {
+    let setup = Setup::sso().await;
+    setup.llama_lb.lock().refusal = Some("no-role");
+    let to = login_for_app(&setup, &random_id()).await;
+    assert_eq!(to, "http://127.0.0.1:4321/?error=no-role");
+}
+
+#[tokio::test]
+async fn refuses_a_wrong_address_of_the_desktop_app() {
+    let setup = Setup::sso().await;
+    let good = "a".repeat(43);
+    for query in [
+        format!("challenge={good}"),
+        "port=4321".to_owned(),
+        format!("challenge={good}&port=80"),
+        format!("challenge={good}&port=4321@evil.example"),
+        format!("challenge={good}x&port=4321"),
+        format!("challenge={}%2F&port=4321", &good[1..]),
+    ] {
+        let path = format!("/auth/oidc/login?{query}");
+        assert_eq!(setup.status(&path, "").await, 400, "{query}");
+    }
+}
